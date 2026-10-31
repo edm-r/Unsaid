@@ -25,8 +25,12 @@ Le stockage et les services sont locaux, isolés par compte. Aucune livraison di
 
 Les nouveaux comptes commencent sans exemples. Le profil EAS `e2e` active exclusivement les scénarios de revue par `unsaid://review?scenario=…`. Le profil normal `preview` désactive cette entrée. Les scénarios utilisent leurs propres comptes de test. Les boutons Journal et Souvenirs seront raccordés au fil des parcours 03 et 04 ; l’en-tête activité/espace relève du parcours 05.
 
-## Validation en cours
+## Validation
 
-Tests métier et navigation iOS/Android, lint et typecheck. Inspection locale iOS dans Expo Go : accueil, éditeur, panneau de partage et calendrier ; correction du débordement de l’action Continuer. Les tests sur binaires autonomes et leurs captures restent à terminer avant validation et fusion.
+Les suites métier et navigation passent avec le preset iOS (42 tests, 2 tests spécifiques Android ignorés) et Android (44 tests). Lint et typecheck passent également. Les tests couvrent notamment les dépôts incertains, la confidentialité des mots fermés, la programmation, l’accord des deux participants, la minute commune, les envois idempotents, la persistance et l’effacement à la clôture.
+
+Quatre scénarios Maestro contrôlent les binaires autonomes sur Android API 36 et iOS 26.2 : brouillons/partage/conversation, programmation/récupération, minute commune réelle et apparence sombre. Ils conservent les captures des écrans et panneaux pour la comparaison avec Figma. Le lien de préparation des données n’est ouvert qu’après affichage de l’accueil ; le scénario choisit explicitement l’onglet voulu et effectue les défilements nécessaires sur petit écran. La fusion du parcours reste conditionnée à la réussite des quatre scénarios sur chaque plateforme et à l’examen de leurs captures.
+
+L’inspection locale iOS dans Expo Go couvre l’accueil, l’éditeur, le panneau de partage, le calendrier et la révélation. L’aperçu web au format mobile complète le contrôle de la conversation et de la clôture ; il ne remplace pas les résultats natifs. Les tests sur simulateur/émulateur ne représentent pas tous les appareils physiques.
 
 EAS Maestro exige un abonnement payant sur merh. Les tests natifs sont donc exécutés sur les runners GitHub avec des binaires produits par EAS. Le manifeste `.maestro/builds.json` identifie le commit de chaque binaire ; le workflow refuse un binaire dont les sources applicatives ne correspondent plus à la PR. Les rapports et captures sont conservés en artefacts pendant 14 jours.

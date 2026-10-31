@@ -1,0 +1,26 @@
+appId: com.merh.unsaid
+name: Messages - native dark appearance
+onFlowComplete:
+  - setDarkMode: disabled
+---
+- launchApp:
+    clearState: true
+- setDarkMode: enabled
+- assertDarkMode
+- openLink: unsaid://review?scenario=received
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- assertVisible: "(?s)Des mots.*pour vous deux."
+- takeScreenshot: dark-messages
+- tapOn: "Des mots à te confier.*"
+- assertVisible: "(?s)Des mots.*t’attendent."
+- takeScreenshot: dark-locked-message
+- tapOn: "Demander à lire"
+- takeScreenshot: dark-read-request
+- tapOn: "Envoyer la demande"
+- assertVisible: "Demande envoyée. Sam choisit la suite."
+- setDarkMode: disabled
+- assertLightMode

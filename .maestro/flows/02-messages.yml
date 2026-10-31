@@ -32,6 +32,7 @@ name: Messages - drafts, sharing, requests and ephemeral conversation
 - takeScreenshot: reveal-confirmation
 - tapOn: "Partager maintenant"
 - assertVisible: "Partagé avec Sam.*"
+- takeScreenshot: author-shared-message
 - stopApp
 - launchApp
 - tapOn: "Mes mots"
@@ -67,6 +68,7 @@ name: Messages - drafts, sharing, requests and ephemeral conversation
 - takeScreenshot: common-reading-minute
 - tapOn: "Relire les mots d’origine"
 - assertVisible: "Quand notre appel.*"
+- takeScreenshot: original-message
 - tapOn: "Revenir à notre échange"
 - openLink: unsaid://review?scenario=closure
 - runFlow:

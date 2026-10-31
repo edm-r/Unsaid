@@ -6,7 +6,7 @@ name: Messages - real shared reading minute
 - openLink: unsaid://review?scenario=reading
 - runFlow:
     when:
-      visible: 'Open in .*'
+      visible: Open
     commands:
       - tapOn: Open
 - assertVisible: "Prenez le temps de relire."

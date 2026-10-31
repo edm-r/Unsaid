@@ -6,7 +6,7 @@ name: Messages - sealing, recovery and author decisions
 - openLink: unsaid://review?scenario=received
 - runFlow:
     when:
-      visible: 'Open in .*'
+      visible: Open
     commands:
       - tapOn: Open
 - tapOn: "Écrire un message"
@@ -32,7 +32,7 @@ name: Messages - sealing, recovery and author decisions
 - openLink: unsaid://review?scenario=author
 - runFlow:
     when:
-      visible: 'Open in .*'
+      visible: Open
     commands:
       - tapOn: Open
 - tapOn: "Sam souhaite te lire.*"
@@ -41,7 +41,7 @@ name: Messages - sealing, recovery and author decisions
 - openLink: unsaid://review?scenario=uncertain
 - runFlow:
     when:
-      visible: 'Open in .*'
+      visible: Open
     commands:
       - tapOn: Open
 - tapOn: "Mes mots"
@@ -53,7 +53,7 @@ name: Messages - sealing, recovery and author decisions
 - openLink: unsaid://review?scenario=counter
 - runFlow:
     when:
-      visible: 'Open in .*'
+      visible: Open
     commands:
       - tapOn: Open
 - scrollUntilVisible:
@@ -69,7 +69,7 @@ name: Messages - sealing, recovery and author decisions
 - openLink: unsaid://review?scenario=expired
 - runFlow:
     when:
-      visible: 'Open in .*'
+      visible: Open
     commands:
       - tapOn: Open
 - assertVisible: "Le moment proposé est passé."
@@ -79,7 +79,7 @@ name: Messages - sealing, recovery and author decisions
 - openLink: unsaid://review?scenario=deadline
 - runFlow:
     when:
-      visible: 'Open in .*'
+      visible: Open
     commands:
       - tapOn: Open
 - extendedWaitUntil:

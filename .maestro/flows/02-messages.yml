@@ -6,7 +6,7 @@ name: Messages - drafts, sharing, requests and ephemeral conversation
 - openLink: unsaid://review?scenario=received
 - runFlow:
     when:
-      visible: 'Open in .*'
+      visible: Open
     commands:
       - tapOn: Open
 - assertVisible: "(?s)Des mots.*pour vous deux."
@@ -39,7 +39,7 @@ name: Messages - drafts, sharing, requests and ephemeral conversation
 - openLink: unsaid://review?scenario=received
 - runFlow:
     when:
-      visible: 'Open in .*'
+      visible: Open
     commands:
       - tapOn: Open
 - tapOn: "Des mots à te confier.*"
@@ -53,7 +53,7 @@ name: Messages - drafts, sharing, requests and ephemeral conversation
 - openLink: unsaid://review?scenario=invitation
 - runFlow:
     when:
-      visible: 'Open in .*'
+      visible: Open
     commands:
       - tapOn: Open
 - scrollUntilVisible:
@@ -71,7 +71,7 @@ name: Messages - drafts, sharing, requests and ephemeral conversation
 - openLink: unsaid://review?scenario=closure
 - runFlow:
     when:
-      visible: 'Open in .*'
+      visible: Open
     commands:
       - tapOn: Open
 - tapOn:

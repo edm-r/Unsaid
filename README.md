@@ -1,76 +1,41 @@
 # Unsaid
 
-Application mobile Expo / React Native, basée sur la charte et les parcours
-[Figma V2](https://www.figma.com/design/dxjmrp6M7u3RjLW2S9v2MJ/Unsaid?node-id=57-48).
+Application mobile Expo / React Native, basée sur [Figma V2](https://www.figma.com/design/dxjmrp6M7u3RjLW2S9v2MJ/Unsaid?node-id=57-48).
 
 - [Règles de livraison par parcours](AGENTS.md)
-- [Builds APK Android et iOS simulateur automatiques sur Dev](docs/ci-builds.md)
+- [Parcours 01 et recette](docs/journeys/01-entrer-dans-unsaid.md)
+- [Builds automatiques sur Dev](docs/ci-builds.md)
 - [Projet Expo / EAS](https://expo.dev/accounts/merh/projects/Unsaid)
 
-Utiliser la version de Node.js indiquée dans `.nvmrc`, puis `npm ci`.
+## Développement
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Utiliser Node.js **22.23.3** (voir `.nvmrc`), puis :
 
-## Get started
-
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Troubleshooting development startup
-
-If Metro reports `Requiring unknown module`, stop the project's running Expo server
-with Ctrl+C, then run `npm run start:clear` to restart with a fresh bundler cache.
-Restart Metro after installing or changing dependencies.
-
-If React Native DevTools reports `No space left on device`, free disk space on the
-Mac and restart Expo so the DevTools download can retry.
-
-Run `npm run lint` and `npm run typecheck` to check the project.
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```sh
+npm ci
+npm start
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Dans Metro, `i` ouvre le simulateur iOS, `a` un appareil/émulateur Android disponible, `w` l’aperçu web. Routes : `src/app/`, composants partagés : `src/components/unsaid/`, services : `src/features/onboarding/`.
 
-### Other setup steps
+Le backend est actuellement **simulé localement** : aucun e-mail n’est envoyé et aucun lien entre deux téléphones n’est créé. Utiliser une adresse fictive telle que `alex@example.com`, le code **148926**, puis le code d’invitation **S0LEIL** (zéro). Le compte existant `retour@example.com` permet de tester le retour.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+La session est persistante. L’écriture des messages et les autres parcours seront livrés sur leurs branches après validation et merge du précédent.
 
-## Learn more
+## Vérifications
 
-To learn more about developing your project with Expo, look at the following resources:
+```sh
+npm run lint
+npm run typecheck
+npm test
+npm run test:android
+npx expo-doctor
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Les tests Jest des services et de la navigation ne remplacent pas la recette visuelle sur appareil. Son état réel figure dans la fiche du parcours.
 
-## Join the community
+## Builds et dépannage
 
-Join our community of developers creating universal apps.
+Après chaque merge dans `Dev`, GitHub Actions lance les builds sur **Expo EAS**. Les liens de téléchargement sont dans le résumé des jobs et le tableau de bord Expo. L’APK s’installe sur Android ; le build iOS s’exécute dans Simulator sur Mac. L’iPhone physique attend le compte Apple Developer et la signature du profil `preview-device`.
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Si Metro signale `Requiring unknown module`, arrêter le serveur puis lancer `npm run start:clear`. Redémarrer Metro après un changement de dépendances. Si les outils signalent `No space left on device`, libérer de l’espace avant de relancer les téléchargements.

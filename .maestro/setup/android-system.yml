@@ -11,7 +11,7 @@ name: Android system responds before installing Unsaid
       - tapOn: "Wait"
 - launchApp
 - extendedWaitUntil:
-    visible: "Settings"
+    visible: "Network & internet"
     timeout: 60000
 - assertNotVisible: "System UI isn't responding"
 - takeScreenshot: android-system-ready

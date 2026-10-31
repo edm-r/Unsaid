@@ -252,9 +252,16 @@ function MessagesHome() {
             label={`${title} · ${received ? partner : "Pour " + partner} · ${day(m.createdAt)}`}
             blush={received && !revealed && m.plan.kind === "scheduled"}
             padding={20}
+            gap={12}
+            minHeight={136}
           >
             <View
-              style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+              style={{
+                flexDirection: "row",
+                alignItems: "flex-start",
+                minHeight: 52,
+                gap: 12,
+              }}
             >
               <View
                 style={{
@@ -267,6 +274,7 @@ function MessagesHome() {
                 }}
               >
                 <Icon
+                  size={20}
                   name={
                     m.status === "draft"
                       ? "edit"
@@ -591,10 +599,12 @@ function MessageDetail() {
               {m.plan.kind === "scheduled" && (
                 <Hint icon="calendar">Révélation le {planText(m.plan)}</Hint>
               )}
-              <Copy variant="small" muted>
-                Écrit le {moment(m.createdAt)}
-              </Copy>
             </>
+          )}
+          {mine && (
+            <Copy variant="small" muted>
+              Écrit le {moment(m.createdAt)}
+            </Copy>
           )}
           <Card>
             <Copy variant="reading" selectable>
@@ -610,17 +620,20 @@ function MessageDetail() {
             />
           )}
           {revealed ? (
-            <>
-              <Hint icon="edit">Écrit le {moment(m.createdAt)}</Hint>
+            mine ? (
               <Hint icon="clock">
-                {mine ? "Partagé avec " + partner : "Révélé"} le{" "}
-                {moment(m.revealedAt!)}
+                Partagé avec {partner} · {moment(m.revealedAt!)}
               </Hint>
-              <Copy variant="small" muted>
-                Ces mots racontent ce qui était ressenti au moment de
-                l’écriture.
-              </Copy>
-            </>
+            ) : (
+              <>
+                <Hint icon="edit">Écrit le {moment(m.createdAt)}</Hint>
+                <Hint icon="clock">Révélé le {moment(m.revealedAt!)}</Hint>
+                <Copy variant="small" muted>
+                  Ces mots racontent ce qui était ressenti au moment de
+                  l’écriture.
+                </Copy>
+              </>
+            )
           ) : (
             m.plan.kind === "scheduled" && (
               <Copy variant="small" muted>
@@ -788,7 +801,7 @@ function Conversation() {
       actions={
         <>
           {open ? (
-            <>
+            <View style={{ gap: 8 }}>
               <Field
                 label="Ton message"
                 value={draft}
@@ -826,7 +839,7 @@ function Conversation() {
                   On peut clore ?
                 </Button>
               </View>
-            </>
+            </View>
           ) : phase === "reading" ? (
             <Button disabled onPress={() => undefined}>
               Écriture disponible après la pause
@@ -839,23 +852,33 @@ function Conversation() {
       }
     >
       {open ? (
-        <Copy variant="h2" accessibilityRole="header">
-          Temps pour en parler
-        </Copy>
+        <View style={{ gap: 8 }}>
+          <Copy variant="h2" accessibilityRole="header">
+            Temps pour en parler
+          </Copy>
+          <Copy variant="small" muted>
+            {duration(room.hours)} · fin le {moment(room.endAt!)}
+          </Copy>
+          <Button compact neutral onPress={() => openDialog("original", id)}>
+            Relire les mots d’origine
+          </Button>
+        </View>
       ) : (
         <>
           <Badge>Temps pour en parler</Badge>
           <Copy variant="h1">{"Se comprendre,\nun mot à la fois."}</Copy>
         </>
       )}
-      {room.endAt && (
+      {!open && room.endAt && (
         <Copy variant="small" muted>
           {duration(room.hours)} · fin le {moment(room.endAt)}
         </Copy>
       )}
-      <Button compact neutral onPress={() => openDialog("original", id)}>
-        Relire les mots d’origine
-      </Button>
+      {!open && (
+        <Button compact neutral onPress={() => openDialog("original", id)}>
+          Relire les mots d’origine
+        </Button>
+      )}
       {phase === "scheduled" && (
         <Card>
           <Copy variant="h3">Votre temps est réservé.</Copy>
@@ -916,7 +939,9 @@ function Conversation() {
               : `${partner} propose de clore.`}
           </Copy>
           <Copy variant="small" muted>
-            L’échange reste ouvert jusqu’à votre accord commun ou à l’échéance.
+            {room.closeRequestedBy === "self"
+              ? "L’échange reste ouvert jusqu’à votre accord commun ou à l’échéance."
+              : "Tu peux accepter ou prendre encore le temps prévu."}
           </Copy>
           {room.closeRequestedBy === "partner" ? (
             <Button onPress={() => openDialog("close-accept", id)}>

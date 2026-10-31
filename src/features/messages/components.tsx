@@ -42,6 +42,8 @@ export function Card({
   label,
   padding = 24,
   centered = false,
+  gap = 16,
+  minHeight,
 }: PropsWithChildren<{
   blush?: boolean;
   soft?: boolean;
@@ -49,12 +51,15 @@ export function Card({
   label?: string;
   padding?: number;
   centered?: boolean;
+  gap?: number;
+  minHeight?: number;
 }>) {
   const { colors } = useUnsaidTheme();
   const style = {
     padding,
     borderRadius: centered ? 28 : 24,
-    gap: 16,
+    gap,
+    minHeight,
     alignItems: centered ? ("center" as const) : undefined,
     backgroundColor: blush ? colors.blush : soft ? colors.soft : colors.surface,
     boxShadow: shadows.card,

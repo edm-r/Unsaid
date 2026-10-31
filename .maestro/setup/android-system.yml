@@ -1,0 +1,17 @@
+appId: com.android.settings
+name: Android system responds before installing Unsaid
+---
+# This runs on the fresh AVD before the application APK is installed.
+# Recover at most once from a cold-boot System UI timeout, never from an app ANR.
+- runFlow:
+    when:
+      visible: "System UI isn't responding"
+    commands:
+      - takeScreenshot: android-cold-boot-timeout
+      - tapOn: "Wait"
+- launchApp
+- extendedWaitUntil:
+    visible: "Settings"
+    timeout: 60000
+- assertNotVisible: "System UI isn't responding"
+- takeScreenshot: android-system-ready

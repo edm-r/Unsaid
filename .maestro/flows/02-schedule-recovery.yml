@@ -1,0 +1,91 @@
+appId: com.merh.unsaid
+name: Messages - sealing, recovery and author decisions
+---
+- launchApp:
+    clearState: true
+- openLink: unsaid://review?scenario=received
+- runFlow:
+    when:
+      visible: 'Open in .*'
+    commands:
+      - tapOn: Open
+- tapOn: "Écrire un message"
+- tapOn:
+    id: message-body
+- inputText: "Un message programme"
+- hideKeyboard
+- tapOn: "Revenir"
+- assertVisible: "Garder tes changements.*"
+- takeScreenshot: draft-exit
+- tapOn: "Continuer à écrire"
+- tapOn: "Continuer"
+- tapOn: "Programmer.*"
+- takeScreenshot: calendar
+- tapOn: "Revenir au partage"
+- tapOn: "Vérifier le scellement"
+- assertVisible: "Sceller ce message.*"
+- takeScreenshot: seal-confirmation
+- tapOn: "Sceller le message"
+- assertVisible: "Message scellé"
+- assertNotVisible: "Partager maintenant"
+- takeScreenshot: sealed-message
+- openLink: unsaid://review?scenario=author
+- runFlow:
+    when:
+      visible: 'Open in .*'
+    commands:
+      - tapOn: Open
+- tapOn: "Sam souhaite te lire.*"
+- tapOn: "Pas encore"
+- assertNotVisible: "Sam souhaite te lire.*"
+- openLink: unsaid://review?scenario=uncertain
+- runFlow:
+    when:
+      visible: 'Open in .*'
+    commands:
+      - tapOn: Open
+- tapOn: "Mes mots"
+- tapOn: "Dépôt à vérifier.*"
+- assertVisible: "Vérifions le résultat."
+- takeScreenshot: uncertain-deposit
+- tapOn: "Vérifier le message"
+- assertVisible: "(?s)Les mots.*de cet instant."
+- openLink: unsaid://review?scenario=counter
+- runFlow:
+    when:
+      visible: 'Open in .*'
+    commands:
+      - tapOn: Open
+- scrollUntilVisible:
+    element: "Voir la proposition"
+    direction: DOWN
+- tapOn: "Voir la proposition"
+- assertVisible: "Sam propose plus tard."
+- takeScreenshot: counterproposal
+- tapOn: "Ce moment me convient"
+- assertVisible: "Votre temps est réservé."
+- assertNotVisible: "Ton message"
+- takeScreenshot: scheduled-conversation
+- openLink: unsaid://review?scenario=expired
+- runFlow:
+    when:
+      visible: 'Open in .*'
+    commands:
+      - tapOn: Open
+- assertVisible: "Le moment proposé est passé."
+- takeScreenshot: expired-proposal
+- tapOn: "Revenir aux mots"
+- assertVisible: "Quand notre appel.*"
+- openLink: unsaid://review?scenario=deadline
+- runFlow:
+    when:
+      visible: 'Open in .*'
+    commands:
+      - tapOn: Open
+- extendedWaitUntil:
+    visible: "Ce temps est terminé."
+    timeout: 15000
+- assertNotVisible: "J’aimerais comprendre.*"
+- takeScreenshot: deadline-closure
+- tapOn: "Revenir aux mots"
+- assertVisible: "Quand notre appel.*"

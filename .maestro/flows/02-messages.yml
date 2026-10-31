@@ -1,0 +1,90 @@
+appId: com.merh.unsaid
+name: Messages - drafts, sharing, requests and ephemeral conversation
+---
+- launchApp:
+    clearState: true
+- openLink: unsaid://review?scenario=received
+- runFlow:
+    when:
+      visible: 'Open in .*'
+    commands:
+      - tapOn: Open
+- assertVisible: "(?s)Des mots.*pour vous deux."
+- takeScreenshot: messages-received
+- tapOn: "Mes mots"
+- assertVisible: "Les mots commencent ici."
+- takeScreenshot: messages-empty
+- tapOn: "Commencer"
+- tapOn:
+    id: message-body
+- inputText: "Nos mots de test"
+- hideKeyboard
+- takeScreenshot: message-editor
+- tapOn: "Enregistrer le brouillon"
+- tapOn: "Ton brouillon.*"
+- assertVisible: "Nos mots de test"
+- tapOn: "Continuer"
+- takeScreenshot: sharing-mode
+- tapOn: "Déposer le message"
+- assertVisible: "(?s)Les mots.*de cet instant."
+- takeScreenshot: author-message
+- tapOn: "Partager maintenant"
+- takeScreenshot: reveal-confirmation
+- tapOn: "Partager maintenant"
+- assertVisible: "Partagé avec Sam.*"
+- stopApp
+- launchApp
+- tapOn: "Mes mots"
+- assertVisible: "Partagé avec Sam.*"
+- openLink: unsaid://review?scenario=received
+- runFlow:
+    when:
+      visible: 'Open in .*'
+    commands:
+      - tapOn: Open
+- tapOn: "Des mots à te confier.*"
+- assertVisible: "(?s)Des mots.*t’attendent."
+- assertNotVisible: "Quand notre appel.*"
+- takeScreenshot: locked-message
+- tapOn: "Demander à lire"
+- tapOn: "Envoyer la demande"
+- assertVisible: "Demande envoyée. Sam choisit la suite."
+- assertNotVisible: "Demander à lire"
+- openLink: unsaid://review?scenario=invitation
+- runFlow:
+    when:
+      visible: 'Open in .*'
+    commands:
+      - tapOn: Open
+- scrollUntilVisible:
+    element: "Voir l’invitation"
+    direction: DOWN
+- tapOn: "Voir l’invitation"
+- takeScreenshot: invitation
+- tapOn: "Accepter ce temps"
+- assertVisible: "Prenez le temps de relire."
+- assertNotVisible: "Ton message"
+- takeScreenshot: common-reading-minute
+- tapOn: "Relire les mots d’origine"
+- assertVisible: "Quand notre appel.*"
+- tapOn: "Revenir à notre échange"
+- openLink: unsaid://review?scenario=closure
+- runFlow:
+    when:
+      visible: 'Open in .*'
+    commands:
+      - tapOn: Open
+- tapOn:
+    id: chat-body
+- inputText: "Merci pour ce moment"
+- hideKeyboard
+- tapOn: "Envoyer"
+- assertVisible: "Merci pour ce moment"
+- takeScreenshot: conversation
+- tapOn: "Voir la proposition"
+- tapOn: "Oui, on peut clore"
+- assertVisible: "Ce temps est terminé."
+- takeScreenshot: conversation-closed
+- tapOn: "Revenir aux mots"
+- assertNotVisible: "Merci pour ce moment"
+- assertVisible: "Quand notre appel.*"

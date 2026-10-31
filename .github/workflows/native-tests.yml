@@ -1,7 +1,8 @@
 name: Native journey tests
+# Automatic runs are paused at the owner's request (2026-11-01).
+# Run scripts/build-dev.mjs after each Dev merge; see docs/ci-builds.md.
 on:
-  pull_request:
-    branches: [Dev]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

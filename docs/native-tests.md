@@ -1,5 +1,7 @@
 # Validation native des parcours
 
+> Depuis le 1 novembre 2026, le quota Actions est épuisé et ce workflow est uniquement manuel. Les preuves natives existantes restent valables pour leurs sources ; les scénarios encore manquants doivent être exécutés sur un appareil/émulateur local avec Maestro. Le script `build-dev.mjs` couvre les contrôles du code et les builds, pas ces tests natifs.
+
 La PR est testée sur des binaires EAS dans un émulateur Android GitHub et un simulateur iOS GitHub. Les builds automatiques de Dev restent gérés par le workflow existant.
 
 Le parcours fournit ses scénarios Maestro dans `.maestro/flows` et un manifeste `.maestro/builds.json` :

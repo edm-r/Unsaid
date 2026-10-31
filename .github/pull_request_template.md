@@ -17,4 +17,6 @@
 
 - Branche cible : `Dev`
 - Commits au format Conventional Commits
-- Après le merge, confirmer explicitement à l’agent que cette branche est mergée dans `Dev` avant le démarrage du parcours suivant.
+- Fusion autorisée à l’agent après validation complète ; aucun accord supplémentaire requis.
+- Après le merge : récupérer `origin/Dev`, vérifier le commit, puis exécuter `node scripts/build-dev.mjs --commit <SHA complet>` et conserver le rapport EAS.
+- Quota Actions épuisé : joindre les résultats des contrôles locaux au commit concerné. La validation native des parcours reste obligatoire.

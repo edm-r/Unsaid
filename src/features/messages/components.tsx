@@ -41,18 +41,21 @@ export function Card({
   onPress,
   label,
   padding = 24,
+  centered = false,
 }: PropsWithChildren<{
   blush?: boolean;
   soft?: boolean;
   onPress?: () => void;
   label?: string;
   padding?: number;
+  centered?: boolean;
 }>) {
   const { colors } = useUnsaidTheme();
   const style = {
     padding,
-    borderRadius: 24,
+    borderRadius: centered ? 28 : 24,
     gap: 16,
+    alignItems: centered ? ("center" as const) : undefined,
     backgroundColor: blush ? colors.blush : soft ? colors.soft : colors.surface,
     boxShadow: shadows.card,
   };
@@ -67,6 +70,42 @@ export function Card({
     </Pressable>
   ) : (
     <View style={style}>{children}</View>
+  );
+}
+export function MessagesToast() {
+  const { toast, setToast } = useMessages();
+  const { colors } = useUnsaidTheme();
+  if (!toast) return null;
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{
+        position: "absolute",
+        bottom: 112,
+        left: 24,
+        right: 24,
+        alignItems: "center",
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={toast}
+        accessibilityLiveRegion="polite"
+        onPress={() => setToast("")}
+        style={{
+          width: "100%",
+          maxWidth: 512,
+          padding: 24,
+          borderRadius: 32,
+          backgroundColor: colors.surface,
+          boxShadow: shadows.card,
+        }}
+      >
+        <Copy variant="h3" style={{ textAlign: "center" }}>
+          {toast}
+        </Copy>
+      </Pressable>
+    </View>
   );
 }
 export function Badge({ children }: PropsWithChildren) {

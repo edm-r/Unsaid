@@ -6,6 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { router } from "expo-router";
+import { BackHandler, Platform } from "react-native";
 import { renderRouter, screen } from "expo-router/testing-library";
 import { DEMO_STORAGE_KEY } from "@/features/onboarding/mock-service";
 import {
@@ -69,7 +70,7 @@ it("writes, saves, restores, edits, discards changes and deposits a manual messa
   await press("Enregistrer le brouillon");
   await at("/space");
   await press(
-    screen.getByRole("button", { name: /Brouillon · Pour Sam/ }).props
+    screen.getByRole("button", { name: /Ton brouillon · Pour Sam/ }).props
       .accessibilityLabel,
   );
   await at("/compose");
@@ -82,7 +83,7 @@ it("writes, saves, restores, edits, discards changes and deposits a manual messa
   await press("Quitter sans enregistrer");
   await at("/space");
   await fireEvent.press(
-    screen.getByRole("button", { name: /Brouillon · Pour Sam/ }),
+    screen.getByRole("button", { name: /Ton brouillon · Pour Sam/ }),
   );
   await fill("Tes mots", "Le texte final");
   await press("Continuer");
@@ -113,7 +114,7 @@ it("programs a real future date, confirms sealing and removes editing actions", 
   await press("Continuer");
   await fireEvent.press(screen.getByText("Programmer"));
   await press("Revenir au partage");
-  await press("Continuer");
+  await press("Vérifier le scellement");
   expect(
     screen.getByText(
       "Aucune modification, annulation, suppression ou report du message programmé.",
@@ -145,6 +146,9 @@ it("requests one specific hidden message without exposing its body or changing i
   );
   expect(screen.queryByRole("button", { name: "Demander à lire" })).toBeNull();
   expect(
+    screen.getByRole("button", { name: "Demande envoyée" }),
+  ).toBeDisabled();
+  expect(
     (await service.snapshot()).messages.find((m) => m.id === "scheduled"),
   ).toMatchObject({ request: "pending", plan: before });
   expect(
@@ -153,10 +157,13 @@ it("requests one specific hidden message without exposing its body or changing i
 });
 it("lets the author refuse an early reveal while retaining the sealed schedule", async () => {
   const service = await start("author");
-  await press("Garder fermé");
-  await press("Garder fermé");
+  await fireEvent.press(screen.getByText("Sam souhaite te lire"));
+  await press("Fermer");
+  expect((await service.snapshot()).messages[0].request).toBe("pending");
+  await fireEvent.press(screen.getByText("Sam souhaite te lire"));
+  await press("Pas encore");
   await waitFor(() =>
-    expect(screen.queryByText("Sam aimerait lire tes mots.")).toBeNull(),
+    expect(screen.queryByText("Sam souhaite te lire")).toBeNull(),
   );
   expect((await service.snapshot()).messages[0]).toMatchObject({
     request: "declined",
@@ -176,7 +183,7 @@ it("invites for a chosen duration and withdraws without opening a room", async (
     hours: 24,
     status: "pending",
   });
-  await press("Voir la proposition");
+  await press("Voir mon invitation");
   await press("Retirer ma proposition");
   await waitFor(() =>
     expect(screen.getByText("Ouvrir un temps pour en parler ?")).toBeTruthy(),
@@ -184,7 +191,7 @@ it("invites for a chosen duration and withdraws without opening a room", async (
 });
 it("accepts an invitation but blocks writing during the common reading minute", async () => {
   const service = await start("invitation");
-  await press("Voir la proposition");
+  await press("Voir l’invitation");
   await press("Accepter ce temps");
   await at("/conversation/room-1");
   expect(screen.getByText("Prenez le temps de relire.")).toBeTruthy();
@@ -232,7 +239,7 @@ it("deletes only the selected draft and keeps another draft", async () => {
   await start();
   await fireEvent.press(screen.getByRole("tab", { name: "Mes mots" }));
   await fireEvent.press(
-    screen.getAllByRole("button", { name: /Brouillon · Pour Sam/ })[0],
+    screen.getAllByRole("button", { name: /Ton brouillon · Pour Sam/ })[0],
   );
   await press("Supprimer ce brouillon");
   await press("Supprimer le brouillon");
@@ -246,3 +253,50 @@ it("does not expose the review fixture entry point in normal builds", async () =
     screen.getByRole("button", { name: "Créer notre espace" }),
   ).toBeTruthy();
 });
+
+(Platform.OS === "android" ? it : it.skip)(
+  "uses native Back to protect the editor and dismiss the top panel",
+  async () => {
+    const listeners: Parameters<typeof BackHandler.addEventListener>[1][] = [];
+    const spy = jest
+      .spyOn(BackHandler, "addEventListener")
+      .mockImplementation((_event, listener) => {
+        listeners.push(listener);
+        return {
+          remove: () => {
+            const index = listeners.indexOf(listener);
+            if (index >= 0) listeners.splice(index, 1);
+          },
+        };
+      });
+    const back = () =>
+      act(() => {
+        for (const listener of [...listeners].reverse())
+          if (listener({ type: "hardwareBackPress", timeStamp: Date.now() }))
+            return;
+      });
+    try {
+      await start();
+      await press("Écrire un message");
+      await fill("Tes mots", "À conserver");
+      await back();
+      await at("/message-dialog");
+      expect(screen.getByText("Garder tes changements ?")).toBeTruthy();
+      await back();
+      await at("/compose");
+      expect(screen.getByLabelText("Tes mots")).toHaveDisplayValue(
+        "À conserver",
+      );
+      await press("Continuer");
+      await at("/message-dialog");
+      await back();
+      await at("/compose");
+      expect(screen.getByLabelText("Tes mots")).toHaveDisplayValue(
+        "À conserver",
+      );
+    } finally {
+      await cleanup();
+      spy.mockRestore();
+    }
+  },
+);

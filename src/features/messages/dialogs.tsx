@@ -106,15 +106,19 @@ function MessageDialog() {
         />
         <Choice
           title="Programmer"
-          subtitle={
-            editor.plan.kind === "scheduled"
-              ? planText(editor.plan)
-              : "Une date précise pour mes mots."
-          }
+          subtitle="Une date précise pour mes mots."
           icon="calendar"
           selected={editor.plan.kind === "scheduled"}
           onPress={() => change("calendar")}
         />
+        {editor.plan.kind === "scheduled" && (
+          <Choice
+            title={moment(editor.plan.at, editor.plan.zone)}
+            subtitle={`${editor.plan.zone} · choisir le moment`}
+            icon="calendar"
+            onPress={() => change("calendar")}
+          />
+        )}
         <Button
           busy={request.pending}
           onPress={() => {
@@ -129,7 +133,7 @@ function MessageDialog() {
           }}
         >
           {editor.plan.kind === "scheduled"
-            ? "Continuer"
+            ? "Vérifier le scellement"
             : "Déposer le message"}
         </Button>
       </>
@@ -330,32 +334,34 @@ function MessageDialog() {
         </Copy>
         <Button
           busy={request.pending}
-          onPress={() => act(() => service.reveal(m.id))}
+          onPress={() =>
+            act(
+              () => service.reveal(m.id),
+              () => {
+                setToast("Tes mots sont partagés.");
+                close();
+              },
+            )
+          }
         >
           Partager maintenant
         </Button>
-        <Button neutral onPress={close}>
-          Pas encore
-        </Button>
-      </>
-    );
-  }
-  if (kind === "decline-read" && m) {
-    title = "Garder le message fermé ?";
-    content = (
-      <>
-        <Copy>
-          Les mots restent à ton rythme. La date choisie, s’il y en a une, ne
-          change pas.
-        </Copy>
         <Button
+          neutral
           busy={request.pending}
-          onPress={() => act(() => service.answerRead(m.id, false))}
+          onPress={() =>
+            m.request === "pending"
+              ? act(
+                  () => service.answerRead(m.id, false),
+                  () => {
+                    setToast("Le message reste fermé.");
+                    close();
+                  },
+                )
+              : close()
+          }
         >
-          Garder fermé
-        </Button>
-        <Button neutral onPress={close}>
-          Revenir aux mots
+          Pas encore
         </Button>
       </>
     );

@@ -47,7 +47,7 @@ export function MessagesScreen() {
 }
 function MessagesHome() {
   const { session } = useOnboarding();
-  const { data, tab, setTab, setEditor, toast } = useMessages();
+  const { data, tab, setTab, setEditor } = useMessages();
   const { colors } = useUnsaidTheme();
   const prompted = useRef(false);
   useEffect(() => {
@@ -162,20 +162,20 @@ function MessagesHome() {
           </Pressable>
         ))}
       </View>
-      {!!toast && <Notice>{toast}</Notice>}
       {messages.length === 0 && (
-        <Card>
-          <Icon name="message" size={32} color={colors.primary} />
-          <Copy variant="h2">
+        <Card centered>
+          <Icon name="message" size={48} color={colors.primary} />
+          <Copy variant="h2" style={{ textAlign: "center" }}>
             {tab === "received"
               ? "Une place pour vos mots."
               : "Les mots commencent ici."}
           </Copy>
-          <Copy variant="small" muted>
+          <Copy variant="small" muted style={{ textAlign: "center" }}>
             {tab === "received"
               ? "Le premier message peut commencer ici."
               : "Ton prochain message peut prendre son temps."}
           </Copy>
+          <Button onPress={() => start()}>Commencer</Button>
         </Card>
       )}
       {messages.map((m) => {
@@ -183,16 +183,22 @@ function MessagesHome() {
         const received = m.author !== "self";
         const title =
           m.status === "draft"
-            ? "Brouillon"
+            ? "Ton brouillon"
             : m.status === "pending"
               ? "Dépôt à vérifier"
               : revealed
-                ? "Les mots de cet instant."
-                : m.plan.kind === "scheduled"
-                  ? "Des mots à te confier."
-                  : received
-                    ? "À son rythme"
-                    : "À ton rythme";
+                ? received
+                  ? "Les mots de cet instant"
+                  : `Partagé avec ${partner}`
+                : !received && m.request === "pending"
+                  ? `${partner} souhaite te lire`
+                  : m.plan.kind === "scheduled"
+                    ? received
+                      ? "Des mots à te confier."
+                      : "Message programmé"
+                    : received
+                      ? "À son rythme"
+                      : "À partager quand tu voudras";
         const click = () =>
           m.status === "draft"
             ? start(m)
@@ -274,26 +280,33 @@ function MessagesHome() {
               <View style={{ flex: 1, gap: 4 }}>
                 <Copy variant="h3">{title}</Copy>
                 <Copy variant="small" muted>
-                  {received ? partner : "Pour " + partner} · {day(m.createdAt)}
+                  {received
+                    ? `${partner} · ${revealed ? "révélé le " : ""}${day(m.revealedAt ?? m.createdAt)}`
+                    : m.status === "draft"
+                      ? "À toi, d’abord"
+                      : revealed
+                        ? "Tes mots sont lisibles."
+                        : m.request === "pending"
+                          ? "Une demande pour toi"
+                          : `Tes mots · ${day(m.createdAt)}`}
                 </Copy>
               </View>
             </View>
             <Copy variant="small" muted>
               {m.status === "draft"
-                ? m.body || "Tes mots restent pour toi."
+                ? "Quelques mots à retrouver."
                 : m.status === "pending"
                   ? "Vérifions le résultat avant de recommencer."
                   : revealed
-                    ? "Un message que tu peux déjà lire."
+                    ? received
+                      ? "Le texte original est maintenant lisible."
+                      : "Retrouver le texte original."
                     : m.plan.kind === "scheduled"
-                      ? `À découvrir le ${moment(m.plan.at, m.plan.zone)}`
+                      ? `${received ? "À découvrir le" : "Message programmé ·"} ${moment(m.plan.at, m.plan.zone)}`
                       : received
                         ? `${partner} choisira quand les partager.`
-                        : "Tu choisiras quand les partager."}
+                        : "Partage à ton rythme."}
             </Copy>
-            {m.request === "pending" && m.author === "self" && (
-              <Badge>Demande de lecture</Badge>
-            )}
           </Card>
         );
       })}
@@ -451,7 +464,9 @@ function Compose() {
       )}
       <Hint>Ces mots restent pour toi jusqu’au dépôt.</Hint>
       <Choice
-        title={editor.plan.kind === "manual" ? "À mon rythme" : "Programmer"}
+        title={
+          editor.plan.kind === "manual" ? "À mon rythme" : "Partage programmé"
+        }
         subtitle={planText(editor.plan)}
         icon={editor.plan.kind === "manual" ? "clock" : "calendar"}
         onPress={() => openDialog("mode")}
@@ -513,6 +528,10 @@ function MessageDetail() {
           (!mine && m.request === "none")) ? (
           <Button onPress={() => openDialog(mine ? "reveal" : "request", id)}>
             {mine ? "Partager maintenant" : "Demander à lire"}
+          </Button>
+        ) : !mine && !revealed && m.request !== "none" ? (
+          <Button neutral disabled onPress={() => undefined}>
+            Demande envoyée
           </Button>
         ) : undefined
       }
@@ -582,6 +601,14 @@ function MessageDetail() {
               {m.body}
             </Copy>
           </Card>
+          {mine && !revealed && m.request === "pending" && (
+            <Choice
+              title={`${partner} souhaite te lire`}
+              subtitle="Tu décides si le moment est venu."
+              icon="message"
+              onPress={() => openDialog("reveal", id)}
+            />
+          )}
           {revealed ? (
             <>
               <Hint icon="edit">Écrit le {moment(m.createdAt)}</Hint>
@@ -602,21 +629,6 @@ function MessageDetail() {
               </Copy>
             )
           )}
-          {mine && !revealed && m.request === "pending" && (
-            <Card padding={20}>
-              <Copy variant="h3">{partner} aimerait lire tes mots.</Copy>
-              <Copy variant="small" muted>
-                Tu gardes le choix de les partager ou de garder le message
-                fermé.
-              </Copy>
-              <Button onPress={() => openDialog("reveal", id)}>
-                Partager maintenant
-              </Button>
-              <Button neutral onPress={() => openDialog("decline-read", id)}>
-                Garder fermé
-              </Button>
-            </Card>
-          )}
           {revealed && (
             <ClarificationCard messageId={id} mine={mine} roomId={room?.id} />
           )}
@@ -634,7 +646,7 @@ function ClarificationCard({
   mine: boolean;
   roomId?: string;
 }) {
-  const { data } = useMessages();
+  const { data, now } = useMessages();
   const { session } = useOnboarding();
   const r = data!.rooms.find((r) => r.id === roomId);
   const partner = session!.partner!.name;
@@ -645,9 +657,14 @@ function ClarificationCard({
   if (!r || !["pending", "counter", "active"].includes(r.status)) {
     if (mine) return null;
   } else if (r.status === "active") {
-    title = "Votre temps pour en parler.";
-    detail = "Votre échange disparaîtra à la clôture commune ou à l’échéance.";
-    button = "Retrouver le salon";
+    const scheduled = r.startAt! > now;
+    title = scheduled
+      ? "Votre temps est réservé."
+      : "Votre temps pour en parler.";
+    detail = scheduled
+      ? "L’écriture commencera au moment convenu, après une minute de relecture."
+      : "Votre échange disparaîtra à la clôture commune ou à l’échéance.";
+    button = scheduled ? "Voir ce temps" : "Retrouver le salon";
     action = () =>
       router.push({ pathname: "/conversation/[id]", params: { id: r.id } });
   } else if (r.proposer === "self") {
@@ -659,7 +676,8 @@ function ClarificationCard({
       r.status === "counter"
         ? `Le salon s’ouvrira si ${partner} accepte avant l’heure proposée.`
         : `${partner} peut accepter, proposer plus tard ou décliner. Aucune relance automatique.`;
-    button = "Voir la proposition";
+    button =
+      r.status === "counter" ? "Voir la proposition" : "Voir mon invitation";
     action = () => openDialog("waiting", r.id);
   } else {
     title =
@@ -670,7 +688,8 @@ function ClarificationCard({
       r.status === "counter"
         ? "Le salon attend ton accord sur ce nouveau départ."
         : `${partner} te propose de revenir ensemble sur ces mots révélés.`;
-    button = "Voir la proposition";
+    button =
+      r.status === "counter" ? "Voir la proposition" : "Voir l’invitation";
     action = () =>
       openDialog(r.status === "counter" ? "counter" : "invitation", r.id);
   }

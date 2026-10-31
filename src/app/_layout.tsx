@@ -18,6 +18,7 @@ import {
   useOnboarding,
 } from "@/features/onboarding/provider";
 import { MessagesProvider } from "@/features/messages/provider";
+import { MessagesToast } from "@/features/messages/components";
 import { useUnsaidTheme } from "@/theme";
 
 void SplashScreen.preventAutoHideAsync();
@@ -93,6 +94,7 @@ function Routes() {
           />
         ))}
       </Stack>
+      <MessagesToast />
     </>
   );
 }

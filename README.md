@@ -5,7 +5,7 @@ Application mobile Expo / React Native, basée sur [Figma V2](https://www.figma.
 - [Règles de livraison par parcours](AGENTS.md)
 - [Parcours 01 et recette](docs/journeys/01-entrer-dans-unsaid.md)
 - [Parcours 02 — Messages et validation](docs/journeys/02-messages.md)
-- [Builds automatiques sur Dev](docs/ci-builds.md)
+- [Builds Dev depuis le Mac](docs/ci-builds.md)
 - [Tests natifs Android et iOS](docs/native-tests.md)
 - [Projet Expo / EAS](https://expo.dev/accounts/merh/projects/Unsaid)
 
@@ -38,6 +38,6 @@ Les tests Jest des services et de la navigation ne remplacent pas la recette vis
 
 ## Builds et dépannage
 
-Après chaque merge dans `Dev`, GitHub Actions lance les builds sur **Expo EAS**. Les liens de téléchargement sont dans le résumé des jobs et le tableau de bord Expo. L’APK s’installe sur Android ; le build iOS s’exécute dans Simulator sur Mac. L’iPhone physique attend le compte Apple Developer et la signature du profil `preview-device`.
+Après chaque merge dans `Dev`, l’agent exécute `node scripts/build-dev.mjs --commit <SHA-complet>` depuis le Mac. Le script récupère ce commit depuis GitHub, valide le code et lance les builds sur **Expo EAS**. Les workflows GitHub sont manuels depuis l’épuisement du quota gratuit. Les liens de téléchargement figurent dans le rapport local affiché par le script et le tableau de bord Expo. L’APK s’installe sur Android ; le build iOS s’exécute dans Simulator sur Mac. L’iPhone physique attend le compte Apple Developer et la signature du profil `preview-device`.
 
 Si Metro signale `Requiring unknown module`, arrêter le serveur puis lancer `npm run start:clear`. Redémarrer Metro après un changement de dépendances. Si les outils signalent `No space left on device`, libérer de l’espace avant de relancer les téléchargements.

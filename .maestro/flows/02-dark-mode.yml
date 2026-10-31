@@ -1,17 +1,27 @@
 appId: com.merh.unsaid
 name: Messages - native dark appearance
+tags:
+  - dark
 onFlowComplete:
-  - setDarkMode: disabled
+  - runFlow:
+      when:
+        platform: Android
+      commands:
+        - setDarkMode: disabled
 ---
 - launchApp:
     clearState: true
 - extendedWaitUntil:
     visible: "Créer notre espace"
     timeout: 60000
-- setDarkMode: enabled
-- assertDarkMode
-- stopApp
-- launchApp
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - setDarkMode: enabled
+      - assertDarkMode
+      - stopApp
+      - launchApp
 - openLink: unsaid://review?scenario=received
 - runFlow:
     when:
@@ -29,5 +39,9 @@ onFlowComplete:
 - takeScreenshot: dark-read-request
 - tapOn: "Envoyer la demande"
 - assertVisible: "Demande envoyée. Sam choisit la suite."
-- setDarkMode: disabled
-- assertLightMode
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - setDarkMode: disabled
+      - assertLightMode

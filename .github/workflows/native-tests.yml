@@ -89,13 +89,15 @@ jobs:
       - name: Test on iOS
         if: matrix.platform == 'ios'
         env:
+          # Match Maestro's own iOS CI runtime instead of an arbitrary first device.
+          DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
           # A fresh GitHub simulator can need more than the default two minutes.
           MAESTRO_DRIVER_STARTUP_TIMEOUT: '300000'
         run: |
           mkdir -p test-app
           tar -xzf test-app.tar.gz -C test-app
-          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
-          device=$(python3 -c 'import json,os; d=json.load(open(os.environ["RUNNER_TEMP"]+"/devices.json")); print(next(v["udid"] for key,items in d["devices"].items() if "iOS" in key for v in items if "iPhone" in v["name"]))')
+          xcrun simctl list runtimes
+          device=$(xcrun simctl create "Unsaid CI" "iPhone 17 Pro" "iOS26.2")
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           app=$(python3 -c 'from pathlib import Path; print(next(Path("test-app").rglob("*.app")))')

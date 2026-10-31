@@ -1,5 +1,7 @@
 # Validation native des parcours
 
+> Depuis le 1 novembre 2026, le quota Actions est épuisé et ce workflow est uniquement manuel. Les preuves natives existantes restent valables pour leurs sources ; les scénarios encore manquants doivent être exécutés sur un appareil/émulateur local avec Maestro. Le script `build-dev.mjs` couvre les contrôles du code et les builds, pas ces tests natifs.
+
 La PR est testée sur des binaires EAS dans un émulateur Android GitHub et un simulateur iOS GitHub. Les builds automatiques de Dev restent gérés par le workflow existant.
 
 Le parcours fournit ses scénarios Maestro dans `.maestro/flows` et un manifeste `.maestro/builds.json` :
@@ -24,3 +26,13 @@ Le pilote XCTest dispose de cinq minutes pour démarrer sur un simulateur GitHub
 Le simulateur est explicitement créé sous iOS 26.2 avec Xcode 26.2, comme dans la [CI iOS de Maestro](https://github.com/mobile-dev-inc/Maestro/blob/main/.github/workflows/test-e2e.yaml). Choisir le premier appareil disponible sur l’image GitHub pouvait sélectionner un autre runtime ; le pilote a perdu sa connexion après le premier lien d’ouverture sous iOS 26.4.1. Cette version de simulateur fait partie des limites de la validation, sans représenter tous les appareils iOS.
 
 L’émulateur Android demande une partition de données de 2 Go, mais l’image API 36 impose un minimum de 7,4 Go. Le runner n’en avait plus que 6,7 Go après installation de l’image système. Le workflow retire donc le SDK .NET inutilisé du runner GitHub temporaire avant de télécharger l’APK et de créer l’émulateur. Les outils Android restent installés.
+
+Après des blocages de System UI et une déconnexion ADB avant les assertions de l’application, le runner réserve 3 Go de RAM à Android, limite son heap à 256 Mo, désactive Vulkan et ajoute 2 Go de swap sur l’hôte temporaire. Les diagnostics mémoire, disque et noyau sont conservés même en cas d’échec afin de vérifier les causes des prochaines pannes.
+
+L’image Google APIs présentait encore une fenêtre « System UI isn’t responding » après ces réglages. La validation utilise donc l’image officielle AOSP `default` au même niveau API 36. Elle couvre l’application native et ses services locaux, sans dépendre des tâches Google du premier démarrage. Elle ne valide pas Google Play Services ni les notifications distantes, qui ne sont pas utilisées par ce frontend simulé.
+
+Le moteur est figé à Android Emulator 37.2.12, build `16428233`, disponible dans les [archives officielles](https://developer.android.com/studio/emulator_archive). Le moteur 37.2.13 affichait également des erreurs `Failed to find ColorBuffer` / `invalid color buffer` et les blocages System UI persistaient sur AOSP. Ce choix isole la version du moteur ; il ne change ni le niveau Android testé ni le binaire de l’application.
+
+Avant même d’installer l’APK, un scénario distinct vérifie que les Réglages Android répondent. Si System UI a dépassé son délai au premier démarrage, il conserve une capture et choisit « Wait » une seule fois, puis exige l’ouverture des Réglages et l’absence du dialogue. Un échec arrête le job avant l’installation d’Unsaid. Après cette préparation, les quatre parcours restent stricts : aucune erreur système ou applicative n’y est ignorée. Les rapports `system` et `app` permettent de distinguer les deux phases.
+
+Les scénarios de thème sombre portent le tag Maestro `dark`. Sur iOS, ils sont exécutés séparément après `simctl ui … appearance dark` : le réglage d’apparence du pilote XCTest pouvait annoncer le mode sombre alors que l’application restait claire. Les suites claire et sombre sont toutes deux obligatoires et leurs rapports sont conservés séparément ; le simulateur revient au mode clair à la sortie. Le scénario doit vérifier le thème réellement rendu par l’application, pas seulement celui du pilote.

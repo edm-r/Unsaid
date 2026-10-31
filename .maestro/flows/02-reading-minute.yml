@@ -22,6 +22,6 @@ name: Messages - real shared reading minute
 - tapOn:
     id: chat-body
 - inputText: "Apres la minute commune"
-- hideKeyboard
+- tapOn: "Temps pour en parler"
 - tapOn: "Envoyer"
 - assertVisible: "Apres la minute commune"

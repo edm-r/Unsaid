@@ -46,6 +46,7 @@ name: Messages - drafts, sharing, requests and ephemeral conversation
       visible: Open
     commands:
       - tapOn: Open
+- tapOn: "Reçus"
 - tapOn: "Des mots à te confier.*"
 - assertVisible: "(?s)Des mots.*t’attendent."
 - assertNotVisible: "Quand notre appel.*"
@@ -82,10 +83,13 @@ name: Messages - drafts, sharing, requests and ephemeral conversation
 - tapOn:
     id: chat-body
 - inputText: "Merci pour ce moment"
-- hideKeyboard
+- tapOn: "Temps pour en parler"
 - tapOn: "Envoyer"
 - assertVisible: "Merci pour ce moment"
 - takeScreenshot: conversation
+- scrollUntilVisible:
+    element: "Voir la proposition"
+    direction: DOWN
 - tapOn: "Voir la proposition"
 - tapOn: "Oui, on peut clore"
 - assertVisible: "Ce temps est terminé."

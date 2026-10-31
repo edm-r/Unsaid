@@ -15,12 +15,16 @@ Le profil `preview` produit une application autonome, sans serveur Metro :
 | Plateforme | Résultat | Installation |
 | --- | --- | --- |
 | Android | APK signé | Téléphone ou émulateur Android |
-| iOS | IPA signée en distribution interne | iPhone enregistré dans le profil Apple |
+| iOS | Application pour simulateur | Simulateur iOS sur Mac, sans adhésion Apple Developer payante |
+
+**Le build iOS automatique ne s’installe pas sur un iPhone physique.** Le
+propriétaire a confirmé ce choix le 31 octobre 2026, en attendant l’activation
+de son adhésion Apple Developer. Le profil `preview-device` prépare la future
+IPA interne ; il n’est pas utilisé par la CI pour l’instant.
 
 Les builds sont hébergés sur [le projet EAS @merh/Unsaid](https://expo.dev/accounts/merh/projects/Unsaid).
-Le résumé du job GitHub fournit les liens du build et du binaire. L’IPA
-s’installe via la page EAS sur un iPhone autorisé, pas par simple ouverture du
-fichier. Aucun envoi à TestFlight ou aux stores n’est configuré.
+Le résumé du job GitHub fournit les liens du build et du binaire. Aucun envoi
+à TestFlight ou aux stores n’est configuré.
 
 ## Configuration initiale
 
@@ -29,28 +33,25 @@ Le projet est rattaché à EAS dans `app.json`. Les identifiants natifs sont
 Les numéros de build sont gérés et incrémentés par EAS, sans modifier Git.
 
 1. Créer un jeton depuis [les jetons Expo](https://expo.dev/accounts/merh/settings/access-tokens)
-   avec accès au projet, puis le stocker comme secret GitHub Actions nommé
+   avec accès au projet, puis le stocker comme **Repository secret** GitHub Actions nommé
    **`EXPO_TOKEN`** dans [les secrets du dépôt](https://github.com/edm-r/Unsaid/settings/secrets/actions).
    Ne pas le mettre dans le code, un commit, un ticket ou une conversation.
-2. Initialiser une fois les signatures dans un terminal connecté à `merh` :
+2. Initialiser une fois les builds dans un terminal connecté à `merh` :
 
    ```bash
    npx eas-cli@latest whoami
    npx eas-cli@latest build --platform android --profile preview
-   npx eas-cli@latest device:create
    npx eas-cli@latest build --platform ios --profile preview
    ```
 
-   EAS crée ou réutilise le keystore Android. Pour iOS, suivre la connexion
-   Apple Developer et sélectionner les iPhone à inclure. EAS conserve le
-   certificat et le profil de provisioning pour les futurs builds sans
-   interaction. La CI ne peut pas créer ces signatures initiales à ta place.
+   EAS crée ou réutilise le keystore Android. Le build simulateur iOS ne
+   nécessite ni certificat Apple ni enregistrement d’iPhone.
 3. Vérifier qu’un premier build de chaque plateforme aboutit et que les deux
-   applications s’installent. Fusionner ensuite la branche de configuration
+   applications s’installent sur leurs cibles respectives. Fusionner ensuite la branche de configuration
    dans `Dev` et vérifier le premier workflow automatique.
 
 Un succès des contrôles locaux ne prouve pas qu’un build natif distant ou une
-installation physique a réussi. Conserver les liens des builds comme preuve
+installation a réussi. Conserver les liens des builds comme preuve
 et signaler toute étape de signature ou d’installation encore manquante.
 
 ## Utilisation
@@ -60,6 +61,8 @@ et signaler toute étape de signature ou d’installation encore manquante.
   leur résultat, pour qu’un échec EAS soit aussi visible dans GitHub Actions.
 - Consulter [GitHub Actions](https://github.com/edm-r/Unsaid/actions) et le résumé
   de chaque job pour télécharger les builds.
+- Installer le dernier build simulateur sur un Mac équipé du simulateur iOS :
+  `npx eas-cli@latest build:run --platform ios --latest`.
 - Relancer un build en échec avec **Re-run failed jobs**. Le lancement manuel
   **Run workflow** exige que le workflow soit aussi présent sur la branche par
   défaut de GitHub ; sélectionner alors `Dev`. Les builds sont volontairement
@@ -68,13 +71,29 @@ et signaler toute étape de signature ou d’installation encore manquante.
 Le merge appartient au propriétaire du projet. L’agent attend sa confirmation
 explicite avant de démarrer le parcours suivant, conformément à `AGENTS.md`.
 
+## Passer aux iPhone physiques plus tard
+
+Une fois l’adhésion Apple Developer active :
+
+```bash
+npx eas-cli@latest device:create
+npx eas-cli@latest build --platform ios --profile preview-device
+```
+
+Suivre la connexion Apple Developer et sélectionner les iPhone à inclure. EAS
+conserve le certificat et le profil de provisioning pour les builds suivants.
+Après un premier build réussi et son installation sur iPhone, modifier la
+matrice du workflow pour utiliser `preview-device` uniquement pour iOS.
+L’IPA s’installe via la page EAS sur un iPhone autorisé.
+
 ## Maintenance et diagnostic
 
 - **Secret absent ou expiré** : créer/remplacer `EXPO_TOKEN` dans GitHub.
-- **Signature iOS absente ou expirée** : relancer le build iOS interactif avec
-  `--profile preview` pour réparer les credentials, puis relancer le job.
+- **Signature iOS absente ou expirée après passage aux iPhone** : relancer le
+  build iOS interactif avec `--profile preview-device` pour réparer les
+  credentials, puis relancer le job.
 - **Nouvel iPhone** : exécuter `npx eas-cli@latest device:create`, puis un build
-  iOS interactif en actualisant les appareils du profil. Les builds CI
+  iOS interactif avec `--profile preview-device` en actualisant les appareils du profil. Les builds CI
   réutilisent le profil existant et n’ajoutent pas automatiquement les appareils.
 - **Quota EAS ou attente supérieure à 180 minutes** : consulter EAS avant de
   relancer. L’expiration ou l’annulation d’un job GitHub n’annule pas
@@ -83,6 +102,7 @@ explicite avant de démarrer le parcours suivant, conformément à `AGENTS.md`.
 ## Références
 
 - [Déclencher EAS depuis une CI](https://docs.expo.dev/build/building-on-ci/)
+- [Builds pour simulateur iOS](https://docs.expo.dev/build-reference/simulators/)
 - [Distribution interne et appareils iOS](https://docs.expo.dev/build/internal-distribution/)
 - [Configuration eas.json](https://docs.expo.dev/eas/json/)
 - [Documentation Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/)

@@ -58,6 +58,11 @@ jobs:
           # This disposable runner does not use the preinstalled .NET SDK.
           sudo rm -rf /usr/share/dotnet
           df -h "$RUNNER_TEMP"
+          sudo fallocate -l 2G "$RUNNER_TEMP/unsaid-native.swap"
+          sudo chmod 600 "$RUNNER_TEMP/unsaid-native.swap"
+          sudo mkswap "$RUNNER_TEMP/unsaid-native.swap"
+          sudo swapon "$RUNNER_TEMP/unsaid-native.swap"
+          free -h
       - name: Download the matching EAS binary
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -82,10 +87,20 @@ jobs:
           arch: x86_64
           profile: pixel_7
           disk-size: 2048M
+          ram-size: 3072M
+          heap-size: 256M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none -feature -Vulkan
           disable-animations: true
           script: |
             adb install test-app.apk
             maestro test --format junit --output native-results/report.xml --test-output-dir native-results .maestro/flows
+      - name: Keep Android host diagnostics
+        if: always() && matrix.platform == 'android'
+        run: |
+          mkdir -p native-results
+          free -h > native-results/host-memory.txt
+          df -h > native-results/host-storage.txt
+          sudo dmesg --ctime | tail -200 > native-results/host-kernel.txt
       - name: Test on iOS
         if: matrix.platform == 'ios'
         env:
@@ -102,7 +117,16 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           app=$(python3 -c 'from pathlib import Path; print(next(Path("test-app").rglob("*.app")))')
           xcrun simctl install "$device" "$app"
-          maestro --verbose --device "$device" test --format junit --output native-results/report.xml --test-output-dir native-results .maestro/flows
+          # XCTest appearance can differ from the app's system appearance.
+          # Set the actual simulator preference and keep both suites mandatory.
+          trap 'xcrun simctl ui "$device" appearance light' EXIT
+          xcrun simctl ui "$device" appearance light
+          light_status=0
+          maestro --verbose --device "$device" test --exclude-tags dark --format junit --output native-results/light/report.xml --test-output-dir native-results/light .maestro/flows || light_status=$?
+          xcrun simctl ui "$device" appearance dark
+          dark_status=0
+          maestro --verbose --device "$device" test --include-tags dark --format junit --output native-results/dark/report.xml --test-output-dir native-results/dark .maestro/flows || dark_status=$?
+          test "$light_status" -eq 0 && test "$dark_status" -eq 0
       - name: Keep native reports and screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

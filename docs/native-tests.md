@@ -18,3 +18,7 @@ Le téléchargement accepte uniquement les liens d’artefacts Expo. Les jobs n�
 Lors de l’installation initiale, les jobs natifs attendent le premier manifeste. Dès qu’un manifeste existe dans Dev, sa suppression fait échouer le contrôle. Une PR de parcours ne doit être fusionnée qu’après publication de son manifeste et réussite des deux jobs natifs.
 
 Les exécutions utilisent le quota GitHub Actions du dépôt. Aucun abonnement Maestro Cloud ou EAS Workflows payant n’est requis. Les comptes et données des scénarios doivent rester fictifs ; les captures ne doivent contenir aucune donnée personnelle.
+
+Le pilote XCTest dispose de cinq minutes pour démarrer sur un simulateur GitHub neuf. Un dépassement reste un échec du job ; aucun scénario n’est ignoré. Les journaux détaillés iOS facilitent le diagnostic d’un échec avant le premier scénario. Ce réglage suit la [configuration officielle du délai Maestro](https://docs.maestro.dev/maestro-cli/environment-variables).
+
+L’émulateur Android utilise une partition de données de 2 Go. Le premier lancement avec la taille par défaut demandait 7,4 Go alors que le runner ne disposait plus que de 6,7 Go après installation de l’image système. Ce réglage laisse de la place pour l’APK et les rapports sans supprimer les outils préinstallés du runner.

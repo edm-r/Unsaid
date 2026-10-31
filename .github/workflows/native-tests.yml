@@ -40,6 +40,9 @@ jobs:
             runner: macos-26
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
+    env:
+      MAESTRO_CLI_NO_ANALYTICS: 'true'
+      MAESTRO_DISABLE_UPDATE_CHECK: 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -71,12 +74,16 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7
+          disk-size: 2048M
           disable-animations: true
           script: |
             adb install test-app.apk
             maestro test --format junit --output native-results/report.xml --test-output-dir native-results .maestro/flows
       - name: Test on iOS
         if: matrix.platform == 'ios'
+        env:
+          # A fresh GitHub simulator can need more than the default two minutes.
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: '300000'
         run: |
           mkdir -p test-app
           tar -xzf test-app.tar.gz -C test-app
@@ -86,7 +93,7 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           app=$(python3 -c 'from pathlib import Path; print(next(Path("test-app").rglob("*.app")))')
           xcrun simctl install "$device" "$app"
-          maestro --device "$device" test --format junit --output native-results/report.xml --test-output-dir native-results .maestro/flows
+          maestro --verbose --device "$device" test --format junit --output native-results/report.xml --test-output-dir native-results .maestro/flows
       - name: Keep native reports and screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

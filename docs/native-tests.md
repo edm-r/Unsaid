@@ -21,4 +21,4 @@ Les exécutions utilisent le quota GitHub Actions du dépôt. Aucun abonnement M
 
 Le pilote XCTest dispose de cinq minutes pour démarrer sur un simulateur GitHub neuf. Un dépassement reste un échec du job ; aucun scénario n’est ignoré. Les journaux détaillés iOS facilitent le diagnostic d’un échec avant le premier scénario. Ce réglage suit la [configuration officielle du délai Maestro](https://docs.maestro.dev/maestro-cli/environment-variables).
 
-L’émulateur Android utilise une partition de données de 2 Go. Le premier lancement avec la taille par défaut demandait 7,4 Go alors que le runner ne disposait plus que de 6,7 Go après installation de l’image système. Ce réglage laisse de la place pour l’APK et les rapports sans supprimer les outils préinstallés du runner.
+L’émulateur Android demande une partition de données de 2 Go, mais l’image API 36 impose un minimum de 7,4 Go. Le runner n’en avait plus que 6,7 Go après installation de l’image système. Le workflow retire donc le SDK .NET inutilisé du runner GitHub temporaire avant de télécharger l’APK et de créer l’émulateur. Les outils Android restent installés.

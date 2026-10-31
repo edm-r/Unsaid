@@ -1,0 +1,110 @@
+name: Dev validation and mobile builds
+
+on:
+  pull_request:
+    branches: [Dev]
+  push:
+    branches: [Dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  validate:
+    name: Lint and typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the triggering commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+  build:
+    name: Build ${{ matrix.label }}
+    needs: validate
+    # A push covers merge commits, squash merges and rebase merges into Dev.
+    # PRs only run validation; secrets are never exposed to their code.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/Dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            label: Android APK
+          - platform: ios
+            label: iOS Simulator
+    steps:
+      - name: Check out the triggering commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Check Expo authentication is configured
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [[ -z "$EXPO_TOKEN" ]]; then
+            echo "::error::Add the EXPO_TOKEN repository secret before building. See docs/ci-builds.md."
+            exit 1
+          fi
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Build and wait for EAS result
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          BUILD_PLATFORM: ${{ matrix.platform }}
+        run: |
+          npx eas-cli@latest build \
+            --platform "$BUILD_PLATFORM" \
+            --profile preview \
+            --non-interactive \
+            --wait \
+            --message "Dev ${GITHUB_SHA}" \
+            --json > "$RUNNER_TEMP/eas-build.json"
+
+      - name: Link the build and installable binary
+        env:
+          BUILD_PLATFORM: ${{ matrix.label }}
+        run: |
+          build_id=$(jq -er '.[0].id' "$RUNNER_TEMP/eas-build.json")
+          artifact_url=$(jq -er '.[0].artifacts.buildUrl' "$RUNNER_TEMP/eas-build.json")
+          {
+            printf '### %s build\n\n' "$BUILD_PLATFORM"
+            printf 'Commit: %s\n\n' "$GITHUB_SHA"
+            printf '[EAS build and installation](https://expo.dev/accounts/merh/projects/Unsaid/builds/%s)\n\n' "$build_id"
+            printf '[Download binary](%s)\n' "$artifact_url"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+# No shared concurrency group: every merge must build, even if another is queued.
+# EAS performs the native builds; the GitHub runners do not need Xcode or Gradle.

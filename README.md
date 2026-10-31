@@ -1,4 +1,13 @@
-# Welcome to your Expo app 👋
+# Unsaid
+
+Application mobile Expo / React Native, basée sur la charte et les parcours
+[Figma V2](https://www.figma.com/design/dxjmrp6M7u3RjLW2S9v2MJ/Unsaid?node-id=57-48).
+
+- [Règles de livraison par parcours](AGENTS.md)
+- [Builds APK Android et iOS simulateur automatiques sur Dev](docs/ci-builds.md)
+- [Projet Expo / EAS](https://expo.dev/accounts/merh/projects/Unsaid)
+
+Utiliser la version de Node.js indiquée dans `.nvmrc`, puis `npm ci`.
 
 This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
 

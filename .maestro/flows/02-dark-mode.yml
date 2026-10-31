@@ -5,6 +5,9 @@ onFlowComplete:
 ---
 - launchApp:
     clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
 - setDarkMode: enabled
 - assertDarkMode
 - openLink: unsaid://review?scenario=received

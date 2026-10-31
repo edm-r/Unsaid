@@ -20,6 +20,8 @@ import {
   Text,
   TextInput,
   type TextInputProps,
+  type StyleProp,
+  type ViewStyle,
   type TextProps,
   View,
 } from "react-native";
@@ -56,6 +58,12 @@ export function Copy({
 }
 
 const icons = {
+  book: require("@/assets/icons/book.svg"),
+  photo: require("@/assets/icons/photo.svg"),
+  plus: require("@/assets/icons/plus.svg"),
+  calendar: require("@/assets/icons/calendar.svg"),
+  settings: require("@/assets/icons/settings.svg"),
+  edit: require("@/assets/icons/edit.svg"),
   back: require("@/assets/icons/back.svg"),
   close: require("@/assets/icons/close.svg"),
   lock: require("@/assets/icons/lock.svg"),
@@ -106,6 +114,9 @@ export function Button({
   disabled = false,
   label,
   testID,
+  compact = false,
+  danger = false,
+  style,
 }: PropsWithChildren<{
   onPress: () => void;
   neutral?: boolean;
@@ -113,6 +124,9 @@ export function Button({
   disabled?: boolean;
   label?: string;
   testID?: string;
+  compact?: boolean;
+  danger?: boolean;
+  style?: StyleProp<ViewStyle>;
 }>) {
   const { colors } = useUnsaidTheme();
   const [focused, setFocused] = useState(false);
@@ -128,6 +142,8 @@ export function Button({
       onBlur={() => setFocused(false)}
       style={({ pressed }) => [
         styles.button,
+        compact && { minHeight: 48, paddingVertical: 12 },
+        style,
         {
           backgroundColor: disabled
             ? colors.disabled
@@ -135,7 +151,9 @@ export function Button({
               ? colors.soft
               : pressed
                 ? colors.hover
-                : colors.primary,
+                : danger
+                  ? colors.error
+                  : colors.primary,
           boxShadow: neutral || disabled ? undefined : shadows.primary,
           outlineColor: focused ? colors.focus : "transparent",
           outlineWidth: focused ? 2 : 0,
@@ -302,10 +320,12 @@ export function Screen({
   header,
   actions,
   welcome = false,
+  floating,
 }: PropsWithChildren<{
   header: ReactNode;
   actions?: ReactNode;
   welcome?: boolean;
+  floating?: ReactNode;
 }>) {
   const { colors, scheme } = useUnsaidTheme();
   const insets = useSafeAreaInsets();
@@ -342,6 +362,7 @@ export function Screen({
         >
           {children}
         </ScrollView>
+        {floating}
         {actions && (
           <View
             style={[
@@ -405,21 +426,25 @@ export function Sheet({
   onClose,
   busy = false,
   centered = false,
+  locked = false,
+  gap = 16,
 }: PropsWithChildren<{
   title: string;
   onClose: () => void;
   busy?: boolean;
   centered?: boolean;
+  locked?: boolean;
+  gap?: number;
 }>) {
   const { colors } = useUnsaidTheme();
   const insets = useSafeAreaInsets();
   useEffect(() => {
     const handler = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (!busy) onClose();
+      if (!busy && !locked) onClose();
       return true;
     });
     return () => handler.remove();
-  }, [busy, onClose]);
+  }, [busy, locked, onClose]);
   return (
     <KeyboardAvoidingView
       style={styles.full}
@@ -435,7 +460,7 @@ export function Sheet({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Fermer le panneau"
-          disabled={busy}
+          disabled={busy || locked}
           onPress={onClose}
           style={[
             StyleSheet.absoluteFill,
@@ -457,7 +482,7 @@ export function Sheet({
           <ScrollView
             keyboardShouldPersistTaps="handled"
             bounces={false}
-            contentContainerStyle={styles.sheetContent}
+            contentContainerStyle={[styles.sheetContent, { gap }]}
           >
             {!centered && (
               <View style={styles.handleArea}>
@@ -470,13 +495,15 @@ export function Sheet({
               <Copy variant="h2" accessibilityRole="header" style={styles.full}>
                 {title}
               </Copy>
-              <IconButton
-                name="close"
-                label="Fermer"
-                soft
-                onPress={onClose}
-                disabled={busy}
-              />
+              {!locked && (
+                <IconButton
+                  name="close"
+                  label="Fermer"
+                  soft
+                  onPress={onClose}
+                  disabled={busy}
+                />
+              )}
             </View>
             {children}
           </ScrollView>

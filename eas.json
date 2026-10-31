@@ -22,6 +22,12 @@
       "ios": {
         "simulator": false
       }
+    },
+    "e2e": {
+      "extends": "preview",
+      "env": {
+        "EXPO_PUBLIC_REVIEW": "1"
+      }
     }
   }
 }

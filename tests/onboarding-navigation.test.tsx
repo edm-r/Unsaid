@@ -8,8 +8,10 @@ import {
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 import { renderRouter, screen } from "expo-router/testing-library";
+import { BackHandler, Platform } from "react-native";
 
 import { requestNotificationPermission } from "@/features/onboarding/notifications";
+import { createMockOnboardingService } from "@/features/onboarding/mock-service";
 
 jest.mock("@expo-google-fonts/plus-jakarta-sans", () => ({
   useFonts: () => [true, null],
@@ -30,6 +32,54 @@ beforeEach(async () => {
 afterEach(async () => {
   await cleanup();
 });
+
+(Platform.OS === "android" ? it : it.skip)(
+  "uses Android Back to close a panel before leaving the unpaired account",
+  async () => {
+    const listeners: Parameters<typeof BackHandler.addEventListener>[1][] = [];
+    const subscription = jest
+      .spyOn(BackHandler, "addEventListener")
+      .mockImplementation((_event, listener) => {
+        listeners.push(listener);
+        return {
+          remove: () => {
+            const index = listeners.indexOf(listener);
+            if (index >= 0) listeners.splice(index, 1);
+          },
+        };
+      });
+    const back = () =>
+      act(() => {
+        for (const listener of [...listeners].reverse()) {
+          if (listener({ type: "hardwareBackPress", timeStamp: Date.now() })) return;
+        }
+      });
+    try {
+      const service = createMockOnboardingService(AsyncStorage, { delay: 0 });
+      const challenge = await service.requestCode(
+        "retour@example.com",
+        "return",
+      );
+      await service.verifyCode(challenge, "148926");
+      await renderRouter("./src/app", { initialUrl: "/link" });
+      await at("/link");
+      await press("J’ai reçu un code");
+      await at("/invitation");
+      await back();
+      await at("/link");
+      expect((await service.restore())?.name).toBe("Alex");
+      await back();
+      await at("/");
+      expect(await service.restore()).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Créer notre espace" }),
+      ).toBeTruthy();
+    } finally {
+      await cleanup();
+      subscription.mockRestore();
+    }
+  },
+);
 
 it("completes creation, error correction, cancellation, invitation, pairing and notification refusal", async () => {
   jest.mocked(requestNotificationPermission).mockResolvedValue("denied");

@@ -97,8 +97,9 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none -feature -Vulkan
           disable-animations: true
           script: |
+            maestro test --format junit --output native-results/system/report.xml --test-output-dir native-results/system .maestro/setup/android-system.yml
             adb install test-app.apk
-            maestro test --format junit --output native-results/report.xml --test-output-dir native-results .maestro/flows
+            maestro test --format junit --output native-results/app/report.xml --test-output-dir native-results/app .maestro/flows
       - name: Keep Android host diagnostics
         if: always() && matrix.platform == 'android'
         run: |

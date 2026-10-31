@@ -1,0 +1,97 @@
+name: Native journey tests
+on:
+  pull_request:
+    branches: [Dev]
+permissions:
+  contents: read
+jobs:
+  prepare:
+    name: Check native test manifest
+    runs-on: ubuntu-24.04
+    outputs:
+      ready: ${{ steps.manifest.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: manifest
+        run: |
+          if test -f .maestro/builds.json; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif git cat-file -e origin/Dev:.maestro/builds.json 2>/dev/null; then
+            echo "::error::The native build manifest must not be removed."
+            exit 1
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Native test infrastructure installed; waiting for the first journey build manifest." >> "$GITHUB_STEP_SUMMARY"
+          fi
+  native:
+    needs: prepare
+    if: needs.prepare.outputs.ready == 'true'
+    name: Native ${{ matrix.platform }} journeys
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            runner: ubuntu-24.04
+          - platform: ios
+            runner: macos-26
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+      - name: Download the matching EAS binary
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: node scripts/download-native-test-build.mjs "$PLATFORM"
+      - name: Install Maestro 2.12.0
+        run: |
+          curl -fsSL https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.12.0/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Enable Android virtualization
+        if: matrix.platform == 'android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test on Android
+        if: matrix.platform == 'android'
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          script: |
+            adb install test-app.apk
+            maestro test --format junit --output native-results/report.xml --test-output-dir native-results .maestro/flows
+      - name: Test on iOS
+        if: matrix.platform == 'ios'
+        run: |
+          mkdir -p test-app
+          tar -xzf test-app.tar.gz -C test-app
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
+          device=$(python3 -c 'import json,os; d=json.load(open(os.environ["RUNNER_TEMP"]+"/devices.json")); print(next(v["udid"] for key,items in d["devices"].items() if "iOS" in key for v in items if "iPhone" in v["name"]))')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          app=$(python3 -c 'from pathlib import Path; print(next(Path("test-app").rglob("*.app")))')
+          xcrun simctl install "$device" "$app"
+          maestro --device "$device" test --format junit --output native-results/report.xml --test-output-dir native-results .maestro/flows
+      - name: Keep native reports and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-${{ matrix.platform }}
+          path: native-results
+          if-no-files-found: warn
+          retention-days: 14

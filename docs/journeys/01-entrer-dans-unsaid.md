@@ -56,8 +56,10 @@ Après liaison, la gestion du compte appartient au parcours suivant. Pour recomm
 - Jest iOS : **17 tests réussis** (services, intégration Expo Router, permissions).
 - Jest Android : **18 tests réussis**, dont création du canal avant demande de permission et bouton Retour système (fermeture du panneau, puis retour à l’accueil sans boucle de redirection). Les modules natifs sont simulés. Le test spécifique Android est ignoré par la suite iOS.
 - Contrôle natif Expo Go 58, iPhone 17 Pro / iOS 26 : création, erreur OTP/correction, prénom avec clavier, invitation/copie, confirmation, demande système, refus, ouverture/retour des réglages, « Plus tard », restauration après rechargement. Corrections du logo, des icônes et des contours de focus.
-- APK Android : **recette en attente sur le téléphone du propriétaire**. Pas de SDK Android sur le Mac, espace insuffisant pour un émulateur.
-- Build autonome iOS, icône et splash : contrôle après génération EAS.
+- APK Android : **recette fonctionnelle validée par le propriétaire le 31 octobre 2026**, qui confirme « Le parcours fonctionne » après la demande de tester l’inscription, l’invitation, le bouton Retour et la réouverture de l’app. Validation sur son téléphone, sans émulateur Android sur le Mac.
+- Builds de recette du commit `8c28580` : [APK Android](https://expo.dev/accounts/merh/projects/Unsaid/builds/190203f9-40fe-4c4d-8f19-651cd9f2158e) et [iOS Simulator](https://expo.dev/accounts/merh/projects/Unsaid/builds/a0f76e57-0ff9-4aef-a538-f218d2673296) terminés avec succès. Téléchargement de l’APK vérifié ; build iOS autonome installé, démarrage et accueil vérifiés. Le splash n’a pas fait l’objet d’une capture dédiée.
 - Grands caractères, lecteur d’écran et autres tailles : pas de recette exhaustive ; safe areas, défilement et libellés accessibles implémentés.
 
-Ne déclarer le parcours entièrement validé qu’après les contrôles restants. Attendre la confirmation explicite du merge dans `Dev` avant de commencer le suivant.
+Le propriétaire a accepté la recette fonctionnelle Android et confirmé le merge de la PR #3 le 31 octobre 2026. Les commits `417e27a` et `8c28580` sont présents dans `origin/Dev` via les PRs #2 et #3 (merge `c30f9ea`). Les limites de recette ci-dessus restent documentées.
+
+À cette même date, le propriétaire a autorisé l’agent à fusionner lui-même les prochaines PR dans `Dev`, après implémentation complète, tests et validation. La confirmation manuelle de merge n’est plus nécessaire ; une branche par parcours, les Conventional Commits et la vérification du merge avant le parcours suivant restent obligatoires. Cette règle est conservée dans [AGENTS.md](../../AGENTS.md).

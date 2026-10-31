@@ -92,6 +92,8 @@ name: Messages - drafts, sharing, requests and ephemeral conversation
 - scrollUntilVisible:
     element: "Voir la proposition"
     direction: DOWN
+    centerElement: true
+- takeScreenshot: close-proposal
 - tapOn: "Voir la proposition"
 - tapOn: "Oui, on peut clore"
 - assertVisible: "Ce temps est terminé."

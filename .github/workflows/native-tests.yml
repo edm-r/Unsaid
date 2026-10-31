@@ -83,6 +83,9 @@ jobs:
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 36
+          # Pin 37.2.12: 37.2.13 produced invalid ColorBuffer errors and System UI
+          # ANRs on both Google APIs and AOSP images before the app assertions.
+          emulator-build: '16428233'
           # This local frontend does not use Google Play services. Keep the
           # Android API level while avoiding their first-boot background work.
           target: default

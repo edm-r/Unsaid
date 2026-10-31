@@ -54,7 +54,7 @@ Après liaison, la gestion du compte appartient au parcours suivant. Pour recomm
 - Lint et TypeScript : réussis.
 - Expo Doctor : 20/20 contrôles réussis. Bundles de production iOS, Android et web exportés avec succès.
 - Jest iOS : **17 tests réussis** (services, intégration Expo Router, permissions).
-- Jest Android : **17 tests réussis**, dont création du canal avant demande de permission. Les modules natifs sont simulés.
+- Jest Android : **18 tests réussis**, dont création du canal avant demande de permission et bouton Retour système (fermeture du panneau, puis retour à l’accueil sans boucle de redirection). Les modules natifs sont simulés. Le test spécifique Android est ignoré par la suite iOS.
 - Contrôle natif Expo Go 58, iPhone 17 Pro / iOS 26 : création, erreur OTP/correction, prénom avec clavier, invitation/copie, confirmation, demande système, refus, ouverture/retour des réglages, « Plus tard », restauration après rechargement. Corrections du logo, des icônes et des contours de focus.
 - APK Android : **recette en attente sur le téléphone du propriétaire**. Pas de SDK Android sur le Mac, espace insuffisant pour un émulateur.
 - Build autonome iOS, icône et splash : contrôle après génération EAS.

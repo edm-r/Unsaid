@@ -1,8 +1,10 @@
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
+import { useFocusEffect } from "expo-router";
 import {
   type PropsWithChildren,
   type ReactNode,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -208,11 +210,13 @@ export function Field({
 }) {
   const { colors } = useUnsaidTheme();
   const [focused, setFocused] = useState(false);
+  const internalRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const fieldRef = inputRef ?? internalRef;
   return (
     <View style={{ gap: spacing[8] }}>
       <Pressable
         accessible={false}
-        onPress={() => inputRef?.current?.focus()}
+        onPress={() => fieldRef.current?.focus()}
         style={[
           styles.field,
           {
@@ -230,7 +234,7 @@ export function Field({
         </Copy>
         <TextInput
           {...props}
-          ref={inputRef}
+          ref={fieldRef}
           accessibilityLabel={label}
           accessibilityHint={error}
           aria-invalid={Boolean(error)}
@@ -367,6 +371,19 @@ export function BackHeader({
   onBack: () => void;
   disabled?: boolean;
 }) {
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== "android") return;
+      const subscription = BackHandler.addEventListener(
+        "hardwareBackPress",
+        () => {
+          if (!disabled) onBack();
+          return true;
+        },
+      );
+      return () => subscription.remove();
+    }, [disabled, onBack]),
+  );
   return (
     <>
       <IconButton

@@ -95,6 +95,8 @@ it("writes, saves, restores, edits, discards changes and deposits a manual messa
   expect(m.status).toBe("deposited");
   await press("Partager maintenant");
   await at("/message-dialog");
+  // The previous deposit toast must not cover or intercept the sheet's actions.
+  expect(screen.queryByRole("button", { name: "Message déposé." })).toBeNull();
   await press("Pas encore");
   expect((await service.snapshot()).messages[0].revealedAt).toBeUndefined();
   await press("Partager maintenant");
@@ -305,14 +307,20 @@ it("opens an isolated review scenario when explicitly enabled", async () => {
   const before = process.env.EXPO_PUBLIC_REVIEW;
   process.env.EXPO_PUBLIC_REVIEW = "1";
   try {
-    await renderRouter("./src/app", { initialUrl: "/review?scenario=invitation" });
+    await renderRouter("./src/app", {
+      initialUrl: "/review?scenario=invitation",
+    });
     await at("/message/original");
-    expect(screen.getByRole("button", { name: "Voir l’invitation" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Voir l’invitation" }),
+    ).toBeTruthy();
     await act(() => router.push("/review?scenario=closure"));
     await at("/conversation/room-1");
     expect(screen.getByLabelText("Ton message")).toBeTruthy();
     await act(() => router.push("/review?scenario=closure"));
     await at("/conversation/room-1");
     expect(screen.getByText("Sam propose de clore.")).toBeTruthy();
-  } finally { process.env.EXPO_PUBLIC_REVIEW = before; }
+  } finally {
+    process.env.EXPO_PUBLIC_REVIEW = before;
+  }
 });

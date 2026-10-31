@@ -21,7 +21,7 @@ import {
   Field,
 } from "@/components/unsaid/ui";
 import { useOnboarding, useRequest } from "@/features/onboarding/provider";
-import { type as typography, useUnsaidTheme } from "@/theme";
+import { shadows, type as typography, useUnsaidTheme } from "@/theme";
 import {
   Badge,
   BottomTabs,
@@ -77,17 +77,24 @@ function MessagesHome() {
       header={
         <>
           <Signature />
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <IconButton
-              name="bell"
-              label="Notifications"
-              onPress={() =>
-                router.push({
-                  pathname: "/notifications",
-                  params: { preferences: "1" },
-                })
-              }
-            />
+          <IconButton
+            name="bell"
+            label="Notifications"
+            onPress={() =>
+              router.push({
+                pathname: "/notifications",
+                params: { preferences: "1" },
+              })
+            }
+          />
+          <View
+            style={{
+              width: 64,
+              height: 48,
+              justifyContent: "center",
+              alignItems: "center",
+            }}
+          >
             <Pair compact name={session!.name} partner={partner} />
           </View>
         </>
@@ -99,7 +106,7 @@ function MessagesHome() {
           style={{
             alignItems: "flex-end",
             paddingHorizontal: 24,
-            paddingBottom: 16,
+            paddingBottom: 24,
             paddingTop: 4,
           }}
         >
@@ -115,6 +122,7 @@ function MessagesHome() {
               backgroundColor: colors.primary,
               justifyContent: "center",
               alignItems: "center",
+              boxShadow: shadows.primary,
             }}
           >
             <Icon name="plus" size={24} color={colors.onPrimary} />
@@ -128,7 +136,6 @@ function MessagesHome() {
       <View
         style={{
           flexDirection: "row",
-          padding: 4,
           borderRadius: 999,
           backgroundColor: colors.surface,
         }}
@@ -146,7 +153,7 @@ function MessagesHome() {
             accessibilityState={{ selected: tab === value }}
             style={{
               flex: 1,
-              minHeight: 40,
+              minHeight: 48,
               justifyContent: "center",
               alignItems: "center",
               backgroundColor: tab === value ? colors.primary : "transparent",
@@ -162,162 +169,164 @@ function MessagesHome() {
           </Pressable>
         ))}
       </View>
-      {messages.length === 0 && (
-        <Card centered>
-          <Icon name="message" size={48} color={colors.primary} />
-          <Copy variant="h2" style={{ textAlign: "center" }}>
-            {tab === "received"
-              ? "Une place pour vos mots."
-              : "Les mots commencent ici."}
-          </Copy>
-          <Copy variant="small" muted style={{ textAlign: "center" }}>
-            {tab === "received"
-              ? "Le premier message peut commencer ici."
-              : "Ton prochain message peut prendre son temps."}
-          </Copy>
-          <Button onPress={() => start()}>Commencer</Button>
-        </Card>
-      )}
-      {messages.map((m) => {
-        const revealed = isRevealed(m);
-        const received = m.author !== "self";
-        const title =
-          m.status === "draft"
-            ? "Ton brouillon"
-            : m.status === "pending"
-              ? "Dépôt à vérifier"
-              : revealed
-                ? received
-                  ? "Les mots de cet instant"
-                  : `Partagé avec ${partner}`
-                : !received && m.request === "pending"
-                  ? `${partner} souhaite te lire`
-                  : m.plan.kind === "scheduled"
-                    ? received
-                      ? "Des mots à te confier."
-                      : "Message programmé"
-                    : received
-                      ? "À son rythme"
-                      : "À partager quand tu voudras";
-        const click = () =>
-          m.status === "draft"
-            ? start(m)
-            : m.status === "pending"
-              ? openDialog("verify", m.id)
-              : router.push({
-                  pathname: "/message/[id]",
-                  params: { id: m.id },
-                });
-        if (received && !revealed && m.plan.kind === "scheduled")
+      <View style={{ gap: 16 }}>
+        {messages.length === 0 && (
+          <Card centered>
+            <Icon name="message" size={48} color={colors.primary} />
+            <Copy variant="h2" style={{ textAlign: "center" }}>
+              {tab === "received"
+                ? "Une place pour vos mots."
+                : "Les mots commencent ici."}
+            </Copy>
+            <Copy variant="small" muted style={{ textAlign: "center" }}>
+              {tab === "received"
+                ? "Le premier message peut commencer ici."
+                : "Ton prochain message peut prendre son temps."}
+            </Copy>
+            <Button onPress={() => start()}>Commencer</Button>
+          </Card>
+        )}
+        {messages.map((m) => {
+          const revealed = isRevealed(m);
+          const received = m.author !== "self";
+          const title =
+            m.status === "draft"
+              ? "Ton brouillon"
+              : m.status === "pending"
+                ? "Dépôt à vérifier"
+                : revealed
+                  ? received
+                    ? "Les mots de cet instant"
+                    : `Partagé avec ${partner}`
+                  : !received && m.request === "pending"
+                    ? `${partner} souhaite te lire`
+                    : m.plan.kind === "scheduled"
+                      ? received
+                        ? "Des mots à te confier."
+                        : "Message programmé"
+                      : received
+                        ? "À son rythme"
+                        : "À partager quand tu voudras";
+          const click = () =>
+            m.status === "draft"
+              ? start(m)
+              : m.status === "pending"
+                ? openDialog("verify", m.id)
+                : router.push({
+                    pathname: "/message/[id]",
+                    params: { id: m.id },
+                  });
+          if (received && !revealed && m.plan.kind === "scheduled")
+            return (
+              <Card
+                key={m.id}
+                onPress={click}
+                label={`${title} · ${partner} · ${day(m.createdAt)}`}
+                blush
+                padding={20}
+              >
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    minHeight: 40,
+                  }}
+                >
+                  <View
+                    style={{
+                      backgroundColor: colors.surface,
+                      borderRadius: 999,
+                      paddingHorizontal: 12,
+                      paddingVertical: 5,
+                    }}
+                  >
+                    <Copy variant="label" style={{ color: colors.primary }}>
+                      De {partner}
+                    </Copy>
+                  </View>
+                  <Icon name="lock" size={28} color={colors.primary} />
+                </View>
+                <Copy variant="h2">{"Des mots\nà te confier."}</Copy>
+                <Copy variant="small" muted>
+                  À découvrir le {moment(m.plan.at, m.plan.zone)}
+                </Copy>
+              </Card>
+            );
           return (
             <Card
               key={m.id}
               onPress={click}
-              label={`${title} · ${partner} · ${day(m.createdAt)}`}
-              blush
+              label={`${title} · ${received ? partner : "Pour " + partner} · ${day(m.createdAt)}`}
+              blush={received && !revealed && m.plan.kind === "scheduled"}
               padding={20}
+              gap={12}
+              minHeight={136}
             >
               <View
                 style={{
                   flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  minHeight: 40,
+                  alignItems: "flex-start",
+                  minHeight: 52,
+                  gap: 12,
                 }}
               >
                 <View
                   style={{
-                    backgroundColor: colors.surface,
+                    width: 40,
+                    height: 40,
                     borderRadius: 999,
-                    paddingHorizontal: 12,
-                    paddingVertical: 5,
+                    backgroundColor: colors.blush,
+                    alignItems: "center",
+                    justifyContent: "center",
                   }}
                 >
-                  <Copy variant="label" style={{ color: colors.primary }}>
-                    De {partner}
+                  <Icon
+                    size={20}
+                    name={
+                      m.status === "draft"
+                        ? "edit"
+                        : revealed
+                          ? "message"
+                          : "lock"
+                    }
+                    color={colors.primary}
+                  />
+                </View>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Copy variant="h3">{title}</Copy>
+                  <Copy variant="small" muted>
+                    {received
+                      ? `${partner} · ${revealed ? "révélé le " : ""}${day(m.revealedAt ?? m.createdAt)}`
+                      : m.status === "draft"
+                        ? "À toi, d’abord"
+                        : revealed
+                          ? "Tes mots sont lisibles."
+                          : m.request === "pending"
+                            ? "Une demande pour toi"
+                            : `Tes mots · ${day(m.createdAt)}`}
                   </Copy>
                 </View>
-                <Icon name="lock" size={28} color={colors.primary} />
               </View>
-              <Copy variant="h2">{"Des mots\nà te confier."}</Copy>
               <Copy variant="small" muted>
-                À découvrir le {moment(m.plan.at, m.plan.zone)}
+                {m.status === "draft"
+                  ? "Quelques mots à retrouver."
+                  : m.status === "pending"
+                    ? "Vérifions le résultat avant de recommencer."
+                    : revealed
+                      ? received
+                        ? "Le texte original est maintenant lisible."
+                        : "Retrouver le texte original."
+                      : m.plan.kind === "scheduled"
+                        ? `${received ? "À découvrir le" : "Message programmé ·"} ${moment(m.plan.at, m.plan.zone)}`
+                        : received
+                          ? `${partner} choisira quand les partager.`
+                          : "Partage à ton rythme."}
               </Copy>
             </Card>
           );
-        return (
-          <Card
-            key={m.id}
-            onPress={click}
-            label={`${title} · ${received ? partner : "Pour " + partner} · ${day(m.createdAt)}`}
-            blush={received && !revealed && m.plan.kind === "scheduled"}
-            padding={20}
-            gap={12}
-            minHeight={136}
-          >
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "flex-start",
-                minHeight: 52,
-                gap: 12,
-              }}
-            >
-              <View
-                style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 999,
-                  backgroundColor: colors.blush,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Icon
-                  size={20}
-                  name={
-                    m.status === "draft"
-                      ? "edit"
-                      : revealed
-                        ? "message"
-                        : "lock"
-                  }
-                  color={colors.primary}
-                />
-              </View>
-              <View style={{ flex: 1, gap: 4 }}>
-                <Copy variant="h3">{title}</Copy>
-                <Copy variant="small" muted>
-                  {received
-                    ? `${partner} · ${revealed ? "révélé le " : ""}${day(m.revealedAt ?? m.createdAt)}`
-                    : m.status === "draft"
-                      ? "À toi, d’abord"
-                      : revealed
-                        ? "Tes mots sont lisibles."
-                        : m.request === "pending"
-                          ? "Une demande pour toi"
-                          : `Tes mots · ${day(m.createdAt)}`}
-                </Copy>
-              </View>
-            </View>
-            <Copy variant="small" muted>
-              {m.status === "draft"
-                ? "Quelques mots à retrouver."
-                : m.status === "pending"
-                  ? "Vérifions le résultat avant de recommencer."
-                  : revealed
-                    ? received
-                      ? "Le texte original est maintenant lisible."
-                      : "Retrouver le texte original."
-                    : m.plan.kind === "scheduled"
-                      ? `${received ? "À découvrir le" : "Message programmé ·"} ${moment(m.plan.at, m.plan.zone)}`
-                      : received
-                        ? `${partner} choisira quand les partager.`
-                        : "Partage à ton rythme."}
-            </Copy>
-          </Card>
-        );
-      })}
+        })}
+      </View>
     </Screen>
   );
 }

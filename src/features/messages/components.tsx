@@ -1,4 +1,4 @@
-import { Redirect, router } from "expo-router";
+import { Redirect, router, usePathname } from "expo-router";
 import { type PropsWithChildren, type ComponentProps } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { Button, Copy, Icon, Screen, Signature } from "@/components/unsaid/ui";
@@ -80,7 +80,8 @@ export function Card({
 export function MessagesToast() {
   const { toast, setToast } = useMessages();
   const { colors } = useUnsaidTheme();
-  if (!toast) return null;
+  const pathname = usePathname();
+  if (!toast || pathname === "/message-dialog") return null;
   return (
     <View
       pointerEvents="box-none"
@@ -216,6 +217,7 @@ export function BottomTabs() {
         padding: 6,
         borderRadius: 999,
         backgroundColor: colors.surface,
+        boxShadow: shadows.floating,
       }}
     >
       {(

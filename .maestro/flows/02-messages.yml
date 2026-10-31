@@ -32,8 +32,10 @@ name: Messages - drafts, sharing, requests and ephemeral conversation
 - assertVisible: "(?s)Les mots.*de cet instant."
 - takeScreenshot: author-message
 - tapOn: "Partager maintenant"
+- assertVisible: "Partager ces mots maintenant ?"
 - takeScreenshot: reveal-confirmation
-- tapOn: "Partager maintenant"
+- tapOn:
+    id: confirm-reveal
 - assertVisible: "Partagé avec Sam.*"
 - takeScreenshot: author-shared-message
 - stopApp

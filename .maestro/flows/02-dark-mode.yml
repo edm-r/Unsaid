@@ -10,6 +10,8 @@ onFlowComplete:
     timeout: 60000
 - setDarkMode: enabled
 - assertDarkMode
+- stopApp
+- launchApp
 - openLink: unsaid://review?scenario=received
 - runFlow:
     when:
@@ -17,6 +19,8 @@ onFlowComplete:
     commands:
       - tapOn: Open
 - assertVisible: "(?s)Des mots.*pour vous deux."
+- assertVisible:
+    id: screen-dark
 - takeScreenshot: dark-messages
 - tapOn: "Des mots à te confier.*"
 - assertVisible: "(?s)Des mots.*t’attendent."

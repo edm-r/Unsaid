@@ -333,6 +333,7 @@ function MessageDialog() {
           tu les as écrits.
         </Copy>
         <Button
+          testID="confirm-reveal"
           busy={request.pending}
           onPress={() =>
             act(

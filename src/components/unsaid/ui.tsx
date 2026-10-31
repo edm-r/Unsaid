@@ -331,6 +331,7 @@ export function Screen({
   const insets = useSafeAreaInsets();
   return (
     <KeyboardAvoidingView
+      testID={`screen-${scheme}`}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       style={[styles.full, { backgroundColor: colors.bg }]}
     >
@@ -351,27 +352,36 @@ export function Screen({
           pointerEvents="none"
         />
         <View style={styles.header}>{header}</View>
-        <ScrollView
-          style={styles.full}
-          contentContainerStyle={[
-            styles.content,
-            welcome && styles.welcomeContent,
-          ]}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-        >
-          {children}
-        </ScrollView>
-        {floating}
+        <View style={styles.full}>
+          <ScrollView
+            style={styles.full}
+            contentContainerStyle={[
+              styles.content,
+              welcome && styles.welcomeContent,
+              !!floating && { paddingBottom: 88 },
+            ]}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+          >
+            {children}
+          </ScrollView>
+          {floating && (
+            <View
+              pointerEvents="box-none"
+              style={{ position: "absolute", bottom: 0, left: 0, right: 0 }}
+            >
+              {floating}
+            </View>
+          )}
+        </View>
         {actions && (
           <View
             style={[
               styles.actions,
               {
-                paddingBottom: Math.max(
-                  insets.bottom,
-                  Platform.OS === "web" ? 24 : 8,
-                ),
+                paddingBottom:
+                  Math.max(insets.bottom, Platform.OS === "web" ? 24 : 8) +
+                  (floating ? 8 : 0),
               },
             ]}
           >

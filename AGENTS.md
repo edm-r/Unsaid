@@ -1,5 +1,22 @@
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
+## Project memory — agreed delivery workflow
+
+These rules were explicitly requested by the project owner on 2026-10-31 and apply to every future session.
+
+- The source of truth is the **V2** Figma file: https://www.figma.com/design/dxjmrp6M7u3RjLW2S9v2MJ/Unsaid?node-id=57-48. Follow its visual identity and UX faithfully, including copy, assets, interactions, and all alternate states. Do not implement from the archived V1 pages.
+- Figma pages: `57:48` = identity and guidelines; `57:49` = complete journeys and prototype; `57:50` = components. Read the relevant design context and screenshots before implementing each journey.
+- The integration branch is **`Dev`**, with that exact capitalization. Each journey has **one dedicated branch**, created from the up-to-date `origin/Dev`, for example `feat/01-entrer-dans-unsaid`. Keep infrastructure work on a dedicated branch too.
+- Finish each journey end to end before starting another: all screens, navigation, interactions, form validation, loading, empty, error, cancellation and recovery states that apply to the journey.
+- Test the full journey, validate its visual and behavioral fidelity against Figma on Android and iOS, and run lint and typecheck. Report any unverified behavior explicitly; never claim a journey is validated when checks are still missing.
+- Commit the completed and validated work before moving on. Multiple focused commits on a journey branch are allowed and encouraged.
+- Use **Conventional Commits**: `type(scope): description`, with prefixes such as `feat`, `fix`, `refactor`, `test`, `docs`, `style`, `perf`, `build`, `ci`, `chore` and `revert`. Use `!` or a `BREAKING CHANGE:` footer for breaking changes.
+- At the end of each journey, report its branch, commits and validation results, then **wait for the user's explicit confirmation that they have merged it into `Dev`**. Do not merge it yourself. Observing a remote merge does not replace the user's confirmation. Do not start the next journey or create its branch before that confirmation.
+- After that confirmation, fetch the remote, verify that the completed work is in `origin/Dev`, and create the next journey branch from it.
+- Build Android **APK** and iOS **IPA for physical iPhones (internal distribution)** automatically after changes are merged into `Dev`. Use Expo account **`merh`**. Keep signing credentials and access tokens outside Git.
+
+Current prerequisite: `ci/eas-dev-builds`. No application journey has been started in this step. Complete the CI setup and obtain the owner's merge confirmation before starting journey 01, “Entrer dans Unsaid”.
+
 ## Expo has changed — do not trust your training data
 
 Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:

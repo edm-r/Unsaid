@@ -25,6 +25,17 @@ In the output, you'll find options to open the app in a
 
 You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
 
+## Troubleshooting development startup
+
+If Metro reports `Requiring unknown module`, stop the project's running Expo server
+with Ctrl+C, then run `npm run start:clear` to restart with a fresh bundler cache.
+Restart Metro after installing or changing dependencies.
+
+If React Native DevTools reports `No space left on device`, free disk space on the
+Mac and restart Expo so the DevTools download can retry.
+
+Run `npm run lint` and `npm run typecheck` to check the project.
+
 ## Get a fresh project
 
 When you're ready, run:

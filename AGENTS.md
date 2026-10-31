@@ -15,7 +15,7 @@ These rules were explicitly requested by the project owner on 2026-10-31 and app
 - After that confirmation, fetch the remote, verify that the completed work is in `origin/Dev`, and create the next journey branch from it.
 - Build Android **APK** and an **iOS Simulator app** automatically after changes are merged into `Dev`, using the `preview` profile and Expo account **`merh`**. The owner explicitly chose simulator builds on 2026-10-31 because their Apple Developer membership is not active. The eventual goal is an **IPA for physical iPhones (internal distribution)**; `preview-device` is reserved for that switch once membership and signing are ready. Do not silently substitute a simulator build for an installable iPhone app. Keep signing credentials and access tokens outside Git.
 
-Current prerequisite: `ci/eas-dev-builds`. No application journey has been started in this step. Complete the CI setup and obtain the owner's merge confirmation before starting journey 01, “Entrer dans Unsaid”.
+CI prerequisite merged into `Dev` in PR #1 (8c315f0), confirmed by the owner on 2026-10-31. Active journey: 01, “Entrer dans Unsaid”, on `feat/01-entrer-dans-unsaid`. The owner explicitly approved a complete frontend with simulated, testable authentication and partner services until a real backend is available. Never present those simulations as real email delivery or real cross-device pairing.
 
 ## Expo has changed — do not trust your training data
 

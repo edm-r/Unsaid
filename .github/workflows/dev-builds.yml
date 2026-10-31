@@ -16,7 +16,7 @@ defaults:
 
 jobs:
   validate:
-    name: Lint and typecheck
+    name: Tests, lint and typecheck
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -39,6 +39,12 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+
+      - name: Test onboarding services and navigation
+        run: npm test
+
+      - name: Test Android platform behavior
+        run: npm run test:android
 
   build:
     name: Build ${{ matrix.label }}

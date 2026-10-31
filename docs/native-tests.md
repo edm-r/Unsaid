@@ -18,3 +18,9 @@ Le téléchargement accepte uniquement les liens d’artefacts Expo. Les jobs n�
 Lors de l’installation initiale, les jobs natifs attendent le premier manifeste. Dès qu’un manifeste existe dans Dev, sa suppression fait échouer le contrôle. Une PR de parcours ne doit être fusionnée qu’après publication de son manifeste et réussite des deux jobs natifs.
 
 Les exécutions utilisent le quota GitHub Actions du dépôt. Aucun abonnement Maestro Cloud ou EAS Workflows payant n’est requis. Les comptes et données des scénarios doivent rester fictifs ; les captures ne doivent contenir aucune donnée personnelle.
+
+Le pilote XCTest dispose de cinq minutes pour démarrer sur un simulateur GitHub neuf. Un dépassement reste un échec du job ; aucun scénario n’est ignoré. Les journaux détaillés iOS facilitent le diagnostic d’un échec avant le premier scénario. Ce réglage suit la [configuration officielle du délai Maestro](https://docs.maestro.dev/maestro-cli/environment-variables).
+
+Le simulateur est explicitement créé sous iOS 26.2 avec Xcode 26.2, comme dans la [CI iOS de Maestro](https://github.com/mobile-dev-inc/Maestro/blob/main/.github/workflows/test-e2e.yaml). Choisir le premier appareil disponible sur l’image GitHub pouvait sélectionner un autre runtime ; le pilote a perdu sa connexion après le premier lien d’ouverture sous iOS 26.4.1. Cette version de simulateur fait partie des limites de la validation, sans représenter tous les appareils iOS.
+
+L’émulateur Android demande une partition de données de 2 Go, mais l’image API 36 impose un minimum de 7,4 Go. Le runner n’en avait plus que 6,7 Go après installation de l’image système. Le workflow retire donc le SDK .NET inutilisé du runner GitHub temporaire avant de télécharger l’APK et de créer l’émulateur. Les outils Android restent installés.

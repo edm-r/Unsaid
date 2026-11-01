@@ -19,10 +19,13 @@ function Navigation() {
   if (auth.initialError || auth.snapshot.status === 'recovery') return <Screen><View style={{ flex: 1, justifyContent: 'center', gap: 20 }}><Copy variant="h1">Retrouvons ton espace.</Copy><ErrorNotice error={reconnect.error ?? auth.initialError ?? auth.snapshot.error} /><Button label="Réessayer" onPress={auth.retryInitialization} disabled={reconnect.busy} /><Button label="Me reconnecter par e-mail" secondary busy={reconnect.busy} onPress={() => { void reconnect.run('reconnect', () => auth.logout()); }} /></View></Screen>;
   const signedIn = auth.snapshot.status === 'signedIn';
   if (signedIn && !bootstrap.data) return <Screen><View style={{ flex: 1, justifyContent: 'center', gap: 20 }}><Copy variant="h2">Retrouvons votre lien.</Copy>{bootstrap.error ? <><ErrorNotice error={bootstrap.error} /><Button label="Réessayer" onPress={() => { void bootstrap.refetch(); }} busy={bootstrap.isFetching} /></> : <ActivityIndicator color={colors.primary} />}</View></Screen>;
+  // SDK 58's implicit protected-route fallback uses filesystem route ordering,
+  // not the Screen order below. Select the landing route only when a guard fails.
+  const authenticatedEntry = bootstrap.data?.gate === 'READY' ? '/space' : '/connection';
   return <><StatusBar style={scheme === 'dark' ? 'light' : 'dark'} /><Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
-    <Stack.Protected guard={!signedIn}><Stack.Screen name="index" /><Stack.Screen name="email" /><Stack.Screen name="otp" /></Stack.Protected>
-    <Stack.Protected guard={signedIn}><Stack.Screen name="connection" /><Stack.Screen name="profile" /></Stack.Protected>
-    <Stack.Protected guard={signedIn && bootstrap.data?.gate === 'READY'}><Stack.Screen name="space" /></Stack.Protected>
+    <Stack.Protected guard={!signedIn} redirectTo={authenticatedEntry}><Stack.Screen name="index" /><Stack.Screen name="email" /><Stack.Screen name="otp" /></Stack.Protected>
+    <Stack.Protected guard={signedIn} redirectTo="/"><Stack.Screen name="connection" /><Stack.Screen name="profile" /></Stack.Protected>
+    <Stack.Protected guard={signedIn && bootstrap.data?.gate === 'READY'} redirectTo={signedIn ? '/connection' : '/'}><Stack.Screen name="space" /></Stack.Protected>
   </Stack></>;
 }
 export default function RootLayout() {

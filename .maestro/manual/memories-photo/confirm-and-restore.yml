@@ -1,0 +1,43 @@
+appId: com.merh.unsaid
+name: Souvenirs - persist a real selected photo and reopen it
+---
+- assertVisible: "Les images de ce moment"
+- assertVisible: "1 photo sélectionnée"
+- waitForAnimationToEnd
+- takeScreenshot: memory-native-photo-confirmation
+- tapOn: "Ajouter la photo"
+- assertVisible: "Retirer la photo 1"
+- assertVisible: "Our photo"
+- tapOn: "Ajouter à nos souvenirs"
+- assertVisible: "Gérer ce souvenir"
+- tapOn: "Ouvrir la photo 1"
+- waitForAnimationToEnd
+- takeScreenshot: memory-native-photo-full
+- tapOn: "Fermer la photo"
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Messages"
+    timeout: 60000
+- tapOn: "Souvenirs"
+- tapOn: "Our photo"
+- assertVisible: "Ouvrir la photo 1"
+- assertNotVisible: "Cette photo n’a pas pu être affichée."
+- tapOn: "Ouvrir la photo 1"
+- waitForAnimationToEnd
+- takeScreenshot: memory-native-photo-restored
+- assertNotVisible: "Cette photo n’a pas pu être affichée."
+- tapOn: "Fermer la photo"
+- tapOn: "Gérer ce souvenir"
+- tapOn: "Modifier le souvenir.*"
+- tapOn: "Retirer la photo 1"
+- tapOn: "Enregistrer les modifications"
+- assertVisible: "Ajoute une photo, une date ou quelques mots pour garder ce moment."
+- tapOn: "Revenir"
+- tapOn: "Quitter sans enregistrer"
+- assertVisible: "Ouvrir la photo 1"
+- assertNotVisible: "Cette photo n’a pas pu être affichée."
+- tapOn: "Gérer ce souvenir"
+- tapOn: "Supprimer le souvenir.*"
+- tapOn: "Supprimer le souvenir"
+- assertVisible: "Une mémoire à deux."

@@ -8,14 +8,19 @@ import { day, evening, zone, utcOffset } from "./date";
 export function Calendar({
   initial,
   onConfirm,
+  memory = false,
+  onClear,
 }: {
   initial?: number;
   onConfirm: (at: number) => void;
+  memory?: boolean;
+  onClear?: () => void;
 }) {
   const { now } = useMessages();
   const [selected, setSelected] = useState(
-    () => new Date(initial ?? evening(1)),
+    () => new Date(initial ?? (memory ? now : evening(1))),
   );
+  const [chosenDay, setChosenDay] = useState(!memory || initial !== undefined);
   const [month, setMonth] = useState(
     () => new Date(selected.getFullYear(), selected.getMonth(), 1),
   );
@@ -29,7 +34,7 @@ export function Calendar({
     selected.getFullYear(),
     selected.getMonth(),
     selected.getDate(),
-    hour,
+    memory ? 12 : hour,
   ).getTime();
   const future = at > now;
   const pastMonth =
@@ -45,7 +50,7 @@ export function Calendar({
           name="back"
           label="Mois précédent"
           soft
-          disabled={pastMonth}
+          disabled={!memory && pastMonth}
           onPress={() =>
             setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))
           }
@@ -87,8 +92,9 @@ export function Calendar({
           const number = index - offset + 1;
           const date = new Date(month.getFullYear(), month.getMonth(), number);
           const valid = number > 0 && number <= days;
-          const disabled = date < today;
-          const chosen = date.toDateString() === selected.toDateString();
+          const disabled = !memory && date < today;
+          const chosen =
+            chosenDay && date.toDateString() === selected.toDateString();
           return (
             <View
               key={index}
@@ -103,7 +109,10 @@ export function Calendar({
                     year: "numeric",
                   }).format(date)}
                   accessibilityState={{ selected: chosen, disabled }}
-                  onPress={() => setSelected(date)}
+                  onPress={() => {
+                    setSelected(date);
+                    setChosenDay(true);
+                  }}
                   disabled={disabled}
                   style={{
                     width: "95%",
@@ -124,35 +133,53 @@ export function Calendar({
         })}
       </View>
       <Copy variant="small" style={{ color: colors.primary }}>
-        {day(at)} {selected.getFullYear()}
+        {chosenDay
+          ? `${day(at)} ${selected.getFullYear()}`
+          : "Sans date précise"}
       </Copy>
-      <View style={{ flexDirection: "row", gap: 12 }}>
-        {[20, 21].map((h) => (
-          <Pressable
-            key={h}
-            accessibilityRole="button"
-            accessibilityState={{ selected: hour === h }}
-            onPress={() => setHour(h)}
-            style={{
-              flex: 1,
-              minHeight: 48,
-              borderRadius: 999,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: hour === h ? colors.blush : colors.soft,
-            }}
-          >
-            <Copy variant="h3">{h}:00</Copy>
-          </Pressable>
-        ))}
-      </View>
-      <Copy variant="small" muted>
-        {zone()} · {utcOffset(at)}
-      </Copy>
-      {!future && <Notice error>Choisis un moment à venir.</Notice>}
-      <Button disabled={!future} onPress={() => onConfirm(at)}>
-        Revenir au partage
+      {!memory && (
+        <>
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            {[20, 21].map((h) => (
+              <Pressable
+                key={h}
+                accessibilityRole="button"
+                accessibilityState={{ selected: hour === h }}
+                onPress={() => setHour(h)}
+                style={{
+                  flex: 1,
+                  minHeight: 48,
+                  borderRadius: 999,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: hour === h ? colors.blush : colors.soft,
+                }}
+              >
+                <Copy variant="h3">{h}:00</Copy>
+              </Pressable>
+            ))}
+          </View>
+          <Copy variant="small" muted>
+            {zone()} · {utcOffset(at)}
+          </Copy>
+          {!future && <Notice error>Choisis un moment à venir.</Notice>}
+        </>
+      )}
+      <Button
+        disabled={memory ? !chosenDay : !future}
+        onPress={() => onConfirm(at)}
+      >
+        {memory
+          ? chosenDay
+            ? "Choisir cette date"
+            : "Choisir un jour"
+          : "Revenir au partage"}
       </Button>
+      {memory && onClear && (
+        <Button neutral onPress={onClear}>
+          Sans date précise
+        </Button>
+      )}
     </>
   );
 }

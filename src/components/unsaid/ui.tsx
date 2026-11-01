@@ -220,9 +220,11 @@ export function Field({
   label,
   error,
   inputRef,
+  soft = false,
   ...props
 }: TextInputProps & {
   label: string;
+  soft?: boolean;
   error?: string;
   inputRef?: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
 }) {
@@ -238,7 +240,7 @@ export function Field({
         style={[
           styles.field,
           {
-            backgroundColor: colors.surface,
+            backgroundColor: soft ? colors.soft : colors.surface,
             borderColor: error
               ? colors.error
               : focused

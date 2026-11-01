@@ -47,6 +47,14 @@
           "defaultChannel": "unsaid",
           "enableRemoteNotifications": false
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Unsaid utilise uniquement les photos que tu choisis pour vos souvenirs.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
       ]
     ],
     "experiments": {

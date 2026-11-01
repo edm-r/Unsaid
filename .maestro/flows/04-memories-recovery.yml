@@ -1,0 +1,90 @@
+appId: com.merh.unsaid
+name: Souvenirs - optional content, photo refusal, drafts and failed save
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- openLink: unsaid://review?scenario=memories-empty
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- assertVisible: "Une mémoire à deux."
+- waitForAnimationToEnd
+- takeScreenshot: memories-empty
+- tapOn: "Commencer"
+- tapOn: "Ajouter à nos souvenirs"
+- assertVisible: "Ajoute une photo, une date ou quelques mots pour garder ce moment."
+- tapOn: "Date du moment.*"
+- assertVisible: "Choisir un jour"
+- tapOn: "Fermer"
+- tapOn: "Revenir"
+- openLink: unsaid://review?scenario=memories-permission
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- tapOn: "Commencer"
+- tapOn:
+    id: memory-title
+- inputText: "Keep our moment"
+- tapOn: "(?s)Un moment.*nous."
+- tapOn: "Choisir des photos.*"
+- waitForAnimationToEnd
+- takeScreenshot: memory-photo-intro
+- tapOn:
+    text: "Choisir des photos"
+    below: "Les images de vos moments"
+- assertVisible: "Les photos attendront un peu"
+- waitForAnimationToEnd
+- takeScreenshot: memory-photo-denied
+- tapOn: "Continuer sans ajouter"
+- assertVisible: "Keep our moment"
+- tapOn: "Revenir"
+- assertVisible: "Garder tes changements.*"
+- tapOn: "Quitter sans enregistrer"
+- openLink: unsaid://review?scenario=memories-retry
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- tapOn: "Commencer"
+- scrollUntilVisible:
+    element:
+      id: memory-body
+    direction: DOWN
+- tapOn:
+    id: memory-body
+- inputText: "These words must stay here"
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Messages"
+    timeout: 60000
+- tapOn: "Souvenirs"
+- tapOn: "Reprendre ton souvenir.*"
+- assertVisible: "These words must stay here"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - assertVisible: "Garder tes changements.*"
+      - tapOn: "Continuer à écrire"
+      - assertVisible: "These words must stay here"
+- tapOn: "Ajouter à nos souvenirs"
+- assertVisible: "La connexion fait une pause"
+- waitForAnimationToEnd
+- takeScreenshot: memory-save-error
+- tapOn: "Pas maintenant"
+- assertVisible: "These words must stay here"
+- tapOn: "Ajouter à nos souvenirs"
+- assertVisible: "Gérer ce souvenir"
+- assertVisible: "These words must stay here"
+- waitForAnimationToEnd
+- takeScreenshot: memory-save-recovered

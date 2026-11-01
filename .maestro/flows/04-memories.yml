@@ -1,0 +1,120 @@
+appId: com.merh.unsaid
+name: Souvenirs - reading, contribution, editing and deletion
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- openLink: unsaid://review?scenario=memories
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- assertVisible: "Un après-midi à nous"
+- waitForAnimationToEnd
+- takeScreenshot: memories-home
+- tapOn: "Un après-midi à nous"
+- assertVisible: "Gérer ce souvenir"
+- waitForAnimationToEnd
+- takeScreenshot: memory-reader
+- tapOn: "Ouvrir la photo 1"
+- assertVisible: "Votre souvenir"
+- waitForAnimationToEnd
+- takeScreenshot: memory-full-photo
+- tapOn: "Fermer la photo"
+- tapOn: "Ajouter un détail"
+- assertVisible: "Ajouter mon détail"
+- waitForAnimationToEnd
+- takeScreenshot: memory-detail-empty
+- tapOn: "Ajouter mon détail"
+- assertVisible: "Quelques mots sont nécessaires pour ajouter ton détail."
+- tapOn:
+    id: memory-detail
+- inputText: "The light on the flowers"
+- tapOn:
+    text: "Ajouter un détail"
+    above: "Ajouter mon détail"
+- tapOn: "Ajouter mon détail"
+- assertVisible: "Modifier mon détail"
+- scrollUntilVisible:
+    element: "The light on the flowers"
+    direction: DOWN
+- assertVisible: "Ta façon de te souvenir"
+- waitForAnimationToEnd
+- takeScreenshot: memory-own-detail
+- tapOn: "Modifier mon détail"
+- assertVisible: "The light on the flowers"
+- tapOn: "Fermer"
+- scrollUntilVisible:
+    element: "Retirer mon détail"
+    direction: DOWN
+- tapOn: "Retirer mon détail"
+- assertVisible: "Retirer ton détail.*"
+- waitForAnimationToEnd
+- takeScreenshot: memory-remove-detail
+- tapOn: "Garder mon détail"
+- tapOn: "Retirer mon détail"
+- tapOn:
+    text: "Retirer mon détail"
+    below: "Retirer ton détail.*"
+    above: "Garder mon détail"
+- assertVisible: "Ajouter un détail"
+- scrollUntilVisible:
+    element: "Le détail que je garde"
+    direction: UP
+- assertVisible: "Je n’avais pas envie que la promenade se termine."
+- tapOn: "Gérer ce souvenir"
+- waitForAnimationToEnd
+- takeScreenshot: memory-options
+- tapOn: "Modifier le souvenir.*"
+- assertVisible: "Enregistrer les modifications"
+- waitForAnimationToEnd
+- takeScreenshot: memory-editor
+- scrollUntilVisible:
+    element: "Date du moment.*"
+    direction: DOWN
+- tapOn: "Date du moment.*"
+- tapOn: "Mois précédent"
+- tapOn: "10 juin 2026"
+- waitForAnimationToEnd
+- takeScreenshot: memory-calendar
+- tapOn: "Choisir cette date"
+- assertVisible: ".*10 juin 2026"
+- tapOn: "Enregistrer les modifications"
+- assertVisible: "Gérer ce souvenir"
+- tapOn: "Revenir"
+- tapOn: "Ajouter un souvenir"
+- tapOn:
+    id: memory-title
+- inputText: "Our Sunday"
+- tapOn: "(?s)Un moment.*nous."
+- scrollUntilVisible:
+    element:
+      id: memory-body
+    direction: DOWN
+- tapOn:
+    id: memory-body
+- inputText: "A walk together"
+- tapOn: "Ajouter à nos souvenirs"
+- assertVisible: "A walk together"
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Messages"
+    timeout: 60000
+- tapOn: "Souvenirs"
+- tapOn: "Our Sunday"
+- assertVisible: "A walk together"
+- tapOn: "Gérer ce souvenir"
+- tapOn: "Supprimer le souvenir.*"
+- waitForAnimationToEnd
+- takeScreenshot: memory-delete
+- tapOn: "Garder le souvenir"
+- assertVisible: "A walk together"
+- tapOn: "Gérer ce souvenir"
+- tapOn: "Supprimer le souvenir.*"
+- tapOn: "Supprimer le souvenir"
+- assertVisible: "Un après-midi à nous"
+- assertNotVisible: "Our Sunday"

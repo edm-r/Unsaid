@@ -1,0 +1,23 @@
+appId: com.merh.unsaid
+name: Souvenirs - open the native image picker with a prepared test asset
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- openLink: unsaid://review?scenario=memories-empty
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- tapOn: "Commencer"
+- tapOn:
+    id: memory-title
+- inputText: "Our photo"
+- tapOn: "(?s)Un moment.*nous."
+- tapOn: "Choisir des photos.*"
+- tapOn:
+    text: "Choisir des photos"
+    below: "Les images de vos moments"

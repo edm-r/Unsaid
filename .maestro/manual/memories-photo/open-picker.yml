@@ -18,4 +18,6 @@ name: Souvenirs - open the native image picker with a prepared test asset
 - inputText: "Our photo"
 - tapOn: "(?s)Un moment.*nous."
 - tapOn: "Choisir des photos.*"
-- tapOn: "Choisir des photos"
+- tapOn:
+    text: "Choisir des photos"
+    below: "Les images de vos moments"

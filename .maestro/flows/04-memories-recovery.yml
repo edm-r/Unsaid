@@ -36,7 +36,9 @@ name: Souvenirs - optional content, photo refusal, drafts and failed save
 - tapOn: "Choisir des photos.*"
 - waitForAnimationToEnd
 - takeScreenshot: memory-photo-intro
-- tapOn: "Choisir des photos"
+- tapOn:
+    text: "Choisir des photos"
+    below: "Les images de vos moments"
 - assertVisible: "Les photos attendront un peu"
 - waitForAnimationToEnd
 - takeScreenshot: memory-photo-denied

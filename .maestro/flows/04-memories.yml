@@ -33,7 +33,9 @@ name: Souvenirs - reading, contribution, editing and deletion
 - tapOn:
     id: memory-detail
 - inputText: "The light on the flowers"
-- tapOn: "Ajouter un détail"
+- tapOn:
+    text: "Ajouter un détail"
+    above: "Ajouter mon détail"
 - tapOn: "Ajouter mon détail"
 - assertVisible: "Modifier mon détail"
 - scrollUntilVisible:
@@ -50,9 +52,14 @@ name: Souvenirs - reading, contribution, editing and deletion
     direction: DOWN
 - tapOn: "Retirer mon détail"
 - assertVisible: "Retirer ton détail.*"
+- waitForAnimationToEnd
+- takeScreenshot: memory-remove-detail
 - tapOn: "Garder mon détail"
 - tapOn: "Retirer mon détail"
-- tapOn: "Retirer mon détail"
+- tapOn:
+    text: "Retirer mon détail"
+    below: "Retirer ton détail.*"
+    above: "Garder mon détail"
 - assertVisible: "Ajouter un détail"
 - scrollUntilVisible:
     element: "Le détail que je garde"

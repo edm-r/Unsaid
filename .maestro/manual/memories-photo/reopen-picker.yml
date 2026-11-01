@@ -7,4 +7,6 @@ name: Souvenirs - native picker cancellation keeps entered text
 - waitForAnimationToEnd
 - takeScreenshot: memory-native-photo-cancelled
 - tapOn: "Choisir des photos.*"
-- tapOn: "Choisir des photos"
+- tapOn:
+    text: "Choisir des photos"
+    below: "Les images de vos moments"

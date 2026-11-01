@@ -524,6 +524,7 @@ function MemoryDialog() {
     <Sheet
       title={title}
       centered={centered}
+      gap={kind === "date" ? 8 : 16}
       onClose={modalClose}
       busy={busy}
       locked={busy}

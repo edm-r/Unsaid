@@ -42,4 +42,6 @@ Les tests d’intégration backend s’exécutent uniquement sur AWS, sur des do
 
 Le quota GitHub Actions étant épuisé, le lancement après merge reste assuré par l’agent ou l’opérateur avec le script. Aucun workflow automatique concurrent ne doit être activé pendant cette période. Sans invocation du script, une fusion seule ne démarre pas EAS.
 
+Lors de la validation de la fondation (`607b7e9`), EAS indique le numéro iOS `28`, mais l’archive Simulator contient `CFBundleVersion=1`. L’identité du binaire a donc été vérifiée par son ID de build, son SHA, sa version `3.0.0`, son identifiant de bundle et sa configuration ATS effective, puis par installation et navigation natives. Cet écart reste consigné ; la future livraison sur iPhone/App Store devra vérifier ses numéros natifs avant publication.
+
 Sources : [Expo et les monorepos](https://docs.expo.dev/guides/monorepos/), [EAS dans un monorepo](https://docs.expo.dev/build-reference/build-with-monorepos/), [APK](https://docs.expo.dev/build-reference/apk/), [iOS Simulator](https://docs.expo.dev/build-reference/simulators/).

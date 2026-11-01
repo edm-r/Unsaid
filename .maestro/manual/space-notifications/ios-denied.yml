@@ -1,0 +1,44 @@
+appId: com.merh.unsaid
+name: Notre espace - iOS denied OS permission and settings return
+---
+- launchApp:
+    clearState: true
+    permissions:
+      notifications: unset
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- openLink: unsaid://review?scenario=space-empty
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- extendedWaitUntil:
+    visible: "Alex [+] Sam"
+    timeout: 30000
+- waitForAnimationToEnd
+- tapOn: "À ton rythme.*"
+- tapOn: "Notifications coupées.*"
+- assertVisible: "Don.t Allow"
+- takeScreenshot: space-ios-native-permission-prompt
+- tapOn: "Don.t Allow"
+- assertVisible: "Les alertes sont bloquées.*"
+- waitForAnimationToEnd
+- takeScreenshot: space-ios-notifications-denied
+- tapOn: "Ouvrir les réglages"
+# iOS Simulator may open the Settings root instead of the app's page.
+- extendedWaitUntil:
+    visible: "(?i)(Settings|Allow Unsaid to Access)"
+    timeout: 30000
+- takeScreenshot: space-ios-native-settings
+- launchApp:
+    stopApp: false
+    permissions:
+      notifications: unset
+- assertVisible: "Notifications coupées.*"
+- assertVisible: "Les alertes sont bloquées.*"
+- waitForAnimationToEnd
+- takeScreenshot: space-ios-still-denied-after-settings
+- tapOn: "C’est parfait"
+- assertVisible: "Alex [+] Sam"

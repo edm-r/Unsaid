@@ -1,0 +1,43 @@
+appId: com.merh.unsaid
+name: Notre espace - empty activity failed preference save and retry
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- openLink: unsaid://review?scenario=space-retry
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- tapOn: "À ton rythme.*"
+- tapOn: "Sombre.*Des nuances.*"
+- assertVisible: "Ton choix n’a pas été enregistré. Réessaie."
+- assertVisible:
+    id: sheet-light
+- waitForAnimationToEnd
+- takeScreenshot: space-preference-error
+- tapOn: "Sombre.*Des nuances.*"
+- assertVisible:
+    id: sheet-dark
+- tapOn: "Clair.*Un halo.*"
+- tapOn: "C’est parfait"
+- tapOn: "Revenir"
+- tapOn: "Votre activité"
+- assertVisible: "Vos petits signaux commencent ici."
+- waitForAnimationToEnd
+- takeScreenshot: space-activity-empty
+- tapOn: "Revenir"
+- tapOn: "Notre espace"
+- tapOn: "Mon profil.*"
+- tapOn: "Ton prénom"
+- eraseText: 50
+- tapOn: "Comment t’appeler.*"
+- tapOn: "Enregistrer"
+- assertVisible: "Choisis un prénom de 1 à 40 caractères."
+- waitForAnimationToEnd
+- takeScreenshot: space-profile-validation
+- tapOn: "Fermer"
+- assertVisible: "Alex [+] Sam"

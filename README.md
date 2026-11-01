@@ -3,9 +3,12 @@
 Application mobile Expo / React Native, basée sur [Figma V2](https://www.figma.com/design/dxjmrp6M7u3RjLW2S9v2MJ/Unsaid?node-id=57-48).
 
 - [Règles de livraison par parcours](AGENTS.md)
+- [Couverture des parcours Figma V2](docs/journeys/README.md)
 - [Parcours 01 et recette](docs/journeys/01-entrer-dans-unsaid.md)
 - [Parcours 02 — Messages et validation](docs/journeys/02-messages.md)
 - [Parcours 03 — Journal et validation](docs/journeys/03-journal.md)
+- [Parcours 04 — Nos souvenirs et validation](docs/journeys/04-souvenirs.md)
+- [Parcours 05 — Notre espace et validation](docs/journeys/05-notre-espace.md)
 - [Builds Dev depuis le Mac](docs/ci-builds.md)
 - [Tests natifs Android et iOS](docs/native-tests.md)
 - [Projet Expo / EAS](https://expo.dev/accounts/merh/projects/Unsaid)
@@ -19,11 +22,11 @@ npm ci
 npm start
 ```
 
-Dans Metro, `i` ouvre le simulateur iOS, `a` un appareil/émulateur Android disponible, `w` l’aperçu web. Routes : `src/app/`, composants partagés : `src/components/unsaid/`, services : `src/features/onboarding/`, `src/features/messages/` et `src/features/journal/`.
+Dans Metro, `i` ouvre le simulateur iOS, `a` un appareil/émulateur Android disponible, `w` l’aperçu web. Routes : `src/app/`, composants partagés : `src/components/unsaid/`, services et écrans métier : `src/features/` (`onboarding`, `messages`, `journal`, `memories`, `space`).
 
 Le backend est actuellement **simulé localement** : aucun e-mail n’est envoyé et aucun lien entre deux téléphones n’est créé. Utiliser une adresse fictive telle que `alex@example.com`, le code **148926**, puis le code d’invitation **S0LEIL** (zéro). Le compte existant `retour@example.com` permet de tester le retour.
 
-La session, les brouillons, les messages et les pages du Journal sont persistants sur ce téléphone. Le parcours Messages comprend le dépôt manuel ou programmé, les demandes de lecture et les conversations temporaires avec accord commun. Le Journal permet d’écrire des pages privées, de choisir celles à partager, de réagir aux pages reçues et de retirer un partage. Les nouveaux comptes commencent avec des listes vides. Les autres parcours seront livrés sur leurs branches après validation et merge du précédent.
+La session, les brouillons, les messages, les pages du Journal, les souvenirs et l’apparence sont persistants sur ce téléphone. Messages comprend le dépôt manuel ou programmé, les demandes de lecture et les conversations temporaires avec accord commun. Le Journal permet d’écrire des pages privées, de choisir celles à partager, de réagir aux pages reçues et de retirer un partage. Nos souvenirs accueille des photos et des détails partagés. Notre espace regroupe le profil, les préférences, l’aide et la déconnexion ; l’activité ouvre les contenus accessibles des trois espaces. Les nouveaux comptes commencent avec des listes vides. La validation de chaque parcours est documentée dans les fiches ci-dessus.
 
 ## Vérifications
 

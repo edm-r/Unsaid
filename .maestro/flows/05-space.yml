@@ -1,0 +1,76 @@
+appId: com.merh.unsaid
+name: Notre espace - profile help logout and account recovery
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- openLink: unsaid://review?scenario=space
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- assertVisible: "Alex [+] Sam"
+- waitForAnimationToEnd
+- takeScreenshot: space-home
+- tapOn: "Mon profil.*"
+- waitForAnimationToEnd
+- takeScreenshot: space-profile
+- tapOn: "Ton prénom"
+- eraseText: 50
+- inputText: "Camille"
+- tapOn: "Comment t’appeler.*"
+- tapOn: "Enregistrer"
+- assertVisible: "Camille [+] Sam"
+- tapOn: "Mon profil.*"
+- tapOn: "Ton prénom"
+- eraseText: 50
+- inputText: "Discard"
+- tapOn: "Comment t’appeler.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Fermer"
+- assertVisible: "Camille [+] Sam"
+- tapOn: "Comprendre Unsaid.*"
+- waitForAnimationToEnd
+- takeScreenshot: space-help
+- scrollUntilVisible:
+    element: "J’ai compris"
+    direction: DOWN
+- tapOn: "J’ai compris"
+- scrollUntilVisible:
+    element: "Se déconnecter.*"
+    direction: DOWN
+- tapOn: "Se déconnecter.*"
+- assertVisible: "Me déconnecter"
+- waitForAnimationToEnd
+- takeScreenshot: space-logout
+- tapOn: "Rester ici"
+- tapOn: "Se déconnecter.*"
+- tapOn: "Me déconnecter"
+- assertVisible: "Créer notre espace"
+- tapOn: "Déjà un compte.*"
+- tapOn: "Ton adresse e-mail"
+- inputText: "review-space@example.com"
+- tapOn: "Recevoir un code"
+- tapOn: "Code de connexion à 6 chiffres"
+- inputText: "148926"
+- tapOn: "Retrouver mon espace"
+- assertVisible: "(?s)Des mots.*pour vous deux."
+- tapOn: "Notre espace"
+- assertVisible: "Camille [+] Sam"
+- stopApp
+- launchApp
+- tapOn: "Notre espace"
+- assertVisible: "Camille [+] Sam"
+- waitForAnimationToEnd
+- takeScreenshot: space-profile-restored

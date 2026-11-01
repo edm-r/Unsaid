@@ -1,0 +1,27 @@
+appId: com.merh.unsaid
+name: Notre espace - iOS OS permission restored and preference persisted
+---
+- launchApp:
+    permissions:
+      notifications: unset
+- extendedWaitUntil:
+    visible: "Notre espace"
+    timeout: 30000
+- tapOn: "Notre espace"
+- tapOn: "À ton rythme.*"
+- assertVisible: "Notifications coupées.*"
+- tapOn: "Notifications coupées.*"
+- assertVisible: "Notifications activées.*"
+- assertNotVisible: "Les alertes sont bloquées.*"
+- waitForAnimationToEnd
+- takeScreenshot: space-ios-notifications-restored
+- tapOn: "C’est parfait"
+- stopApp
+- launchApp:
+    permissions:
+      notifications: unset
+- tapOn: "Notre espace"
+- tapOn: "À ton rythme.*"
+- assertVisible: "Notifications activées.*"
+- takeScreenshot: space-ios-notifications-persisted
+- tapOn: "C’est parfait"

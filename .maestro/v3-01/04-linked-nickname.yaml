@@ -19,7 +19,6 @@ name: V3 01 — Code consommé, annulation et validation du surnom croisé
 - tapOn:
     id: "nickname-input"
 - inputText: "Essai"
-- hideKeyboard
 - tapOn: "Fermer"
 - assertNotVisible: "Comment l’appelles-tu ?"
 - assertVisible: "Votre invitation est acceptée."
@@ -37,7 +36,6 @@ name: V3 01 — Code consommé, annulation et validation du surnom croisé
     id: "nickname-input"
 - eraseText
 - inputText: ${PARTNER_NICKNAME}
-- hideKeyboard
 - tapOn: "Valider le surnom"
 - extendedWaitUntil:
     notVisible: "Comment l’appelles-tu ?"

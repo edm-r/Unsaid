@@ -41,6 +41,8 @@ maestro --device DEVICE_ID test \
 
 Vérifier la syntaxe indépendamment de l’appareil : `maestro check-syntax .maestro/v3-01/01-welcome-email.yaml`. La réussite de cette commande ne signifie pas que le scénario natif est passé.
 
+Dans le panneau de surnom, toucher directement Fermer ou Valider avec le clavier ouvert : sur Android, `hideKeyboard` de Maestro2.12 envoie Retour et peut fermer la modale si le clavier est déjà masqué ; tester Retour comme une annulation distincte.
+
 ## Contrôles supplémentaires nécessaires
 
 Les phases ci-dessus ne remplacent pas ces vérifications, à consigner séparément pour Android et iOS :

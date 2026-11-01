@@ -10,7 +10,6 @@ name: V3 01 — Modifier uniquement le surnom attribué au partenaire
     id: "nickname-input"
 - eraseText
 - inputText: ${NEW_PARTNER_NICKNAME}
-- hideKeyboard
 - tapOn: "Valider le surnom"
 - extendedWaitUntil:
     notVisible: "Comment l’appelles-tu ?"

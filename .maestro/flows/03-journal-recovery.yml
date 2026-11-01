@@ -1,0 +1,61 @@
+appId: com.merh.unsaid
+name: Journal - empty state, failed save, retry and Android back
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- openLink: unsaid://review?scenario=journal-empty
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- assertVisible: "Un premier mot, pour toi."
+- waitForAnimationToEnd
+- takeScreenshot: journal-empty
+- tapOn: "Reçues"
+- assertVisible: "Les mots qui se confient."
+- waitForAnimationToEnd
+- takeScreenshot: journal-empty-received
+- openLink: unsaid://review?scenario=journal-retry
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- tapOn: "Écrire une note"
+- tapOn:
+    id: note-body
+- inputText: "These words must stay here"
+- tapOn: "(?s)Une page.*pour toi."
+- tapOn: "Enregistrer"
+- assertVisible: "La connexion fait une pause"
+- waitForAnimationToEnd
+- takeScreenshot: journal-save-error
+- tapOn: "Pas maintenant"
+- assertVisible: "These words must stay here"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - assertVisible: "Garder tes changements.*"
+      - tapOn: "Continuer à écrire"
+      - assertVisible: "These words must stay here"
+- tapOn: "Enregistrer"
+- assertVisible: "Rien qu’à toi"
+- assertVisible: "These words must stay here"
+- waitForAnimationToEnd
+- takeScreenshot: journal-save-recovered
+- tapOn: "Modifier"
+- tapOn:
+    id: note-body
+- eraseText: 200
+- inputText: "Discard these changes"
+- tapOn: "(?s)Une page.*pour toi."
+- tapOn: "Revenir"
+- tapOn: "Quitter sans enregistrer"
+- assertVisible: "These words must stay here"
+- assertNotVisible: "Discard these changes"

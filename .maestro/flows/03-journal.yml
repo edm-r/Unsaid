@@ -1,0 +1,126 @@
+appId: com.merh.unsaid
+name: Journal - private notes, sharing, editing, withdrawal and deletion
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- openLink: unsaid://review?scenario=journal
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- assertVisible: "(?s)Une page.*rien qu’à toi."
+- waitForAnimationToEnd
+- takeScreenshot: journal-home
+- tapOn: "Le café du coin.*"
+- assertVisible: "Rien qu’à toi"
+- waitForAnimationToEnd
+- takeScreenshot: journal-private-page
+- tapOn: "Partager cette page"
+- waitForAnimationToEnd
+- takeScreenshot: journal-share-confirmation
+- tapOn: "Fermer"
+- assertVisible: "Partager cette page"
+- tapOn: "Partager cette page"
+- tapOn: "Partager avec Sam"
+- assertVisible: "Partagée avec Sam"
+- waitForAnimationToEnd
+- takeScreenshot: journal-shared-page
+- tapOn: "Modifier"
+- assertVisible: "Cette page est déjà partagée.*"
+- tapOn:
+    id: note-body
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - eraseText: 200
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - longPressOn:
+          id: note-body
+      - tapOn: "Tout sélectionner|Sélectionner tout|Select all|Select All"
+      - eraseText: 1
+- inputText: "Our memories of the cafe"
+- tapOn: "(?s)Une page.*pour toi."
+- tapOn: "Enregistrer"
+- assertVisible: "Our memories of the cafe"
+- assertVisible: "Partagée avec Sam"
+- tapOn: "Revenir"
+- tapOn: "Écrire une note"
+- tapOn: "Enregistrer"
+- assertVisible: "Quelques mots sont nécessaires avant de continuer."
+- tapOn:
+    id: note-title
+- inputText: "Evening thoughts"
+- tapOn:
+    id: note-body
+- inputText: "My private thoughts"
+- tapOn: "(?s)Une page.*pour toi."
+- waitForAnimationToEnd
+- takeScreenshot: journal-editor
+- tapOn: "Revenir"
+- assertVisible: "Garder tes changements.*"
+- waitForAnimationToEnd
+- takeScreenshot: journal-leave-confirmation
+- assertNotVisible: "Enregistrer le brouillon"
+- tapOn: "Continuer à écrire"
+- assertVisible: "My private thoughts"
+- tapOn: "Enregistrer"
+- assertVisible: "Rien qu’à toi"
+- tapOn: "Revenir"
+- assertVisible: "Evening thoughts.*"
+- assertVisible: "Le café du coin.*"
+- waitForAnimationToEnd
+- takeScreenshot: journal-two-pages
+- stopApp
+- launchApp
+- tapOn: "Journal"
+- assertVisible: "Evening thoughts.*"
+- tapOn: "Le café du coin.*"
+- assertVisible: "Partagée avec Sam"
+- tapOn: "Gérer cette note"
+- waitForAnimationToEnd
+- takeScreenshot: journal-options
+- tapOn: "Rendre cette page privée.*"
+- waitForAnimationToEnd
+- takeScreenshot: journal-withdraw-confirmation
+- tapOn: "Garder le partage"
+- assertVisible: "Partagée avec Sam"
+- tapOn: "Gérer cette note"
+- tapOn: "Rendre cette page privée.*"
+- tapOn: "Rendre la page privée"
+- assertVisible: "Rien qu’à toi"
+- tapOn: "Gérer cette note"
+- tapOn: "Supprimer la note.*"
+- waitForAnimationToEnd
+- takeScreenshot: journal-delete-confirmation
+- tapOn: "Garder la note"
+- assertVisible: "Our memories of the cafe"
+- tapOn: "Gérer cette note"
+- tapOn: "Supprimer la note.*"
+- tapOn: "Supprimer la note"
+- assertVisible: "(?s)Une page.*rien qu’à toi."
+- assertNotVisible: "Le café du coin.*"
+- tapOn: "Reçues"
+- waitForAnimationToEnd
+- takeScreenshot: journal-received-list
+- tapOn: "Les petits riens.*"
+- assertVisible: "Un geste pour ses mots."
+- waitForAnimationToEnd
+- takeScreenshot: journal-received-page
+- tapOn: "Cœur"
+- tapOn: "Câlin"
+- waitForAnimationToEnd
+- takeScreenshot: journal-reactions
+- tapOn: "Cœur"
+- tapOn: "Revenir"
+- tapOn: "Messages"
+- assertVisible: "(?s)Des mots.*pour vous deux."
+- tapOn: "Journal"
+- assertVisible: "(?s)Une page.*rien qu’à toi."

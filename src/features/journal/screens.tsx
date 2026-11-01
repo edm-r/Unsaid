@@ -17,7 +17,7 @@ import { Badge, BottomTabs, Card, Hint } from "@/features/messages/components";
 import { day, time } from "@/features/messages/date";
 import { newClientId } from "@/features/messages/provider";
 import { useOnboarding } from "@/features/onboarding/provider";
-import { shadows, useUnsaidTheme } from "@/theme";
+import { fontFamily, shadows, useUnsaidTheme } from "@/theme";
 import {
   goJournal,
   goNote,
@@ -72,7 +72,7 @@ function JournalHome() {
       <Copy variant="small" muted numberOfLines={3}>
         {note.body}
       </Copy>
-      <Copy variant="caption" muted>
+      <Copy variant="caption" muted style={{ fontFamily: fontFamily.regular }}>
         {new Intl.DateTimeFormat("fr-FR", {
           day: "numeric",
           month: "short",
@@ -222,7 +222,7 @@ function JournalHome() {
                   backgroundColor: colors.blush,
                 }}
               >
-                <Icon name="plus" size={28} />
+                <Icon name="plus" size={28} color={colors.primary} />
                 <Copy variant="h3" style={{ textAlign: "center" }}>
                   {"Une pensée\nà déposer ?"}
                 </Copy>
@@ -451,7 +451,7 @@ function NoteReader() {
         {noteTitle(note)}
       </Title>
       <Card>
-        <Copy>{note.body}</Copy>
+        <Copy variant="reading">{note.body}</Copy>
       </Card>
       {mine && note.shared && (
         <Copy variant="small" muted>
@@ -484,7 +484,7 @@ function NoteReader() {
       ) : (
         <>
           <Copy variant="h3">Un geste pour ses mots.</Copy>
-          <View style={{ flexDirection: "row", gap: 16 }}>
+          <View style={{ flexDirection: "row", gap: 16, minHeight: 56 }}>
             {reactions.map((reaction) => (
               <Pressable
                 key={reaction}

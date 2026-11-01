@@ -2,7 +2,12 @@ import { emptyMessages, type MessagesData } from "@/features/messages/model";
 import { emptyJournal, type JournalData } from "@/features/journal/model";
 import { emptyMemories, type MemoriesData } from "@/features/memories/model";
 
-export const spaceScenarios = ["space", "space-empty", "space-retry"] as const;
+export const spaceScenarios = [
+  "space",
+  "space-empty",
+  "space-retry",
+  "space-shared",
+] as const;
 export type SpaceScenario = (typeof spaceScenarios)[number];
 /** Opt-in native review only; normal accounts start with their own empty data. */
 export function spaceFixture(
@@ -17,6 +22,43 @@ export function spaceFixture(
   const messages = emptyMessages();
   const journal = emptyJournal();
   const memories = emptyMemories();
+  if (scenario === "space-shared") {
+    journal.notes.push(
+      {
+        id: "own-old",
+        author: "self",
+        title: "Une page gardée",
+        body: "Des mots écrits il y a quelques jours.",
+        shared: true,
+        createdAt: now - 172800000,
+        updatedAt: now - 172800000,
+        sharedAt: now - 2000,
+        reactions: [],
+      },
+      {
+        id: "own-new",
+        author: "self",
+        title: "Une nouvelle page",
+        body: "Des mots écrits et partagés aujourd’hui.",
+        shared: true,
+        createdAt: now - 5000,
+        updatedAt: now - 5000,
+        sharedAt: now - 1000,
+        reactions: [],
+      },
+    );
+    memories.memories.push({
+      id: "own-memory",
+      author: "self",
+      title: "Notre nouveau souvenir",
+      body: "Un moment écrit à deux.",
+      date: null,
+      photos: [],
+      details: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
   if (scenario === "space") {
     const today = new Date(now);
     today.setHours(0, 0, 0, 0);

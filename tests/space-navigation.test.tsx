@@ -214,6 +214,29 @@ it("recovers a permission lookup failure without claiming notifications are enab
   await press("Réessayer");
   expect(await screen.findByText("Notifications coupées")).toBeTruthy();
 });
+it("recovers unreadable preferences while keeping the account and its content available", async () => {
+  let failed = false;
+  jest.mocked(AsyncStorage.getItem).mockImplementation(async (key) => {
+    if (key === preferencesKey(email) && !failed) {
+      failed = true;
+      throw Error("unavailable");
+    }
+    return originalGet(key);
+  });
+  await start();
+  await press("À ton rythme");
+  expect(
+    await screen.findByText(
+      "Impossible de retrouver tes préférences. Réessaie sans effacer les données.",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText("Clair")).toBeNull();
+  await press("Réessayer");
+  expect(await screen.findByText("Selon mon téléphone")).toBeTruthy();
+  await press("C’est parfait");
+  expect(screen.getByText("Alex + Sam")).toBeTruthy();
+  expect((await db()).activeEmail).toBe(email);
+});
 it("opens help and cancels logout, then signs out and recovers the same account and data", async () => {
   await start();
   await press("Comprendre Unsaid");

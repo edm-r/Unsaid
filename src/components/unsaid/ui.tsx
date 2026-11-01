@@ -460,7 +460,6 @@ export function Sheet({
   }, [busy, locked, onClose]);
   return (
     <KeyboardAvoidingView
-      testID={`sheet-${scheme}`}
       style={styles.full}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
@@ -482,6 +481,7 @@ export function Sheet({
           ]}
         />
         <View
+          testID={`sheet-${scheme}`}
           accessibilityViewIsModal
           style={[
             styles.sheet,

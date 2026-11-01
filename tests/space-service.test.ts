@@ -149,3 +149,32 @@ it("dates shared pages by sharing time and keeps private pages out of activity",
   await journal.share("note", true);
   expect((await journal.snapshot()).notes[0].sharedAt).toBe(5000);
 });
+it("distinguishes existing and newly written shared pages and keeps both links accessible", () => {
+  const now = Date.now();
+  const f = spaceFixture("space-shared", now);
+  const signals = activitySignals(
+    f.messages,
+    f.journal,
+    f.memories,
+    "Camille",
+    now,
+  );
+  expect(signals.find((s) => s.id === "note-own-old")).toMatchObject({
+    title: "Ta page est partagée",
+    subtitle: "Camille peut maintenant lire cette note.",
+    target: { kind: "note", id: "own-old" },
+  });
+  expect(signals.find((s) => s.id === "note-own-new")).toMatchObject({
+    title: "Ta nouvelle page est partagée",
+    subtitle: "Elle reste dans ton Journal.",
+  });
+  expect(signals.find((s) => s.id === "memory-own-memory")?.title).toBe(
+    "Un souvenir ajouté à deux",
+  );
+  delete f.journal.notes[1].sharedAt;
+  expect(
+    activitySignals(f.messages, f.journal, f.memories, "Camille", now).find(
+      (s) => s.id === "note-own-new",
+    )?.title,
+  ).toBe("Ta page est partagée");
+});

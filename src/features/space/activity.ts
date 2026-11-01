@@ -90,6 +90,10 @@ export function activitySignals(
   for (const note of journal.notes) {
     if (!note.shared) continue;
     const at = note.sharedAt ?? note.createdAt;
+    // Keep the wording stable after the event: an existing page differs from
+    // one shared during its first day. Legacy pages use the existing-page copy.
+    const newPage =
+      note.sharedAt !== undefined && note.sharedAt - note.createdAt < 86400000;
     signals.push({
       id: `note-${note.id}`,
       at,
@@ -97,11 +101,15 @@ export function activitySignals(
       icon: note.author === "self" ? "heart" : "book",
       title:
         note.author === "self"
-          ? "Ta nouvelle page est partagée"
+          ? newPage
+            ? "Ta nouvelle page est partagée"
+            : "Ta page est partagée"
           : `Une page confiée par ${partner}`,
       subtitle:
         note.author === "self"
-          ? "Elle reste dans ton Journal."
+          ? newPage
+            ? "Elle reste dans ton Journal."
+            : `${partner} peut maintenant lire cette note.`
           : `${time(at)} · À accueillir à ton rythme.`,
     });
   }

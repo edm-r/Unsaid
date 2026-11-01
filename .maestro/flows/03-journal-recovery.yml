@@ -1,0 +1,57 @@
+appId: com.merh.unsaid
+name: Journal - empty state, failed save, retry and Android back
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- openLink: unsaid://review?scenario=journal-empty
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- assertVisible: "Un premier mot, pour toi."
+- takeScreenshot: journal-empty
+- tapOn: "Reçues"
+- assertVisible: "Les mots qui se confient."
+- takeScreenshot: journal-empty-received
+- openLink: unsaid://review?scenario=journal-retry
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- tapOn: "Écrire une note"
+- tapOn:
+    id: note-body
+- inputText: "Ces mots ne doivent pas disparaitre"
+- hideKeyboard
+- tapOn: "Enregistrer"
+- assertVisible: "La connexion fait une pause"
+- takeScreenshot: journal-save-error
+- tapOn: "Pas maintenant"
+- assertVisible: "Ces mots ne doivent pas disparaitre"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+      - assertVisible: "Garder tes changements.*"
+      - tapOn: "Continuer à écrire"
+      - assertVisible: "Ces mots ne doivent pas disparaitre"
+- tapOn: "Enregistrer"
+- assertVisible: "Rien qu’à toi"
+- assertVisible: "Ces mots ne doivent pas disparaitre"
+- takeScreenshot: journal-save-recovered
+- tapOn: "Modifier"
+- tapOn:
+    id: note-body
+- eraseText: 200
+- inputText: "Ne pas enregistrer ces changements"
+- hideKeyboard
+- tapOn: "Revenir"
+- tapOn: "Quitter sans enregistrer"
+- assertVisible: "Ces mots ne doivent pas disparaitre"
+- assertNotVisible: "Ne pas enregistrer ces changements"

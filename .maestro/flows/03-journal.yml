@@ -1,0 +1,101 @@
+appId: com.merh.unsaid
+name: Journal - private notes, sharing, editing, withdrawal and deletion
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- openLink: unsaid://review?scenario=journal
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- assertVisible: "(?s)Une page.*rien qu’à toi."
+- takeScreenshot: journal-home
+- tapOn: "Le café du coin.*"
+- assertVisible: "Rien qu’à toi"
+- takeScreenshot: journal-private-page
+- tapOn: "Partager cette page"
+- takeScreenshot: journal-share-confirmation
+- tapOn: "Fermer"
+- assertVisible: "Partager cette page"
+- tapOn: "Partager cette page"
+- tapOn: "Partager avec Sam"
+- assertVisible: "Partagée avec Sam"
+- takeScreenshot: journal-shared-page
+- tapOn: "Modifier"
+- assertVisible: "Cette page est déjà partagée.*"
+- tapOn:
+    id: note-body
+- eraseText: 200
+- inputText: "Nos souvenirs du cafe"
+- hideKeyboard
+- tapOn: "Enregistrer"
+- assertVisible: "Nos souvenirs du cafe"
+- assertVisible: "Partagée avec Sam"
+- tapOn: "Revenir"
+- tapOn: "Écrire une note"
+- tapOn: "Enregistrer"
+- assertVisible: "Quelques mots sont nécessaires avant de continuer."
+- tapOn:
+    id: note-title
+- inputText: "Une pensee du soir"
+- tapOn:
+    id: note-body
+- inputText: "Mes mots restent prives"
+- hideKeyboard
+- takeScreenshot: journal-editor
+- tapOn: "Revenir"
+- assertVisible: "Garder tes changements.*"
+- takeScreenshot: journal-leave-confirmation
+- assertNotVisible: "Enregistrer le brouillon"
+- tapOn: "Continuer à écrire"
+- assertVisible: "Mes mots restent prives"
+- tapOn: "Enregistrer"
+- assertVisible: "Rien qu’à toi"
+- tapOn: "Revenir"
+- assertVisible: "Une pensee du soir.*"
+- assertVisible: "Le café du coin.*"
+- takeScreenshot: journal-two-pages
+- stopApp
+- launchApp
+- tapOn: "Journal"
+- assertVisible: "Une pensee du soir.*"
+- tapOn: "Le café du coin.*"
+- assertVisible: "Partagée avec Sam"
+- tapOn: "Gérer cette note"
+- takeScreenshot: journal-options
+- tapOn: "Rendre cette page privée.*"
+- takeScreenshot: journal-withdraw-confirmation
+- tapOn: "Garder le partage"
+- assertVisible: "Partagée avec Sam"
+- tapOn: "Gérer cette note"
+- tapOn: "Rendre cette page privée.*"
+- tapOn: "Rendre la page privée"
+- assertVisible: "Rien qu’à toi"
+- tapOn: "Gérer cette note"
+- tapOn: "Supprimer la note.*"
+- takeScreenshot: journal-delete-confirmation
+- tapOn: "Garder la note"
+- assertVisible: "Nos souvenirs du cafe"
+- tapOn: "Gérer cette note"
+- tapOn: "Supprimer la note.*"
+- tapOn: "Supprimer la note"
+- assertVisible: "(?s)Une page.*rien qu’à toi."
+- assertNotVisible: "Le café du coin.*"
+- tapOn: "Reçues"
+- takeScreenshot: journal-received-list
+- tapOn: "Les petits riens.*"
+- assertVisible: "Un geste pour ses mots."
+- takeScreenshot: journal-received-page
+- tapOn: "Cœur"
+- tapOn: "Câlin"
+- takeScreenshot: journal-reactions
+- tapOn: "Cœur"
+- tapOn: "Revenir"
+- tapOn: "Messages"
+- assertVisible: "(?s)Des mots.*pour vous deux."
+- tapOn: "Journal"
+- assertVisible: "(?s)Une page.*rien qu’à toi."

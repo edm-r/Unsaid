@@ -18,6 +18,7 @@ import {
   useOnboarding,
 } from "@/features/onboarding/provider";
 import { MessagesProvider } from "@/features/messages/provider";
+import { JournalProvider } from "@/features/journal/provider";
 import { MessagesToast } from "@/features/messages/components";
 import { useUnsaidTheme } from "@/theme";
 
@@ -72,6 +73,9 @@ function Routes() {
         <Stack.Screen name="account" />
         <Stack.Screen name="link" />
         <Stack.Screen name="space" />
+        <Stack.Screen name="journal" />
+        <Stack.Screen name="journal-edit" />
+        <Stack.Screen name="note/[id]" />
         <Stack.Screen name="compose" />
         <Stack.Screen name="message/[id]" />
         <Stack.Screen name="conversation/[id]" />
@@ -82,6 +86,7 @@ function Routes() {
           "confirm",
           "notifications",
           "message-dialog",
+          "journal-dialog",
         ].map((name) => (
           <Stack.Screen
             key={name}
@@ -114,7 +119,9 @@ export default function RootLayout() {
   return (
     <OnboardingProvider>
       <MessagesProvider>
-        <Routes />
+        <JournalProvider>
+          <Routes />
+        </JournalProvider>
       </MessagesProvider>
     </OnboardingProvider>
   );

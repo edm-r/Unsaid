@@ -11,6 +11,13 @@ import { useMessages } from "@/features/messages/provider";
 import { messagesKey } from "@/features/messages/service";
 import { DEMO_STORAGE_KEY } from "@/features/onboarding/mock-service";
 import { useOnboarding } from "@/features/onboarding/provider";
+import {
+  journalFixture,
+  journalScenarios,
+  type JournalScenario,
+} from "@/features/journal/review-fixtures";
+import { journalKey } from "@/features/journal/service";
+import { emptyMessages } from "@/features/messages/model";
 
 // No reset/fixture capability in normal preview or production builds.
 export default function ReviewRoute() {
@@ -18,16 +25,27 @@ export default function ReviewRoute() {
   return <Review />;
 }
 function Review() {
-  const { scenario } = useLocalSearchParams<{ scenario: ReviewScenario }>();
+  const { scenario } = useLocalSearchParams<{
+    scenario: ReviewScenario | JournalScenario;
+  }>();
   const { setSession } = useOnboarding();
   const { refresh } = useMessages();
   const [error, setError] = useState("");
   useEffect(() => {
     let active = true;
     void (async () => {
-      if (!reviewScenarios.includes(scenario))
+      const journalScenario = journalScenarios.find(
+        (value) => value === scenario,
+      );
+      const messageScenario = reviewScenarios.find(
+        (value) => value === scenario,
+      );
+      if (!journalScenario && !messageScenario)
         throw Error("Scénario de revue inconnu.");
-      const fixture = reviewFixture(scenario);
+      const journal = journalScenario ? journalFixture(journalScenario) : null;
+      const fixture = messageScenario
+        ? reviewFixture(messageScenario)
+        : { data: emptyMessages(), path: journal!.path };
       const email = `review-${scenario}@example.com`;
       const session = {
         email,
@@ -44,6 +62,11 @@ function Review() {
         messagesKey(email),
         JSON.stringify(fixture.data),
       );
+      if (journal)
+        await AsyncStorage.setItem(
+          journalKey(email),
+          JSON.stringify(journal.data),
+        );
       await AsyncStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(database));
       if (active) {
         await refresh();

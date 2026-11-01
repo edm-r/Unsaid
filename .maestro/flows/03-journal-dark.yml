@@ -1,0 +1,48 @@
+appId: com.merh.unsaid
+name: Journal - native dark appearance
+tags:
+  - dark
+onFlowComplete:
+  - runFlow:
+      when:
+        platform: Android
+      commands:
+        - setDarkMode: disabled
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - setDarkMode: enabled
+      - stopApp
+      - launchApp
+      - extendedWaitUntil:
+          visible: "Créer notre espace"
+          timeout: 60000
+- openLink: unsaid://review?scenario=journal
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- assertVisible:
+    id: screen-dark
+- takeScreenshot: dark-journal
+- tapOn: "Le café du coin.*"
+- takeScreenshot: dark-journal-page
+- tapOn: "Partager cette page"
+- takeScreenshot: dark-journal-share
+- tapOn: "Fermer"
+- tapOn: "Modifier"
+- takeScreenshot: dark-journal-editor
+- tapOn: "Revenir"
+- tapOn: "Revenir"
+- tapOn: "Reçues"
+- tapOn: "Les petits riens.*"
+- tapOn: "Émotion"
+- takeScreenshot: dark-journal-reactions

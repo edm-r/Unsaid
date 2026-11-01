@@ -139,6 +139,7 @@ export function Choice({
   selected = false,
   onPress,
   disabled = false,
+  danger = false,
 }: {
   title: string;
   subtitle: string;
@@ -146,6 +147,7 @@ export function Choice({
   selected?: boolean;
   onPress?: () => void;
   disabled?: boolean;
+  danger?: boolean;
 }) {
   const { colors } = useUnsaidTheme();
   return (
@@ -167,7 +169,9 @@ export function Choice({
     >
       <Icon name={icon} size={24} />
       <View style={{ flex: 1, gap: 4 }}>
-        <Copy variant="h3">{title}</Copy>
+        <Copy variant="h3" style={danger ? { color: colors.error } : undefined}>
+          {title}
+        </Copy>
         <Copy variant="small" muted>
           {subtitle}
         </Copy>
@@ -207,7 +211,11 @@ export function goMessage(id: string) {
   router.dismissAll();
   router.replace({ pathname: "/message/[id]", params: { id } });
 }
-export function BottomTabs() {
+export function BottomTabs({
+  active = "Messages",
+}: {
+  active?: "Messages" | "Journal";
+}) {
   const { colors } = useUnsaidTheme();
   return (
     <View
@@ -230,9 +238,17 @@ export function BottomTabs() {
         <Pressable
           key={label}
           accessibilityRole="tab"
-          accessibilityState={{ selected: !index, disabled: !!index }}
-          disabled={!!index}
-          onPress={goMessages}
+          accessibilityState={{
+            selected: label === active,
+            disabled: index === 2,
+          }}
+          disabled={index === 2}
+          onPress={() => {
+            if (label !== active) {
+              if (router.canDismiss()) router.dismissAll();
+              router.replace(index === 0 ? "/space" : "/journal");
+            }
+          }}
           style={{
             flex: 1,
             minHeight: 64,
@@ -240,13 +256,18 @@ export function BottomTabs() {
             alignItems: "center",
             justifyContent: "center",
             borderRadius: 999,
-            backgroundColor: index ? "transparent" : colors.primary,
+            backgroundColor: label === active ? colors.primary : "transparent",
           }}
         >
-          <Icon name={icon} color={index ? colors.muted : colors.onPrimary} />
+          <Icon
+            name={icon}
+            color={label === active ? colors.onPrimary : colors.muted}
+          />
           <Copy
             variant="caption"
-            style={{ color: index ? colors.muted : colors.onPrimary }}
+            style={{
+              color: label === active ? colors.onPrimary : colors.muted,
+            }}
           >
             {label}
           </Copy>

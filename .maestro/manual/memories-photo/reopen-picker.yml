@@ -1,0 +1,10 @@
+appId: com.merh.unsaid
+name: Souvenirs - native picker cancellation keeps entered text
+---
+- assertVisible: "Our photo"
+- assertVisible: "Ajouter à nos souvenirs"
+- assertNotVisible: "Retirer la photo 1"
+- waitForAnimationToEnd
+- takeScreenshot: memory-native-photo-cancelled
+- tapOn: "Choisir des photos.*"
+- tapOn: "Choisir des photos"

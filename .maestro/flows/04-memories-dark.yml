@@ -1,0 +1,59 @@
+appId: com.merh.unsaid
+name: Souvenirs - dark appearance
+tags:
+  - dark
+onFlowComplete:
+  - runFlow:
+      when:
+        platform: Android
+      commands:
+        - setDarkMode: disabled
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - setDarkMode: enabled
+      - stopApp
+      - launchApp
+      - extendedWaitUntil:
+          visible: "Créer notre espace"
+          timeout: 60000
+- openLink: unsaid://review?scenario=memories
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- assertVisible:
+    id: screen-dark
+- waitForAnimationToEnd
+- takeScreenshot: memories-dark-home
+- tapOn: "Un après-midi à nous"
+- waitForAnimationToEnd
+- takeScreenshot: memory-dark-reader
+- tapOn: "Gérer ce souvenir"
+- waitForAnimationToEnd
+- takeScreenshot: memory-dark-options
+- tapOn: "Modifier le souvenir.*"
+- assertVisible: "Enregistrer les modifications"
+- waitForAnimationToEnd
+- takeScreenshot: memory-dark-editor
+- scrollUntilVisible:
+    element: "Date du moment.*"
+    direction: DOWN
+- tapOn: "Date du moment.*"
+- waitForAnimationToEnd
+- takeScreenshot: memory-dark-calendar
+- tapOn: "Sans date précise"
+- tapOn: "Revenir"
+- tapOn: "Quitter sans enregistrer"
+- tapOn: "Ajouter un détail"
+- waitForAnimationToEnd
+- takeScreenshot: memory-dark-detail
+- tapOn: "Fermer"

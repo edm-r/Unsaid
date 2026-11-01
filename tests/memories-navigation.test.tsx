@@ -263,6 +263,51 @@ it("confirms selected photos, restores the draft after reopening, and does not d
     expect.arrayContaining([photo]),
   );
 });
+it("confirms multiple photos, browses both directions and removes only the chosen copy", async () => {
+  const service = await start("memories-empty");
+  const second = { ...photo, id: "second", file: "second.jpg" };
+  await press("Commencer");
+  await press("Choisir des photos");
+  jest.mocked(choosePhotos).mockResolvedValueOnce({
+    canceled: false,
+    assets: [
+      { uri: "first.jpg", width: 100, height: 200 },
+      { uri: "second.jpg", width: 100, height: 200 },
+    ],
+  });
+  jest.mocked(importPhotos).mockResolvedValueOnce([photo, second]);
+  await press("Choisir des photos");
+  expect(await screen.findByText("2 photos sélectionnées")).toBeTruthy();
+  await press("Ajouter les photos");
+  await at("/memory-edit");
+  await press("Ajouter à nos souvenirs");
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Ouvrir la photo 2" }),
+    ).toBeTruthy(),
+  );
+  const memoryId = (await service.snapshot()).memories[0].id;
+  await press("Ouvrir la photo 2");
+  await at("/memory-photo");
+  expect(screen.getByText("2 / 2")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Suivante" })).toBeDisabled();
+  await press("Précédente");
+  expect(screen.getByText("1 / 2")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Précédente" })).toBeDisabled();
+  await press("Suivante");
+  expect(screen.getByText("2 / 2")).toBeTruthy();
+  await press("Fermer la photo");
+  await press("Gérer ce souvenir");
+  await press("Modifier le souvenir");
+  await press("Retirer la photo 1");
+  await press("Enregistrer les modifications");
+  await at(`/memory/${memoryId}`);
+  expect((await service.snapshot()).memories[0].photos).toEqual([second]);
+  expect(removePhotos).toHaveBeenCalledWith(expect.arrayContaining([photo]));
+  expect(removePhotos).not.toHaveBeenCalledWith(
+    expect.arrayContaining([second]),
+  );
+});
 it("cancels a selected photo without erasing the form or retaining an unused copy", async () => {
   const service = await start("memories-empty");
   await press("Commencer");

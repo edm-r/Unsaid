@@ -27,4 +27,10 @@ Les souvenirs et les contributions restent sur cet appareil, dans un service sim
 
 Les tests de service couvrent validation, isolation des comptes, persistance, concurrence, attribution, suppression et erreurs. Les tests de navigation couvrent les parcours complets et leur reprise. Les tests d’adaptateur vérifient copie asynchrone, retour arrière après échec, suppression limitée aux copies de l’app et classification du refus d’accès.
 
-Validation native Android/iOS et revue visuelle finales **en cours**. Ce parcours n’est pas encore validé ni prêt à fusionner.
+Les binaires EAS `e2e` 22 correspondent au commit `030fbbe9e8f597f71060b3b022199f666a5ed42f` : Android `26e95c1a-c7ff-48a0-b59c-aec04344e521`, iOS Simulator `4be9a618-3e93-4269-a588-7aa2421310d3`.
+
+Sur iPhone 17 Pro simulé sous iOS 26.4, les dix scénarios automatiques Messages, Journal et Souvenirs ont réussi, en thèmes clair et sombre. Un blocage de capture du pilote XCTest a nécessité de relancer les scénarios interrompus ; leurs rapports initiaux restent conservés. Le sélecteur de l’assertion de date a été corrigé pour tenir compte du libellé d’accessibilité iOS qui réunit le titre et la date.
+
+Le sélecteur photo natif iOS a été contrôlé avec l’image de référence : annulation sans perte du texte, sélection réelle, confirmation, enregistrement, plein écran, réouverture, retrait annulé et suppression. Les captures montrent la photo importée après réouverture ; la copie interne a été nettoyée après suppression. Les vues principales et panneaux ont été revus visuellement. Les preuves locales sont dans `/Users/apple/.codex/tmp/unsaid/souvenirs-native-030fbbe/ios/validation-summary.json`.
+
+La validation Android reste **en cours** : les déconnexions USB ont interrompu la suite et empêché la restauration finale des réglages temporaires (taille de police et thème). La reprise en débogage sans fil est préparée à la demande du propriétaire, mais l’appairage attend une liaison réseau joignable entre le Mac et le téléphone. Les valeurs initiales à rétablir sont conservées hors Git. Le parcours n’est pas encore validé sur les deux plateformes ni prêt à fusionner.

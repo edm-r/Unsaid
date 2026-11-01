@@ -68,3 +68,7 @@ Les scénarios automatiques vérifient le refus simulé et la logique de reprise
 5. Retirer uniquement l’image de test ajoutée et son album vide. Rétablir les réglages du téléphone modifiés pour la revue.
 
 Exécuter chaque phase avec `maestro --device <DEVICE> test --format junit --output <RAPPORT>.xml --test-output-dir <DOSSIER> .maestro/manual/memories-photo/<PHASE>.yml`. Les phases forment un même scénario et doivent se suivre sur la même installation. Conserver leurs rapports séparément des dix scénarios automatiques. Un test Jest du sélecteur simulé ne remplace pas cette vérification native.
+
+Sur le Galaxy A35 Android 16 testé, le sélecteur Google Photo Picker expose l’album de test via « Collections » → « Sur cet appareil ». Agrandir le panneau si nécessaire, ouvrir uniquement l’album préparé, choisir son image et confirmer avec « OK ». Le bouton Retour Android annule la sélection. Ces libellés sont propres à la version et à la langue du sélecteur ; les vérifier à chaque exécution.
+
+Une bannière de notification peut intercepter un appui sur l’en-tête. Si cela se produit, conserver le résultat comme interrompu, supprimer les captures accidentelles d’autres applications et rejouer le scénario. Si les bannières sont temporairement masquées pour le test, enregistrer le réglage initial et le restaurer ensuite, comme la taille de police et le thème.

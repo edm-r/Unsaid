@@ -9,7 +9,6 @@
       "environment": "preview",
       "node": "22.23.3",
       "pnpm": "10.34.9",
-      "corepack": true,
       "autoIncrement": true,
       "credentialsSource": "remote",
       "env": {

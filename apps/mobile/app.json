@@ -11,7 +11,13 @@
       "icon": "./assets/expo.icon",
       "bundleIdentifier": "com.merh.unsaid",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": false,
+          "NSExceptionDomains": {
+            "13.62.247.76": {}
+          }
+        }
       }
     },
     "android": {

@@ -1,0 +1,23 @@
+import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
+import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { Request, Response, NextFunction } from 'express';
+import { AppModule } from './app.module.js';
+import { SafeExceptionFilter } from './common/safe-exception.filter.js';
+
+export async function createApp() {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    logger: false,
+    abortOnError: false,
+  });
+  app.disable('x-powered-by');
+  app.use((_request: Request, response: Response, next: NextFunction) => {
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('X-Request-Id', randomUUID());
+    next();
+  });
+  app.useGlobalFilters(new SafeExceptionFilter());
+  app.enableShutdownHooks();
+  return app;
+}

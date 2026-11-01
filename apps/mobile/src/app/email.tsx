@@ -37,7 +37,7 @@ export default function EmailScreen() {
   }, () => router.push('/otp')); });
   return <Screen top={56} header={<Header back={() => router.back()} />} footer={<><Button label={cooldown ? `Réessayer dans ${cooldown} s` : 'Recevoir mon code'} onPress={() => { void submit(); }} busy={action.busy} disabled={cooldown > 0} /><Copy variant="caption" muted style={{ textAlign: 'center' }}>Pas de mot de passe à retenir.</Copy></>}>
     <View style={{ gap: 20 }}><View style={{ gap: 8 }}><Copy variant="h1">{'Ton e-mail,\npour commencer.'}</Copy><Copy variant="small" muted>Un code suffit pour entrer dans votre espace.</Copy></View>
-      <Controller control={form.control} name="email" render={({ field: { value, onChange, onBlur } }) => <Field label="Adresse e-mail" testID="email-input" placeholder="nom@exemple.fr" value={value} onChangeText={onChange} onBlur={onBlur} autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address" editable={!action.busy} maxLength={254} onSubmitEditing={() => { void submit(); }} error={form.formState.errors.email ? 'Entre une adresse e-mail valide.' : undefined} />} /><ErrorNotice error={action.error} />
+      <Controller control={form.control} name="email" render={({ field: { value, onChange, onBlur } }) => <Field label="Adresse e-mail" labelGap={8} testID="email-input" placeholder="nom@exemple.fr" value={value} onChangeText={onChange} onBlur={onBlur} autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address" editable={!action.busy} maxLength={254} onSubmitEditing={() => { void submit(); }} error={form.formState.errors.email ? 'Entre une adresse e-mail valide.' : undefined} />} /><ErrorNotice error={action.error} />
     </View>
   </Screen>;
 }

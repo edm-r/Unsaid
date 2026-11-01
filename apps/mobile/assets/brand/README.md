@@ -7,3 +7,5 @@ Sources Figma du parcours V3 : fichier `dxjmrp6M7u3RjLW2S9v2MJ`, page `242:1312`
 - `splash-monogram.png` : rasterisation de `welcome-monogram.svg` en 192 × 192, affichée à 64 points sur le fond de la charte par le plugin Expo SplashScreen.
 
 Les ressources SVG originales sont conservées. Aucun rendu d’écran complet, URL Figma temporaire ou image générée n’est utilisé comme ressource d’interface.
+
+La signature de bienvenue et celle de l’espace reprennent le mot-symbole aux mesures des nœuds texte `I242:1319;61:123` et `I242:1346;61:123`, vérifiées directement par l’API Figma : Plus Jakarta Sans Bold, taille 24,888889, interligne 29,037037 et espacement des lettres **−1,037037 px** dans une boîte de largeur 100,59259. Cet espacement correspond au composant redimensionné à 140 px de large ; le tracking −2 du style de marque pleine taille ne s’applique pas à cette signature.

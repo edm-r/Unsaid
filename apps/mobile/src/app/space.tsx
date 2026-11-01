@@ -12,7 +12,7 @@ export default function SpaceScreen() {
   const { colors } = useUnsaidTheme();
   if (query.data?.gate !== 'READY') return <Redirect href="/connection" />;
   return <Screen top={24} header={<View style={{ height: 64, paddingHorizontal: 24, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-    <View accessibilityLabel="Unsaid, votre espace" style={{ flexDirection: 'row', gap: 6.222, alignItems: 'center' }}><Image source={require('../../assets/brand/space-monogram.svg')} contentFit="contain" style={{ width: 33.1852, height: 33.1852 }} /><Copy style={{ fontFamily: fontFamily.bold, fontSize: 24.89, lineHeight: 29.037, letterSpacing: -2, width: 100.593 }}>unsaid</Copy></View>
+    <View accessibilityLabel="Unsaid, votre espace" style={{ flexDirection: 'row', gap: 6.222, alignItems: 'center' }}><Image source={require('../../assets/brand/space-monogram.svg')} contentFit="contain" style={{ width: 33.1852, height: 33.1852 }} /><Copy style={{ fontFamily: fontFamily.bold, fontSize: 24.888889, lineHeight: 29.037037, letterSpacing: -1.037037, width: 100.59259 }}>unsaid</Copy></View>
     <Pressable accessibilityRole="button" accessibilityLabel="Notre espace, ouvrir le profil" onPress={() => router.push('/profile')} style={{ minWidth: 64, minHeight: 48, flexDirection: 'row', alignItems: 'center' }}>
       {[query.data.couple?.receivedNickname?.value, query.data.couple?.givenNickname?.value].map((name, index) => <View key={index} style={{ width: 36, height: 36, marginLeft: index ? -12 : 0, borderRadius: 18, backgroundColor: index ? colors.surface : colors.blush, alignItems: 'center', justifyContent: 'center' }}><Copy variant="h3" style={{ color: colors.primary }}>{initialOf(name ?? '')}</Copy></View>)}
     </Pressable>

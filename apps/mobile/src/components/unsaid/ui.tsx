@@ -26,10 +26,10 @@ export function Copy({ variant = 'body', muted, style, ...props }: TextProps & {
   const { colors } = useUnsaidTheme();
   return <Text {...props} style={[type[variant], { color: muted ? colors.muted : colors.text }, style]} />;
 }
-export function Button({ label, onPress, secondary, plain, compact, disabled, busy, testID }: { label: string; onPress: () => void; secondary?: boolean; plain?: boolean; compact?: boolean; disabled?: boolean; busy?: boolean; testID?: string }) {
+export function Button({ label, onPress, secondary, plain, plainTone = 'primary', compact, disabled, busy, testID }: { label: string; onPress: () => void; secondary?: boolean; plain?: boolean; plainTone?: 'primary' | 'text'; compact?: boolean; disabled?: boolean; busy?: boolean; testID?: string }) {
   const { colors } = useUnsaidTheme();
   const blocked = disabled || busy;
-  const color = blocked ? colors.disabledText : plain ? colors.primary : secondary ? colors.text : colors.onPrimary;
+  const color = blocked ? colors.disabledText : plain ? colors[plainTone] : secondary ? colors.text : colors.onPrimary;
   return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!blocked, busy: !!busy }} disabled={blocked} onPress={onPress} style={({ pressed }) => [styles.button, compact && { minHeight: 36, paddingVertical: 8 }, { backgroundColor: plain ? 'transparent' : blocked ? colors.disabled : secondary ? colors.soft : colors.primary, opacity: pressed ? 0.8 : 1 }, !secondary && !plain && !blocked && { boxShadow: shadows.primary }]}>
     {busy && <ActivityIndicator size="small" color={color} />}
     <Copy variant={compact ? 'small' : 'action'} style={{ color, textAlign: 'center' }}>{label}</Copy>
@@ -60,11 +60,13 @@ export function Screen({ children, header, footer, top = 36, haloHeight = 360, c
     </SafeAreaView>
   </View>;
 }
-export function Field({ label, error, style, ...props }: TextInputProps & { label?: string; error?: string; style?: StyleProp<TextStyle> }) {
+export function Field({ label, labelGap = 12, error, style, ...props }: TextInputProps & { label?: string; labelGap?: 8 | 12; error?: string; style?: StyleProp<TextStyle> }) {
   const { colors } = useUnsaidTheme();
   return <View style={{ gap: 12 }}>
-    {label && <Copy variant="small" muted>{label}</Copy>}
-    <TextInput {...props} accessibilityLabel={props.accessibilityLabel ?? label} accessibilityHint={error ?? props.accessibilityHint} placeholderTextColor={colors.muted} selectionColor={colors.primary} style={[styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: error ? colors.error : colors.border }, style]} />
+    <View style={{ gap: labelGap }}>
+      {label && <Copy variant="small" muted>{label}</Copy>}
+      <TextInput {...props} accessibilityLabel={props.accessibilityLabel ?? label} accessibilityHint={error ?? props.accessibilityHint} placeholderTextColor={colors.muted} selectionColor={colors.primary} style={[styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: error ? colors.error : colors.border }, style]} />
+    </View>
     {error && <Copy variant="small" accessibilityRole="alert" style={{ color: colors.error }}>{error}</Copy>}
   </View>;
 }

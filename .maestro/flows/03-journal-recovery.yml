@@ -13,9 +13,11 @@ name: Journal - empty state, failed save, retry and Android back
     commands:
       - tapOn: Open
 - assertVisible: "Un premier mot, pour toi."
+- waitForAnimationToEnd
 - takeScreenshot: journal-empty
 - tapOn: "Reçues"
 - assertVisible: "Les mots qui se confient."
+- waitForAnimationToEnd
 - takeScreenshot: journal-empty-received
 - openLink: unsaid://review?scenario=journal-retry
 - runFlow:
@@ -26,13 +28,14 @@ name: Journal - empty state, failed save, retry and Android back
 - tapOn: "Écrire une note"
 - tapOn:
     id: note-body
-- inputText: "Ces mots ne doivent pas disparaitre"
-- hideKeyboard
+- inputText: "These words must stay here"
+- tapOn: "(?s)Une page.*pour toi."
 - tapOn: "Enregistrer"
 - assertVisible: "La connexion fait une pause"
+- waitForAnimationToEnd
 - takeScreenshot: journal-save-error
 - tapOn: "Pas maintenant"
-- assertVisible: "Ces mots ne doivent pas disparaitre"
+- assertVisible: "These words must stay here"
 - runFlow:
     when:
       platform: Android
@@ -40,18 +43,19 @@ name: Journal - empty state, failed save, retry and Android back
       - back
       - assertVisible: "Garder tes changements.*"
       - tapOn: "Continuer à écrire"
-      - assertVisible: "Ces mots ne doivent pas disparaitre"
+      - assertVisible: "These words must stay here"
 - tapOn: "Enregistrer"
 - assertVisible: "Rien qu’à toi"
-- assertVisible: "Ces mots ne doivent pas disparaitre"
+- assertVisible: "These words must stay here"
+- waitForAnimationToEnd
 - takeScreenshot: journal-save-recovered
 - tapOn: "Modifier"
 - tapOn:
     id: note-body
 - eraseText: 200
-- inputText: "Ne pas enregistrer ces changements"
-- hideKeyboard
+- inputText: "Discard these changes"
+- tapOn: "(?s)Une page.*pour toi."
 - tapOn: "Revenir"
 - tapOn: "Quitter sans enregistrer"
-- assertVisible: "Ces mots ne doivent pas disparaitre"
-- assertNotVisible: "Ne pas enregistrer ces changements"
+- assertVisible: "These words must stay here"
+- assertNotVisible: "Discard these changes"

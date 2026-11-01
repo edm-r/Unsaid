@@ -32,17 +32,26 @@ onFlowComplete:
       - tapOn: Open
 - assertVisible:
     id: screen-dark
+- waitForAnimationToEnd
 - takeScreenshot: dark-journal
 - tapOn: "Le café du coin.*"
+- assertVisible: "Rien qu’à toi"
+- waitForAnimationToEnd
 - takeScreenshot: dark-journal-page
 - tapOn: "Partager cette page"
+- assertVisible: "Partager avec Sam"
+- waitForAnimationToEnd
 - takeScreenshot: dark-journal-share
 - tapOn: "Fermer"
 - tapOn: "Modifier"
+- assertVisible:
+    id: note-title
+- waitForAnimationToEnd
 - takeScreenshot: dark-journal-editor
 - tapOn: "Revenir"
 - tapOn: "Revenir"
 - tapOn: "Reçues"
 - tapOn: "Les petits riens.*"
 - tapOn: "Émotion"
+- waitForAnimationToEnd
 - takeScreenshot: dark-journal-reactions

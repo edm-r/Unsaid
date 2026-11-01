@@ -22,13 +22,20 @@ RUN pnpm --filter @unsaid/api lint \
 FROM build AS test
 CMD ["pnpm", "--filter", "@unsaid/api", "test:integration"]
 
-FROM build AS production-dependencies
-RUN pnpm --filter @unsaid/api deploy --legacy --prod /production
+FROM base AS production-dependencies
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY apps/api/package.json ./apps/api/package.json
+# pnpm 10 legacy deploy explicitly unfreezes and re-resolves the lockfile.
+# Keep the workspace paths and install only its locked production dependencies.
+RUN pnpm --filter @unsaid/api... install --prod --frozen-lockfile
 
 FROM ${NODE_IMAGE} AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
-COPY --from=production-dependencies --chown=node:node /production ./apps/api
+COPY --from=production-dependencies --chown=node:node /app/node_modules ./node_modules
+COPY --from=production-dependencies --chown=node:node /app/apps/api/node_modules ./apps/api/node_modules
+COPY --from=build --chown=node:node /app/apps/api/package.json ./apps/api/package.json
+COPY --from=build --chown=node:node /app/apps/api/dist ./apps/api/dist
 USER node
 EXPOSE 3000 3001
 CMD ["node", "apps/api/dist/main.js"]

@@ -31,10 +31,12 @@ async function main() {
   const shutdown = () => {
     if (stopping) return;
     stopping = true;
-    server.close();
+    const httpClosed = new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    });
     const deadline = setTimeout(() => process.exit(1), 25000);
     deadline.unref();
-    void worker.close().then(async () => {
+    void Promise.all([httpClosed, worker.close()]).then(async () => {
       connection.disconnect();
       await app.close();
       operationalLog('worker_stopped');

@@ -10,6 +10,8 @@ release="/opt/unsaid/releases/$APP_REVISION"
 exec 9>/opt/unsaid/deploy.lock
 flock -n 9 || { echo 'Another deployment is running.' >&2; exit 1; }
 cd "$release"
+install -m 0644 infrastructure/sysctl/90-unsaid.conf /etc/sysctl.d/90-unsaid.conf
+sysctl -p /etc/sysctl.d/90-unsaid.conf
 export API_IMAGE="unsaid-api:$APP_REVISION"
 docker build --target test -t "unsaid-api-test:$APP_REVISION" -f apps/api/Dockerfile .
 bash "$script_dir/test-server.sh"

@@ -1,6 +1,48 @@
 # Serveur AWS de staging — Unsaid V3
 
-État vérifié le 1 novembre 2026, par SSH en lecture seule. Référence produit et technique : [stack complète](../../unsaid-stack-technique-complete.md). Les réglages non accessibles sont indiqués comme tels ; ce document ne vaut pas validation d’un déploiement applicatif.
+Audit initial effectué le 1 novembre 2026 par SSH, complété via le connecteur AWS puis par un premier déploiement vérifié. Référence produit et technique : [stack complète](../../unsaid-stack-technique-complete.md). Les observations initiales ci-dessous précèdent le déploiement ; la section suivante décrit le nouvel état. Aucun parcours produit V3 n’est encore livré.
+
+
+## État de la fondation
+
+- Première révision déployée : `78afcf8eda65b881f14466f043edf1d00ff0541f`, sur la branche `codex/v3-00-infrastructure`, PR #13 vers `v3/base`.
+- Monorepo pnpm : `apps/mobile` (Expo 58), `apps/api` (NestJS 12, Prisma 7, worker BullMQ). Les écrans initiaux de `main` sont conservés jusqu’au parcours 1.
+- Cinq services actifs et sains : API, worker, PostgreSQL, Redis, Caddy. Seul Caddy publie des ports hôte (80/443).
+- `https://13.62.247.76/health/live` et `/health/ready` répondent avec le statut et le SHA déployé. La readiness vérifie réellement PostgreSQL et Redis ; elle ne prouve aucun parcours métier.
+- Certificat Let’s Encrypt public avec SAN IP, profil `shortlived`, confiance TLS vérifiée depuis le Mac et EC2 ; redirection HTTP 308. La validation ACME de test a précédé l’émission publique. Caddy conserve ses certificats dans un volume et gère le renouvellement ; un timer systemd contrôle la confiance et l’expiration toutes les heures. Un cycle réel de renouvellement n’a pas encore eu lieu. Les échecs sont consultables dans journald ; aucun canal d’alerte externe n’est encore configuré.
+- Tests locaux : lint/typecheck des deux workspaces, 13 tests du lanceur et 14 tests API. Exports Metro Android/iOS/web réussis. Tests serveur : 6 scénarios avec PostgreSQL/Redis séparés et temporaires ; données staging préservées.
+- Contrôles AWS désormais obtenus : IMDSv2 obligatoire/hop limit 2, Elastic IP correctement attachée, S3 privé avec les quatre blocages publics, ACL désactivées, chiffrement SSE-S3, même région, jamais versionné et sans Object Lock/réplication.
+- SSH restreint à l’IP d’administration courante `/32` ; une nouvelle connexion a été vérifiée après suppression de la règle mondiale. Adapter cette règle depuis AWS si l’IP d’administration change.
+- Le disque initial est `gp3`, 80 Gio, mais non chiffré. Migration chiffrée en cours avant les données du parcours 1 ; ne pas considérer cette étape terminée tant que le nouveau volume et le redémarrage ne sont pas vérifiés.
+
+Le rôle `unsaid` dispose d’une politique limitée au bucket pour `GetObject`, `PutObject`, `DeleteObject` et `ListBucket`. `HeadBucket` réussit réellement depuis EC2. La simulation du principal présente un refus Organizations que le connecteur ne peut expliquer en inspectant les SCP ; elle ne suffit pas à conclure à un refus réel. L’écriture/lecture/suppression d’un objet temporaire sera contrôlée au parcours média, sans élargir IAM.
+
+## Commandes de livraison
+
+Depuis la racine locale, avec Node 22 et les accès GitHub/SSH disponibles :
+
+```sh
+corepack pnpm check
+node scripts/deploy-staging.mjs --ref codex/v3-00-infrastructure
+# Après chaque fusion validée :
+node scripts/deploy-staging.mjs --ref v3/base
+corepack pnpm build:integration
+```
+
+Le déploiement récupère le SHA de la branche sur GitHub, archive uniquement ses fichiers versionnés et les transfère dans `/opt/unsaid/releases/<SHA>`. Construction, tests isolés, conteneurs et contrôles HTTPS s’exécutent sur EC2. Aucun conteneur n’est lancé sur le Mac. Les échecs de déploiement restaurent la précédente configuration Compose, sans suppression des volumes ; cela ne constitue pas un rollback des futures migrations métier, qui devront être conçues avec chaque parcours.
+
+Les secrets restent dans `/opt/unsaid/secrets`, le SHA courant dans `/opt/unsaid/deployed-revision`. Les variables non sensibles de déploiement sont dans `/opt/unsaid/deployment.env`. La clé SSH reste hors Git. Le lanceur accepte `UNSAID_SSH_KEY` et `UNSAID_SSH_KNOWN_HOSTS`, avec vérification stricte de la clé d’hôte.
+
+```sh
+# Sur EC2 :
+sudo docker compose --env-file /opt/unsaid/deployment.env -f /opt/unsaid/infrastructure/compose/staging.yml ps
+sudo systemctl status unsaid-tls-check.timer
+sudo journalctl -u unsaid-tls-check.service
+```
+
+Les sauvegardes PostgreSQL chiffrées planifiées hors serveur, leur restauration, la rétention et le registre des suppressions ne sont pas encore implémentés. Ils restent des prérequis à l’exploitation de données réelles ; les tests et migrations métier doivent intégrer ces contraintes. Gmail/OAuth2 et le transport push seront configurés avec les parcours correspondants.
+
+## Audit initial (avant corrections et déploiement)
 
 ## Instance existante
 
@@ -60,13 +102,13 @@ Le propriétaire a choisi l’adresse IP pour commencer. L’URL cible est `http
 
 Caddy sert les IP avec son autorité locale par défaut : il faudra donc configurer explicitement l’émetteur ACME public et son profil, selon la [directive TLS de Caddy](https://caddyserver.com/docs/caddyfile/directives/tls). Épingler une version compatible, valider sa configuration et tester d’abord l’émission ACME de test, puis le certificat public. Un certificat de l’environnement ACME de test n’est pas reconnu par les téléphones.
 
-La validation devra contrôler le SAN de type IP, la chaîne de confiance avec vérification TLS activée, la redirection HTTP vers HTTPS, le renouvellement et les connexions REST/WebSocket depuis les appareils. Aucun certificat n’a été demandé ou déployé pendant cet audit. Ne pas ajouter d’exception HTTP ou désactiver la validation TLS du mobile.
+La validation devra contrôler le SAN de type IP, la chaîne de confiance avec vérification TLS activée, la redirection HTTP vers HTTPS, le renouvellement et les connexions REST/WebSocket depuis les appareils. Aucun certificat n’avait été demandé pendant l’audit initial ; son émission et sa validation ont depuis réussi (voir état de la fondation). Ne pas ajouter d’exception HTTP ou désactiver la validation TLS du mobile.
 
 ## Accès IAM restant à vérifier
 
 Le rôle `unsaid` est bien utilisé par le serveur. Ses droits de lecture des configurations S3 sont refusés : localisation, blocage public, chiffrement, versioning, Object Lock, propriété des objets, lifecycle et état public de la politique. Les lectures EC2 et IAM nécessaires à un audit complet sont également refusées. Cela ne prouve ni l’absence du bucket, ni l’absence de droits de lecture/écriture sur ses objets ; ces opérations n’ont pas été testées.
 
-Le connecteur AWS demande une réauthentification. Pour inspecter les réglages cloud, utiliser ce connecteur reconnecté ou une identité d’administration/audit distincte. Ne pas attribuer `AdministratorAccess` au rôle applicatif pour contourner cette limite.
+Au moment de l’audit initial, le connecteur AWS demandait une réauthentification ; celle-ci a depuis été rétablie. Pour inspecter les réglages cloud, utiliser ce connecteur reconnecté ou une identité d’administration/audit distincte. Ne pas attribuer `AdministratorAccess` au rôle applicatif pour contourner cette limite.
 
 Le runtime doit disposer des actions S3 réellement nécessaires (`GetObject`, `PutObject`, `DeleteObject`) sur le seul bucket ou préfixe de staging. Le fichier existant `infrastructure/iam/staging-media-policy.json` propose aussi des permissions d’inspection : vérifier son attachement et distinguer ces besoins d’audit des permissions permanentes du runtime. Aucune politique AWS n’a été modifiée pendant cet audit.
 
@@ -76,7 +118,7 @@ Le runtime doit disposer des actions S3 réellement nécessaires (`GetObject`, `
 2. Figer le monorepo pnpm et les versions compatibles, ajouter l’API NestJS, le worker, les contrats et les tests.
 3. Compléter Compose avec Caddy, API et worker, des réseaux adaptés aux accès sortants SMTP/S3/Expo et des secrets hors Git. Le réseau interne actuel des bases reste privé.
 4. Déployer et tester sur ce serveur uniquement, avec des données et bases de test isolées. Aucun conteneur n’est lancé sur le Mac.
-5. Rétablir le mécanisme de vérification/build EAS pour `v3/base`. La base `main` actuelle ne contient ni la configuration EAS V2 ni son script de builds ; les règles sont conservées dans [AGENTS.md](../../AGENTS.md), mais ce mécanisme n’est pas encore opérationnel sur V3.
+5. Rétablir le mécanisme de vérification/build EAS pour `v3/base`. La base `main` actuelle ne contient ni la configuration EAS V2 ni son script de builds ; les règles sont conservées dans [AGENTS.md](../../AGENTS.md), mais sa restauration est désormais implémentée sous `scripts/build-integration.mjs`, et les résultats EAS doivent être vérifiés avant de déclarer un build livré.
 6. Valider la fondation avant sa fusion, puis suivre les parcours frontend/backend un par un, avec branches dédiées et Conventional Commits.
 
 Les paramètres Gmail/OAuth2, les credentials de transport push et les prérequis de validation native seront traités dans les parcours correspondants. Ne jamais les demander ou les copier en clair dans un document ou le chat.

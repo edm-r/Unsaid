@@ -12,6 +12,10 @@ export class RedisService implements OnApplicationShutdown {
       lazyConnect: true,
       maxRetriesPerRequest: 1,
       connectTimeout: 3000,
+      // onApplicationShutdown runs after HTTP requests have drained. No command
+      // needs a half-close grace period; zero also avoids ioredis keeping a
+      // 2-second fallback timer when a failed connection is already closed.
+      disconnectTimeout: 0,
       commandTimeout: 3000,
       enableOfflineQueue: false,
       retryStrategy: (attempt) => Math.min(attempt * 250, 3000),

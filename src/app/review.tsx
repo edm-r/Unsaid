@@ -18,6 +18,12 @@ import {
 } from "@/features/journal/review-fixtures";
 import { journalKey } from "@/features/journal/service";
 import { emptyMessages } from "@/features/messages/model";
+import {
+  memoryFixture,
+  memoryScenarios,
+  type MemoryScenario,
+} from "@/features/memories/review-fixtures";
+import { memoriesKey } from "@/features/memories/service";
 
 // No reset/fixture capability in normal preview or production builds.
 export default function ReviewRoute() {
@@ -26,7 +32,7 @@ export default function ReviewRoute() {
 }
 function Review() {
   const { scenario } = useLocalSearchParams<{
-    scenario: ReviewScenario | JournalScenario;
+    scenario: ReviewScenario | JournalScenario | MemoryScenario;
   }>();
   const { setSession } = useOnboarding();
   const { refresh } = useMessages();
@@ -40,12 +46,16 @@ function Review() {
       const messageScenario = reviewScenarios.find(
         (value) => value === scenario,
       );
-      if (!journalScenario && !messageScenario)
+      const memoryScenario = memoryScenarios.find(
+        (value) => value === scenario,
+      );
+      const memories = memoryScenario ? memoryFixture(memoryScenario) : null;
+      if (!journalScenario && !messageScenario && !memoryScenario)
         throw Error("Scénario de revue inconnu.");
       const journal = journalScenario ? journalFixture(journalScenario) : null;
       const fixture = messageScenario
         ? reviewFixture(messageScenario)
-        : { data: emptyMessages(), path: journal!.path };
+        : { data: emptyMessages(), path: memories?.path ?? journal!.path };
       const email = `review-${scenario}@example.com`;
       const session = {
         email,
@@ -66,6 +76,11 @@ function Review() {
         await AsyncStorage.setItem(
           journalKey(email),
           JSON.stringify(journal.data),
+        );
+      if (memories)
+        await AsyncStorage.setItem(
+          memoriesKey(email),
+          JSON.stringify(memories.data),
         );
       await AsyncStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(database));
       if (active) {

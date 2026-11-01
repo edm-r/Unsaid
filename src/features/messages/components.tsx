@@ -214,7 +214,7 @@ export function goMessage(id: string) {
 export function BottomTabs({
   active = "Messages",
 }: {
-  active?: "Messages" | "Journal";
+  active?: "Messages" | "Journal" | "Souvenirs";
 }) {
   const { colors } = useUnsaidTheme();
   return (
@@ -240,13 +240,13 @@ export function BottomTabs({
           accessibilityRole="tab"
           accessibilityState={{
             selected: label === active,
-            disabled: index === 2,
           }}
-          disabled={index === 2}
           onPress={() => {
             if (label !== active) {
               if (router.canDismiss()) router.dismissAll();
-              router.replace(index === 0 ? "/space" : "/journal");
+              router.replace(
+                index === 0 ? "/space" : index === 1 ? "/journal" : "/memories",
+              );
             }
           }}
           style={{

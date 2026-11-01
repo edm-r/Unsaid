@@ -47,3 +47,13 @@ Le quota GitHub Actions étant épuisé, le lancement après merge reste assuré
 Lors de la validation de la fondation (`607b7e9`), EAS indique le numéro iOS `28`, mais l’archive Simulator contient `CFBundleVersion=1`. L’identité du binaire a donc été vérifiée par son ID de build, son SHA, sa version `3.0.0`, son identifiant de bundle et sa configuration ATS effective, puis par installation et navigation natives. Cet écart reste consigné ; la future livraison sur iPhone/App Store devra vérifier ses numéros natifs avant publication.
 
 Sources : [Expo et les monorepos](https://docs.expo.dev/guides/monorepos/), [EAS dans un monorepo](https://docs.expo.dev/build-reference/build-with-monorepos/), [APK](https://docs.expo.dev/build-reference/apk/), [iOS Simulator](https://docs.expo.dev/build-reference/simulators/).
+
+## Compilation du paquet partagé sur EAS
+
+Le paquet `@unsaid/contracts` expose sa source TypeScript pour le bundle React Native et `dist/index.js` pour les consommateurs serveur. Expo Router SDK58 construit également un manifeste serveur pendant `EAGER_BUNDLE`, y compris pour Android et iOS. Le répertoire `dist` étant généré et exclu de Git, chaque build cloud doit le compiler explicitement après installation.
+
+Le script mobile `eas-build-post-install` exécute `corepack pnpm --filter @unsaid/contracts build` avant le bundling EAS. Il ne déploie aucun service et ne démarre aucun conteneur. Les vérifications locales compilent aussi les contrats, mais leurs fichiers générés ne sont pas une preuve que l’archive cloud en dispose.
+
+Les premières tentatives du parcours01 au commit `e321dfbb8bf5e20a4b3f275491b322ba16c6f5bd` ont échoué sur ce fichier manquant : Android `a5f5f394-efdc-4617-8869-8cc872034099`, iOS `1699f792-cc82-4191-9680-255f2bc06dd1`. Aucun artefact installable n’a été produit par ces tentatives. Après correction, vérifier à nouveau les deux résultats EAS ; la réussite de l’export local ne les remplace pas.
+
+Référence officielle : [hooks du cycle EAS Build](https://docs.expo.dev/build-reference/npm-hooks/).

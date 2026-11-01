@@ -1,0 +1,13 @@
+[Unit]
+Description=Check Unsaid staging TLS trust and expiry
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=nobody
+ExecStart=/usr/bin/python3 /opt/unsaid/operations/check-tls.py
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

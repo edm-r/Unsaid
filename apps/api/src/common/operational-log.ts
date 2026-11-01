@@ -1,0 +1,11 @@
+// Deliberately accept event identifiers only. Never pass exceptions, URLs, tokens,
+// query parameters, request bodies, private content or arbitrary driver messages.
+type Event =
+  | 'api_started' | 'api_start_failed' | 'api_stopped'
+  | 'worker_started' | 'worker_start_failed' | 'worker_stopped'
+  | 'worker_connection_failed' | 'worker_job_failed'
+  | 'redis_connection_failed' | 'http_request_failed';
+
+export function operationalLog(event: Event): void {
+  process.stdout.write(`${JSON.stringify({ timestamp: new Date().toISOString(), event })}\n`);
+}

@@ -1,0 +1,12 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Business models and their reviewed migrations arrive with each complete journey.
+// This foundation only checks the real PostgreSQL connection using SELECT 1.

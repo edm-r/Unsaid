@@ -1,0 +1,20 @@
+{
+	# IP clients omit SNI; EC2 NAT would otherwise select the container's private IP.
+	default_sni {$STAGING_HOST:13.62.247.76}
+}
+
+{$STAGING_HOST:13.62.247.76} {
+	tls {
+		issuer acme {
+			dir {$ACME_DIRECTORY:https://acme-v02.api.letsencrypt.org/directory}
+			profile shortlived
+		}
+	}
+	# No access log: URLs and headers can carry private application information.
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Cache-Control "no-store"
+	}
+	reverse_proxy api:3000
+}

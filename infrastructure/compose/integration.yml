@@ -1,0 +1,53 @@
+# Disposable tests on EC2 only. Never attach the staging volumes or publish ports.
+services:
+  postgres:
+    image: postgres:17-bookworm@sha256:839fbb5a4942a7758dd93e18b42ea5649807491a0545b5eeeb8f0b8bb11857a5
+    environment:
+      POSTGRES_DB: unsaid_test_foundation
+      POSTGRES_USER: unsaid
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    tmpfs: [/var/lib/postgresql/data]
+    mem_limit: 512m
+    networks: [test]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U unsaid -d unsaid_test_foundation']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  redis:
+    image: redis:7.4-bookworm@sha256:b6b6e3dc0c0952737748e55d5d885272840c7e42ba41ab1d5489f693419882f5
+    command: [redis-server, --save, '', --appendonly, 'no']
+    mem_limit: 256m
+    networks: [test]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  tests:
+    image: ${TEST_IMAGE:?Set TEST_IMAGE to the revision test image}
+    environment:
+      NODE_ENV: test
+      ALLOW_SERVER_INTEGRATION_TESTS: '1'
+      APP_REVISION: ${APP_REVISION:?Set APP_REVISION}
+      REDIS_URL: redis://redis:6379
+      QUEUE_PREFIX: unsaid-test-foundation
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - >-
+        export DATABASE_URL="postgresql://unsaid:$$(cat /run/secrets/postgres_password)@postgres:5432/unsaid_test_foundation";
+        exec pnpm --filter @unsaid/api test:integration
+    secrets: [postgres_password]
+    group_add: ['2000']
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    mem_limit: 1g
+    networks: [test]
+secrets:
+  postgres_password:
+    file: ${TEST_PASSWORD_FILE:?Set the ephemeral test password file}
+networks:
+  test:
+    internal: true

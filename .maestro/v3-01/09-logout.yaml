@@ -1,0 +1,16 @@
+appId: com.merh.unsaid
+name: V3 01 — Déconnexion réelle et absence de restauration
+---
+- assertVisible: "Notre espace, ouvrir le profil"
+- tapOn: "Notre espace, ouvrir le profil"
+- scrollUntilVisible:
+    element: "Se déconnecter"
+    direction: DOWN
+- tapOn: "Se déconnecter"
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 20000
+- stopApp
+- launchApp
+- assertVisible: "Créer notre espace"
+- assertNotVisible: "Notre espace, ouvrir le profil"

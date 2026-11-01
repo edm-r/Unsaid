@@ -1,0 +1,20 @@
+appId: com.merh.unsaid
+name: V3 01 — Modifier uniquement le surnom attribué au partenaire
+---
+- assertVisible: "Notre espace, ouvrir le profil"
+- tapOn: "Notre espace, ouvrir le profil"
+- assertVisible: "Ton partenaire t’appelle ${RECEIVED_NICKNAME}."
+- tapOn: "Modifier son surnom"
+- assertVisible: "Comment l’appelles-tu ?"
+- tapOn:
+    id: "nickname-input"
+- eraseText
+- inputText: ${NEW_PARTNER_NICKNAME}
+- hideKeyboard
+- tapOn: "Valider le surnom"
+- extendedWaitUntil:
+    notVisible: "Comment l’appelles-tu ?"
+    timeout: 20000
+- assertVisible: "Tu l’appelles ${NEW_PARTNER_NICKNAME}."
+- assertVisible: "Ton partenaire t’appelle ${RECEIVED_NICKNAME}."
+- tapOn: "Retour"

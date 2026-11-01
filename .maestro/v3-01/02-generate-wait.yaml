@@ -1,0 +1,27 @@
+appId: com.merh.unsaid
+name: V3 01 — Génération explicite, copie, profil et reprise de l’attente
+---
+- assertVisible: "Générer mon code"
+- assertNotVisible: "Copier le code"
+- tapOn: "Générer mon code"
+- extendedWaitUntil:
+    visible: "Votre code"
+    timeout: 20000
+- tapOn: "Copier le code"
+- assertVisible: "Code copié."
+- tapOn: "Attendre mon partenaire"
+- assertVisible: "TON CODE"
+- assertNotVisible: "Ouvrir votre espace"
+- tapOn: "Ouvrir le profil"
+- assertVisible: "Profil"
+- assertVisible: "Code d’invitation"
+- assertNotVisible: "Modifier son surnom"
+- tapOn: "Retour"
+- assertVisible: "TON CODE"
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "TON CODE"
+    timeout: 20000
+- assertVisible: "J’ai un code partenaire"
+- assertNotVisible: "Générer mon code"

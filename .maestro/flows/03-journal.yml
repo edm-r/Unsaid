@@ -33,7 +33,19 @@ name: Journal - private notes, sharing, editing, withdrawal and deletion
 - assertVisible: "Cette page est déjà partagée.*"
 - tapOn:
     id: note-body
-- eraseText: 200
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - eraseText: 200
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - longPressOn:
+          id: note-body
+      - tapOn: "Tout sélectionner|Sélectionner tout|Select all|Select All"
+      - eraseText: 1
 - inputText: "Our memories of the cafe"
 - tapOn: "(?s)Une page.*pour toi."
 - tapOn: "Enregistrer"

@@ -5,6 +5,7 @@ Application mobile Expo / React Native, basée sur [Figma V2](https://www.figma.
 - [Règles de livraison par parcours](AGENTS.md)
 - [Parcours 01 et recette](docs/journeys/01-entrer-dans-unsaid.md)
 - [Parcours 02 — Messages et validation](docs/journeys/02-messages.md)
+- [Parcours 03 — Journal et validation](docs/journeys/03-journal.md)
 - [Builds Dev depuis le Mac](docs/ci-builds.md)
 - [Tests natifs Android et iOS](docs/native-tests.md)
 - [Projet Expo / EAS](https://expo.dev/accounts/merh/projects/Unsaid)
@@ -18,11 +19,11 @@ npm ci
 npm start
 ```
 
-Dans Metro, `i` ouvre le simulateur iOS, `a` un appareil/émulateur Android disponible, `w` l’aperçu web. Routes : `src/app/`, composants partagés : `src/components/unsaid/`, services : `src/features/onboarding/` et `src/features/messages/`.
+Dans Metro, `i` ouvre le simulateur iOS, `a` un appareil/émulateur Android disponible, `w` l’aperçu web. Routes : `src/app/`, composants partagés : `src/components/unsaid/`, services : `src/features/onboarding/`, `src/features/messages/` et `src/features/journal/`.
 
 Le backend est actuellement **simulé localement** : aucun e-mail n’est envoyé et aucun lien entre deux téléphones n’est créé. Utiliser une adresse fictive telle que `alex@example.com`, le code **148926**, puis le code d’invitation **S0LEIL** (zéro). Le compte existant `retour@example.com` permet de tester le retour.
 
-La session, les brouillons et les messages sont persistants sur ce téléphone. Le parcours Messages comprend le dépôt manuel ou programmé, les demandes de lecture et les conversations temporaires avec accord commun. Les nouveaux comptes commencent avec une liste vide. Les autres parcours seront livrés sur leurs branches après validation et merge du précédent.
+La session, les brouillons, les messages et les pages du Journal sont persistants sur ce téléphone. Le parcours Messages comprend le dépôt manuel ou programmé, les demandes de lecture et les conversations temporaires avec accord commun. Le Journal permet d’écrire des pages privées, de choisir celles à partager, de réagir aux pages reçues et de retirer un partage. Les nouveaux comptes commencent avec des listes vides. Les autres parcours seront livrés sur leurs branches après validation et merge du précédent.
 
 ## Vérifications
 

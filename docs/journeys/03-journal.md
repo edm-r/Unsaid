@@ -18,10 +18,23 @@ Les interactions du prototype confirment que modifier une page partagée conserv
 - En cas de retrait, la page et ses réactions disparaissent de la vue du destinataire. Une page supprimée ne peut pas être recréée par un éditeur ancien.
 - Routes de revue et panne déterministe accessibles uniquement aux builds `e2e` (`EXPO_PUBLIC_REVIEW=1`).
 
-## Validation en cours
+## Validation
 
-Contrôles du code : lint et typecheck ; 53 tests Jest iOS réussis (3 cas Android ignorés sur iOS), 56 tests Android réussis. Les scénarios couvrent aussi les parcours précédents.
+Le pipeline local a récupéré le commit GitHub `5450621d621cb94c3d2925c65ee9ce2cec4ea0e5` dans un checkout propre : lint, typecheck, 53 tests Jest iOS (3 cas réservés à Android), 56 tests Android et 11 tests du script de builds réussis. Rapport : `.git/unsaid-builds/5450621d621cb94c3d2925c65ee9ce2cec4ea0e5/validation.json`.
 
-Scénarios natifs ajoutés : `.maestro/flows/03-journal.yml`, `03-journal-recovery.yml`, `03-journal-dark.yml`. Les nouveaux binaires, leur manifeste, les rapports natifs et la comparaison visuelle finale sont encore à produire. Le parcours ne sera fusionné qu’après ces validations.
+Binaires EAS `e2e`, version distante 19, source applicative `48e669bcc7d86e416094bb21654e600adf18106a` : Android `dcf29103-f180-4abf-a29f-f972526b4f09`, iOS Simulator `801787df-16d7-46e6-aa4b-f05c4eac7e48`. Leurs liens et sources figurent dans `.maestro/builds.json`. Seuls les tests et la documentation ont changé après cette source. Les builds `preview` après merge n’activent pas les routes de revue.
 
-Le simulateur local iPhone 17 Pro / iOS 26.4 a réussi un scénario de préparation Maestro sur le binaire précédent ; ceci ne valide pas encore le Journal. Android de test : Samsung Galaxy A35, Android 16 / API 36 ; réinitialisation d’Unsaid autorisée par le propriétaire.
+- iPhone 17 Pro / iOS 26.4 : **7/7 scénarios natifs réussis**, soit les quatre régressions Messages et les trois scénarios Journal. Les tests clairs couvrent les pages privées et reçues, le partage et son annulation, les modifications, plusieurs notes, la réouverture, les réactions, le retrait et la suppression avec confirmation, les états vides, les erreurs de formulaire et la reprise après échec simulé. Les deux scénarios sombres contrôlent le thème réellement rendu.
+- Samsung Galaxy A35 / Android 16, API 36 : **7/7 scénarios natifs réussis** sur le même code. Six scénarios ont passé avec le réglage personnel de texte à 80 % ; le scénario Journal complet a passé après correction de la sélection du texte, à taille standard (100 %). La réinitialisation de l’installation de test a été autorisée par le propriétaire.
+
+Les premiers essais Journal iOS ont échoué sur `hideKeyboard` dans Maestro. Le scénario utilise désormais un tap réel hors du champ et des textes de test sans autocorrection ambiguë ; aucune assertion fonctionnelle n’a été supprimée. Les captures attendent la fin des animations. La version finale des trois scénarios Journal a été rejouée avec succès. Les échecs initiaux restent conservés avec les rapports.
+
+Sur Android, le premier test de remplacement du texte plaçait le curseur au milieu du paragraphe ; les retours arrière laissaient sa fin intacte. Le scénario sélectionne désormais tout le contenu avant de l’effacer, conformément à la [commande Maestro `eraseText`](https://docs.maestro.dev/reference/commands-available/erasetext.md). Le scénario complet corrigé a ensuite réussi, avec ses assertions de contenu exact conservées.
+
+Revue visuelle iOS et Android contre Figma : accueil, états vides, éditeur, page privée/partagée/reçue, sélection des réactions, partage, actions, retrait, suppression, sortie sans enregistrer et erreur. Contrôle complémentaire des écrans sombres. Les marges système s’adaptent au téléphone ; les dates affichées reflètent celles des données.
+
+Preuves locales hors Git : `/Users/apple/.codex/tmp/unsaid/journal-native-48e669b/`. Rapports iOS : régressions Messages dans `ios/light` et `ios/dark`, Journal final dans `ios/final-journal/light` et `ios/final-journal/dark`. Rapports Android : `android/light` et `android/dark`, puis reprise complète du Journal dans `android-standard-text`. Le thème initial du simulateur (clair), celui du Samsung (sombre) et sa taille de texte (80 %) ont été rétablis et vérifiés.
+
+Limites : frontend et stockage locaux, aucun envoi distant ni synchronisation entre appareils. Le simulateur ne valide pas un iPhone physique. Les captures concernent les tailles et versions d’OS ci-dessus, sans prétendre couvrir tous les appareils ni toutes les tailles de texte système.
+
+Commits : `584c37a` (parcours), `d7a8699` et `48e669b` (fidélité visuelle), `5450621` (binaires et stabilité des tests). La PR #9 rassemble le parcours et ses preuves ; sa fusion déclenchera le script local de builds `preview` pour le commit exact de `Dev`.

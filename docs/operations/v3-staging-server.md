@@ -32,6 +32,8 @@ Deux commandes temporaires du profil Compose `operations` complètent les cinq s
 
 Les sondes renvoient uniquement service/statut/SHA. La readiness interroge réellement PostgreSQL et Redis ; la sonde du worker contrôle aussi son fonctionnement. Elles ne prouvent ni un parcours métier, ni l’envoi d’un e-mail ou d’une notification.
 
+PostgreSQL conserve ses erreurs opérationnelles en mode `terse` sans détail de ligne, texte SQL ni paramètres. Cela évite qu’une violation de contrainte recopie des données privées dans les journaux ; les tests de concurrence vérifient les codes d’erreur structurés côté application.
+
 ## HTTPS sur l’IP
 
 Let’s Encrypt émet un certificat public avec SAN IP pour `13.62.247.76`, profil ACME `shortlived` (160 heures). [Disponibilité des certificats IP](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability). Caddy utilise explicitement cet émetteur, un `default_sni` adapté aux clients IP et des volumes persistants ; l’émission ACME de test a précédé l’émission publique. La redirection HTTP308 et la confiance TLS ont été vérifiées depuis le Mac et EC2.

@@ -2,13 +2,32 @@ import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import { DomainError } from '../common/domain-error.js';
 
 export type Transaction = Prisma.TransactionClient;
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined;
+}
+
+function adapterWriteConflict(value: unknown): boolean {
+  const error = record(value);
+  return error?.name === 'DriverAdapterError' && record(error.cause)?.kind === 'TransactionWriteConflict';
+}
+
+function retryableConflict(error: unknown): boolean {
+  const details = record(error);
+  if (details?.code === 'P2034' || details?.code === 'P2002') return true;
+  // Prisma 7.10's pg adapter can expose COMMIT conflicts directly, while raw
+  // queries wrap the same structured cause in P2010. Both mean the transaction
+  // was rolled back. Never infer a safe retry from an error's message text.
+  return adapterWriteConflict(error) || (details?.code === 'P2010'
+    && adapterWriteConflict(record(details.meta)?.driverAdapterError));
+}
+
 export async function transaction<T>(client: PrismaClient, run: (tx: Transaction) => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await client.$transaction(run, { isolationLevel: 'Serializable', maxWait: 5000, timeout: 10000 });
     } catch (error) {
-      const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
-      if (!['P2034', 'P2002'].includes(String(code)) || attempt >= 4) throw error;
+      if (!retryableConflict(error) || attempt >= 4) throw error;
       await new Promise((resolve) => setTimeout(resolve, 10 * 2 ** attempt));
     }
   }

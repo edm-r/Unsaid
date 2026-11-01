@@ -230,6 +230,35 @@ it("navigates between Messages and Journal, handles empty tabs and recovers a fa
     expect(screen.getByText("Un premier mot, pour toi.")).toBeTruthy(),
   );
 });
+it("shows the partner's reaction and keeps a shared page intact until a failed withdrawal is retried", async () => {
+  const service = await start();
+  await service.share("cafe", true);
+  await createJournalService(AsyncStorage, email, { actor: "partner" }).react(
+    "cafe",
+    "hug",
+    true,
+  );
+  await cleanup();
+  await renderRouter("./src/app", { initialUrl: "/note/cafe" });
+  await waitFor(() =>
+    expect(screen.getByLabelText("Sam : Câlin")).toBeTruthy(),
+  );
+  await press("Gérer cette note");
+  await press("Rendre cette page privée");
+  jest
+    .mocked(AsyncStorage.setItem)
+    .mockRejectedValueOnce(Error("Write failed"));
+  await press("Rendre la page privée");
+  await waitFor(() =>
+    expect(screen.getByText("La connexion fait une pause")).toBeTruthy(),
+  );
+  expect(
+    (await service.snapshot()).notes.find((n) => n.id === "cafe"),
+  ).toMatchObject({ shared: true, reactions: ["hug"] });
+  await press("Réessayer");
+  await waitFor(() => expect(screen.getByText("Rien qu’à toi")).toBeTruthy());
+  expect(screen.queryByLabelText("Sam : Câlin")).toBeNull();
+});
 (Platform.OS === "android" ? it : it.skip)(
   "Android back preserves a dirty note until the exit decision",
   async () => {

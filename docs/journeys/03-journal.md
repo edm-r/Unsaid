@@ -20,7 +20,7 @@ Les interactions du prototype confirment que modifier une page partagée conserv
 
 ## Validation en cours
 
-Contrôles du code : lint et typecheck ; 52 tests Jest iOS réussis (3 cas Android ignorés sur iOS), 55 tests Android réussis. Les scénarios couvrent aussi les parcours précédents.
+Contrôles du code : lint et typecheck ; 53 tests Jest iOS réussis (3 cas Android ignorés sur iOS), 56 tests Android réussis. Les scénarios couvrent aussi les parcours précédents.
 
 Scénarios natifs ajoutés : `.maestro/flows/03-journal.yml`, `03-journal-recovery.yml`, `03-journal-dark.yml`. Les nouveaux binaires, leur manifeste, les rapports natifs et la comparaison visuelle finale sont encore à produire. Le parcours ne sera fusionné qu’après ces validations.
 

@@ -206,26 +206,31 @@ function JournalHome() {
             style={{ flexDirection: "row", gap: 18, alignItems: "stretch" }}
           >
             <View style={{ flex: 1 }}>{tile(notes[notes.length - 1])}</View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Commencer une page"
-              onPress={start}
-              style={{
-                flex: 1,
-                minHeight: 212,
-                padding: 16,
-                borderRadius: 24,
-                gap: 12,
-                justifyContent: "center",
-                backgroundColor: colors.blush,
-              }}
-            >
-              <Icon name="plus" size={28} />
-              <Copy variant="h3">{"Une pensée\nà déposer ?"}</Copy>
-              <Copy variant="small" muted>
-                Commence une page.
-              </Copy>
-            </Pressable>
+            <View style={{ flex: 1 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Commencer une page"
+                onPress={start}
+                style={{
+                  flex: 1,
+                  minHeight: 212,
+                  padding: 20,
+                  borderRadius: 24,
+                  gap: 16,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: colors.blush,
+                }}
+              >
+                <Icon name="plus" size={28} />
+                <Copy variant="h3" style={{ textAlign: "center" }}>
+                  {"Une pensée\nà déposer ?"}
+                </Copy>
+                <Copy variant="small" muted style={{ textAlign: "center" }}>
+                  Commence une page.
+                </Copy>
+              </Pressable>
+            </View>
           </View>
         </>
       )}
@@ -287,11 +292,20 @@ function JournalEditor() {
     <Screen
       header={
         <>
-          <BackHeader
-            label={editor.original?.shared ? "Partagée" : "Privée"}
-            onBack={leave}
-          />
-          <Button compact onPress={save} style={{ minWidth: 132 }}>
+          <View
+            style={{
+              flex: 1,
+              flexDirection: "row",
+              gap: 12,
+              alignItems: "center",
+            }}
+          >
+            <BackHeader
+              label={editor.original?.shared ? "Partagée" : "Privée"}
+              onBack={leave}
+            />
+          </View>
+          <Button compact onPress={save} style={{ width: 132 }}>
             Enregistrer
           </Button>
         </>
@@ -315,7 +329,7 @@ function JournalEditor() {
         multiline
         textAlignVertical="top"
         maxLength={20000}
-        style={{ minHeight: 120 }}
+        style={{ minHeight: 124 }}
         onChangeText={(body) => {
           setEditor({ ...editor, body });
           setError("");

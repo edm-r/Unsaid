@@ -17,6 +17,8 @@ import {
   OnboardingProvider,
   useOnboarding,
 } from "@/features/onboarding/provider";
+import { MessagesProvider } from "@/features/messages/provider";
+import { MessagesToast } from "@/features/messages/components";
 import { useUnsaidTheme } from "@/theme";
 
 void SplashScreen.preventAutoHideAsync();
@@ -70,20 +72,29 @@ function Routes() {
         <Stack.Screen name="account" />
         <Stack.Screen name="link" />
         <Stack.Screen name="space" />
-        {["code", "name", "invitation", "confirm", "notifications"].map(
-          (name) => (
-            <Stack.Screen
-              key={name}
-              name={name}
-              options={{
-                presentation: "transparentModal",
-                animation: "fade",
-                contentStyle: { backgroundColor: "transparent" },
-              }}
-            />
-          ),
-        )}
+        <Stack.Screen name="compose" />
+        <Stack.Screen name="message/[id]" />
+        <Stack.Screen name="conversation/[id]" />
+        {[
+          "code",
+          "name",
+          "invitation",
+          "confirm",
+          "notifications",
+          "message-dialog",
+        ].map((name) => (
+          <Stack.Screen
+            key={name}
+            name={name}
+            options={{
+              presentation: "transparentModal",
+              animation: "fade",
+              contentStyle: { backgroundColor: "transparent" },
+            }}
+          />
+        ))}
       </Stack>
+      <MessagesToast />
     </>
   );
 }
@@ -102,7 +113,9 @@ export default function RootLayout() {
   if (!loaded && !error) return null;
   return (
     <OnboardingProvider>
-      <Routes />
+      <MessagesProvider>
+        <Routes />
+      </MessagesProvider>
     </OnboardingProvider>
   );
 }

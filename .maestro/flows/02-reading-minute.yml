@@ -1,0 +1,27 @@
+appId: com.merh.unsaid
+name: Messages - real shared reading minute
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- openLink: unsaid://review?scenario=reading
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- assertVisible: "Prenez le temps de relire."
+- assertNotVisible: "Ton message"
+- takeScreenshot: reading-locked
+- extendedWaitUntil:
+    visible: "Ton message"
+    timeout: 70000
+- takeScreenshot: reading-completed
+- tapOn:
+    id: chat-body
+- inputText: "Apres la minute commune"
+- tapOn: "Temps pour en parler"
+- tapOn: "Envoyer"
+- assertVisible: "Apres la minute commune"

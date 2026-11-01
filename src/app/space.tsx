@@ -1,1 +1,1 @@
-export { SpaceScreen as default } from "@/features/onboarding/screens";
+export { MessagesScreen as default } from "@/features/messages/screens";

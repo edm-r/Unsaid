@@ -2,7 +2,7 @@
 
 > Depuis le 1 novembre 2026, le quota Actions est épuisé et ce workflow est uniquement manuel. Les preuves natives existantes restent valables pour leurs sources ; les scénarios encore manquants doivent être exécutés sur un appareil/émulateur local avec Maestro. Le script `build-dev.mjs` couvre les contrôles du code et les builds, pas ces tests natifs.
 
-La PR est testée sur des binaires EAS dans un émulateur Android GitHub et un simulateur iOS GitHub. Les builds automatiques de Dev restent gérés par le workflow existant.
+Les parcours sont testés sur des binaires EAS avec Maestro, sur téléphone/émulateur Android et simulateur iOS. Les anciens jobs GitHub restent utilisables manuellement, mais la validation courante utilise le Mac et un Android connecté. Les builds après merge dans Dev sont pilotés par `scripts/build-dev.mjs` ; voir `docs/ci-builds.md`.
 
 Le parcours fournit ses scénarios Maestro dans `.maestro/flows` et un manifeste `.maestro/builds.json` :
 
@@ -17,9 +17,9 @@ Le commit de chaque binaire doit être un ancêtre de la PR. Aucun changement de
 
 Le téléchargement accepte uniquement les liens d’artefacts Expo. Les jobs n’utilisent aucun secret. Maestro est figé en version 2.12.0 ; les actions GitHub sont figées par SHA. Les captures et rapports JUnit sont disponibles dans les artefacts `native-android` et `native-ios`, conservés 14 jours.
 
-Lors de l’installation initiale, les jobs natifs attendent le premier manifeste. Dès qu’un manifeste existe dans Dev, sa suppression fait échouer le contrôle. Une PR de parcours ne doit être fusionnée qu’après publication de son manifeste et réussite des deux jobs natifs.
+Lors de l’installation initiale, les jobs natifs attendent le premier manifeste. Dès qu’un manifeste existe dans Dev, sa suppression fait échouer le contrôle. Une PR de parcours ne doit être fusionnée qu’après publication de son manifeste, réussite des scénarios sur Android et iOS et revue des captures. Pendant l’indisponibilité des runners GitHub, les rapports locaux portant sur le même code constituent les preuves de validation.
 
-Les exécutions utilisent le quota GitHub Actions du dépôt. Aucun abonnement Maestro Cloud ou EAS Workflows payant n’est requis. Les comptes et données des scénarios doivent rester fictifs ; les captures ne doivent contenir aucune donnée personnelle.
+Les exécutions GitHub manuelles utilisent le quota Actions du dépôt ; les exécutions locales ne le consomment pas. Aucun abonnement Maestro Cloud ou EAS Workflows payant n’est requis. Les comptes et données des scénarios doivent rester fictifs ; les captures ne doivent contenir aucune donnée personnelle.
 
 Le pilote XCTest dispose de cinq minutes pour démarrer sur un simulateur GitHub neuf. Un dépassement reste un échec du job ; aucun scénario n’est ignoré. Les journaux détaillés iOS facilitent le diagnostic d’un échec avant le premier scénario. Ce réglage suit la [configuration officielle du délai Maestro](https://docs.maestro.dev/maestro-cli/environment-variables).
 
@@ -36,3 +36,21 @@ Le moteur est figé à Android Emulator 37.2.12, build `16428233`, disponible da
 Avant même d’installer l’APK, un scénario distinct vérifie que les Réglages Android répondent. Si System UI a dépassé son délai au premier démarrage, il conserve une capture et choisit « Wait » une seule fois, puis exige l’ouverture des Réglages et l’absence du dialogue. Un échec arrête le job avant l’installation d’Unsaid. Après cette préparation, les quatre parcours restent stricts : aucune erreur système ou applicative n’y est ignorée. Les rapports `system` et `app` permettent de distinguer les deux phases.
 
 Les scénarios de thème sombre portent le tag Maestro `dark`. Sur iOS, ils sont exécutés séparément après `simctl ui … appearance dark` : le réglage d’apparence du pilote XCTest pouvait annoncer le mode sombre alors que l’application restait claire. Les suites claire et sombre sont toutes deux obligatoires et leurs rapports sont conservés séparément ; le simulateur revient au mode clair à la sortie. Le scénario doit vérifier le thème réellement rendu par l’application, pas seulement celui du pilote.
+
+## Exécution locale Android
+
+Installer Maestro **2.12.0**, Java 17+ et Android Platform Tools. Brancher un appareil de test, activer le débogage USB et autoriser le Mac. `adb devices -l` doit indiquer `device`. Les scénarios réinitialisent les données locales d’Unsaid : utiliser une installation de test dont l’effacement est autorisé.
+
+Vérifier le manifeste et la correspondance des sources, puis installer son APK avec `adb -s <SERIAL> install -r <APK>`. Ne pas substituer le build `preview` au build `e2e` : seul ce dernier permet les liens de préparation de scénarios.
+
+```sh
+maestro --device <SERIAL> test --format junit \
+  --output <DOSSIER-DE-REVUE>/report.xml \
+  --test-output-dir <DOSSIER-DE-REVUE> .maestro/flows
+```
+
+Le dossier de revue doit rester hors Git. Conserver les rapports et captures, vérifier tous les résultats et rétablir le thème initial du téléphone après les tests. Le scénario de préparation de System UI est réservé à un émulateur neuf avant installation ; il ne s’exécute pas sur le téléphone personnel.
+
+## Exécution locale iOS
+
+Installer le binaire simulateur du manifeste avec `xcrun simctl install <UDID> <APP>`. Définir l’apparence avec `xcrun simctl ui <UDID> appearance light`, puis exécuter Maestro avec `--device <UDID>` et `--exclude-tags dark`. Passer à `appearance dark`, exécuter `--include-tags dark`, puis rétablir l’apparence initiale. Conserver des rapports et captures distincts pour les deux suites. Un changement de runtime doit être signalé dans la validation ; une exécution locale ne bénéficie pas automatiquement des preuves d’un autre binaire.

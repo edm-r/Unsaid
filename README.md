@@ -4,7 +4,9 @@ Application mobile Expo / React Native, basée sur [Figma V2](https://www.figma.
 
 - [Règles de livraison par parcours](AGENTS.md)
 - [Parcours 01 et recette](docs/journeys/01-entrer-dans-unsaid.md)
-- [Builds automatiques sur Dev](docs/ci-builds.md)
+- [Parcours 02 — Messages et validation](docs/journeys/02-messages.md)
+- [Builds Dev depuis le Mac](docs/ci-builds.md)
+- [Tests natifs Android et iOS](docs/native-tests.md)
 - [Projet Expo / EAS](https://expo.dev/accounts/merh/projects/Unsaid)
 
 ## Développement
@@ -16,11 +18,11 @@ npm ci
 npm start
 ```
 
-Dans Metro, `i` ouvre le simulateur iOS, `a` un appareil/émulateur Android disponible, `w` l’aperçu web. Routes : `src/app/`, composants partagés : `src/components/unsaid/`, services : `src/features/onboarding/`.
+Dans Metro, `i` ouvre le simulateur iOS, `a` un appareil/émulateur Android disponible, `w` l’aperçu web. Routes : `src/app/`, composants partagés : `src/components/unsaid/`, services : `src/features/onboarding/` et `src/features/messages/`.
 
 Le backend est actuellement **simulé localement** : aucun e-mail n’est envoyé et aucun lien entre deux téléphones n’est créé. Utiliser une adresse fictive telle que `alex@example.com`, le code **148926**, puis le code d’invitation **S0LEIL** (zéro). Le compte existant `retour@example.com` permet de tester le retour.
 
-La session est persistante. L’écriture des messages et les autres parcours seront livrés sur leurs branches après validation et merge du précédent.
+La session, les brouillons et les messages sont persistants sur ce téléphone. Le parcours Messages comprend le dépôt manuel ou programmé, les demandes de lecture et les conversations temporaires avec accord commun. Les nouveaux comptes commencent avec une liste vide. Les autres parcours seront livrés sur leurs branches après validation et merge du précédent.
 
 ## Vérifications
 
@@ -36,6 +38,6 @@ Les tests Jest des services et de la navigation ne remplacent pas la recette vis
 
 ## Builds et dépannage
 
-Après chaque merge dans `Dev`, GitHub Actions lance les builds sur **Expo EAS**. Les liens de téléchargement sont dans le résumé des jobs et le tableau de bord Expo. L’APK s’installe sur Android ; le build iOS s’exécute dans Simulator sur Mac. L’iPhone physique attend le compte Apple Developer et la signature du profil `preview-device`.
+Après chaque merge dans `Dev`, l’agent exécute `node scripts/build-dev.mjs --commit <SHA-complet>` depuis le Mac. Le script récupère ce commit depuis GitHub, valide le code et lance les builds sur **Expo EAS**. Les workflows GitHub sont manuels depuis l’épuisement du quota gratuit. Les liens de téléchargement figurent dans le rapport local affiché par le script et le tableau de bord Expo. L’APK s’installe sur Android ; le build iOS s’exécute dans Simulator sur Mac. L’iPhone physique attend le compte Apple Developer et la signature du profil `preview-device`.
 
 Si Metro signale `Requiring unknown module`, arrêter le serveur puis lancer `npm run start:clear`. Redémarrer Metro après un changement de dépendances. Si les outils signalent `No space left on device`, libérer de l’espace avant de relancer les téléchargements.

@@ -17,3 +17,5 @@ Source : [Figma Unsaid V2](https://www.figma.com/design/dxjmrp6M7u3RjLW2S9v2MJ/U
 | brand/favicon.png | Icône réduite à 48 × 48 |
 
 Dérivés PNG préparés avec Jimp fourni par Expo : redimensionnement et composition des exports officiels, sans redessiner les tracés. Le système applique le masque natif des icônes. Les anciens assets du template ne sont plus référencés dans `app.json`.
+
+Journey 02 also uses the complete 24 × 24 SVG components exported from Figma V2: `book` (61:2), `photo` (61:20), `plus` (61:31), `calendar` (61:23), `settings` (61:34), and `edit` (61:85). Geometry is the original Figma export; colors are applied with the shared themed Icon component.

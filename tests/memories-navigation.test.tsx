@@ -86,6 +86,7 @@ afterEach(async () => {
   await cleanup();
 });
 
+// The first router mount loads every route on a fresh checkout, before this full CRUD journey.
 it("creates a text memory, confirms edits and deletion, and retains another memory", async () => {
   const service = await start();
   await press("Ajouter un souvenir");
@@ -127,7 +128,7 @@ it("creates a text memory, confirms edits and deletion, and retains another memo
   await press("Supprimer le souvenir");
   await at("/memories");
   expect((await service.snapshot()).memories).toHaveLength(2);
-});
+}, 20_000);
 it("edits and removes only the current actor’s contribution and preserves Sam’s words", async () => {
   const service = await start();
   await press("Un après-midi à nous");

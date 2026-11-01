@@ -1,0 +1,79 @@
+appId: com.merh.unsaid
+name: Notre espace - persisted appearance and native notification permissions
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- openLink: unsaid://review?scenario=space-empty
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- tapOn: "À ton rythme.*"
+- assertVisible: "Selon mon téléphone"
+- tapOn: "Notifications coupées.*"
+- assertVisible: "Notifications activées.*"
+- waitForAnimationToEnd
+- takeScreenshot: space-preferences-enabled
+- tapOn: "Notifications activées.*"
+- assertVisible: "Notifications coupées.*"
+- tapOn: "Sombre.*Des nuances.*"
+- assertVisible:
+    id: sheet-dark
+- waitForAnimationToEnd
+- takeScreenshot: space-preferences-dark
+- tapOn: "C’est parfait"
+- assertVisible:
+    id: screen-dark
+- waitForAnimationToEnd
+- takeScreenshot: space-home-dark
+- tapOn: "Comprendre Unsaid.*"
+- waitForAnimationToEnd
+- takeScreenshot: space-help-dark
+- tapOn: "J’ai compris"
+- stopApp
+- launchApp
+- assertVisible:
+    id: screen-dark
+- tapOn: "Notre espace"
+- tapOn: "À ton rythme.*"
+- tapOn: "Clair.*Un halo.*"
+- assertVisible:
+    id: sheet-light
+- tapOn: "C’est parfait"
+# iOS needs the separately documented simulator permission preparation.
+# Maestro does not revoke an already granted iOS notification authorization.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - stopApp
+      - launchApp:
+          permissions:
+            notifications: deny
+      - tapOn: "Notre espace"
+      - tapOn: "À ton rythme.*"
+      - tapOn: "Notifications coupées.*"
+      - runFlow:
+          when:
+            visible: "Ne pas autoriser"
+          commands:
+            - tapOn: "Ne pas autoriser"
+      - assertVisible: "Les alertes sont bloquées.*"
+      - waitForAnimationToEnd
+      - takeScreenshot: space-notifications-denied
+      - tapOn: "Ouvrir les réglages"
+      - setPermissions:
+          permissions:
+            notifications: allow
+      - launchApp:
+          stopApp: false
+          permissions:
+            notifications: allow
+      - assertVisible: "Notifications activées.*"
+      - waitForAnimationToEnd
+      - takeScreenshot: space-notifications-recovered
+      - tapOn: "C’est parfait"

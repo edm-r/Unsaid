@@ -1,12 +1,12 @@
 {
   "ios": {
-    "id": "4be9a618-3e93-4269-a588-7aa2421310d3",
-    "commit": "030fbbe9e8f597f71060b3b022199f666a5ed42f",
-    "url": "https://expo.dev/artifacts/eas/r1gSwVEqdfDcucWX2o7tlBRxPII24syxcj_8FXnIZtg.tar.gz"
+    "id": "7e42721f-c118-4875-a9ff-fc30d9869988",
+    "commit": "fd955d7da3f60025871640303adf9ad442c04851",
+    "url": "https://expo.dev/artifacts/eas/Nbt_ISJGfNPsFf59p0eBkTP4hLNqQzimCsvR9XtcC08.tar.gz"
   },
   "android": {
-    "id": "26e95c1a-c7ff-48a0-b59c-aec04344e521",
-    "commit": "030fbbe9e8f597f71060b3b022199f666a5ed42f",
-    "url": "https://expo.dev/artifacts/eas/dtyW5gEVJJ9_P7UAFe-orFw9ccep_v58AAPrkwaBCGY.apk"
+    "id": "48fe86a4-5f10-4787-abd5-55fcaf8fa705",
+    "commit": "fd955d7da3f60025871640303adf9ad442c04851",
+    "url": "https://expo.dev/artifacts/eas/zfY2X7mDhUsBCZwYcOTWWOiW7k9KpL2UK_R6f_BH5Z0.apk"
   }
 }

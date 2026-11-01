@@ -1,0 +1,65 @@
+appId: com.merh.unsaid
+name: Notre espace - system dark appearance and activity
+tags:
+  - dark
+onFlowComplete:
+  - runFlow:
+      when:
+        platform: Android
+      commands:
+        - setDarkMode: disabled
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - setDarkMode: enabled
+      - stopApp
+      - launchApp
+      - extendedWaitUntil:
+          visible: "Créer notre espace"
+          timeout: 60000
+- openLink: unsaid://review?scenario=space
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- extendedWaitUntil:
+    visible: "Alex [+] Sam"
+    timeout: 30000
+- assertVisible:
+    id: screen-dark
+- waitForAnimationToEnd
+- takeScreenshot: space-system-dark-home
+- tapOn: "Mon profil.*"
+- assertVisible:
+    id: sheet-dark
+- waitForAnimationToEnd
+- takeScreenshot: space-profile-dark
+- tapOn: "Fermer"
+- tapOn: "À ton rythme.*"
+- assertVisible: "Selon mon téléphone"
+- assertVisible:
+    id: sheet-dark
+- waitForAnimationToEnd
+- takeScreenshot: space-system-dark-preferences
+- tapOn: "C’est parfait"
+- scrollUntilVisible:
+    element: "Se déconnecter.*"
+    direction: DOWN
+- tapOn: "Se déconnecter.*"
+- waitForAnimationToEnd
+- takeScreenshot: space-logout-dark
+- tapOn: "Rester ici"
+- tapOn: "Revenir"
+- tapOn: "Votre activité"
+- assertVisible:
+    id: screen-dark
+- waitForAnimationToEnd
+- takeScreenshot: space-activity-dark

@@ -1,0 +1,42 @@
+appId: com.merh.unsaid
+name: Notre espace - own shared pages withdrawal and new memory signals
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- openLink: unsaid://review?scenario=space-shared
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- extendedWaitUntil:
+    visible: "Alex [+] Sam"
+    timeout: 30000
+- waitForAnimationToEnd
+- tapOn: "Revenir"
+- tapOn: "Votre activité"
+- assertVisible: "Ta page est partagée.*"
+- assertVisible: "Ta nouvelle page est partagée.*"
+- assertVisible: "Un souvenir ajouté à deux.*"
+- waitForAnimationToEnd
+- takeScreenshot: space-activity-own-shares
+- tapOn: "Ta page est partagée.*"
+- assertVisible: "Une page gardée"
+- tapOn: "Gérer cette note"
+- tapOn: "Rendre cette page privée.*"
+- tapOn: "Rendre la page privée"
+- assertVisible: "Rien qu’à toi"
+- tapOn: "Revenir"
+- tapOn: "Votre activité"
+- assertNotVisible: "Ta page est partagée.*"
+- assertVisible: "Ta nouvelle page est partagée.*"
+- tapOn: "Ta nouvelle page est partagée.*"
+- assertVisible: "Une nouvelle page"
+- tapOn: "Revenir"
+- tapOn: "Votre activité"
+- tapOn: "Un souvenir ajouté à deux.*"
+- assertVisible: "Notre nouveau souvenir"
+- assertVisible: "Un moment écrit à deux."

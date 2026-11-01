@@ -1,3 +1,9 @@
+import {
+  spaceFixture,
+  spaceScenarios,
+  type SpaceScenario,
+} from "@/features/space/review-fixtures";
+import { defaultPreferences, preferencesKey } from "@/features/space/service";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { type Href, Redirect, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
@@ -32,7 +38,7 @@ export default function ReviewRoute() {
 }
 function Review() {
   const { scenario } = useLocalSearchParams<{
-    scenario: ReviewScenario | JournalScenario | MemoryScenario;
+    scenario: ReviewScenario | JournalScenario | MemoryScenario | SpaceScenario;
   }>();
   const { setSession } = useOnboarding();
   const { refresh } = useMessages();
@@ -40,6 +46,8 @@ function Review() {
   useEffect(() => {
     let active = true;
     void (async () => {
+      const spaceScenario = spaceScenarios.find((value) => value === scenario);
+      const space = spaceScenario ? spaceFixture(spaceScenario) : null;
       const journalScenario = journalScenarios.find(
         (value) => value === scenario,
       );
@@ -50,12 +58,20 @@ function Review() {
         (value) => value === scenario,
       );
       const memories = memoryScenario ? memoryFixture(memoryScenario) : null;
-      if (!journalScenario && !messageScenario && !memoryScenario)
+      if (
+        !journalScenario &&
+        !messageScenario &&
+        !memoryScenario &&
+        !spaceScenario
+      )
         throw Error("Scénario de revue inconnu.");
       const journal = journalScenario ? journalFixture(journalScenario) : null;
       const fixture = messageScenario
         ? reviewFixture(messageScenario)
-        : { data: emptyMessages(), path: memories?.path ?? journal!.path };
+        : {
+            data: space?.messages ?? emptyMessages(),
+            path: space?.path ?? memories?.path ?? journal!.path,
+          };
       const email = `review-${scenario}@example.com`;
       const session = {
         email,
@@ -72,6 +88,20 @@ function Review() {
         messagesKey(email),
         JSON.stringify(fixture.data),
       );
+      if (space) {
+        await AsyncStorage.setItem(
+          journalKey(email),
+          JSON.stringify(space.journal),
+        );
+        await AsyncStorage.setItem(
+          memoriesKey(email),
+          JSON.stringify(space.memories),
+        );
+        await AsyncStorage.setItem(
+          preferencesKey(email),
+          JSON.stringify(defaultPreferences()),
+        );
+      }
       if (journal)
         await AsyncStorage.setItem(
           journalKey(email),

@@ -1,0 +1,57 @@
+appId: com.merh.unsaid
+name: Notre espace - activity destinations and private content
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Créer notre espace"
+    timeout: 60000
+- openLink: unsaid://review?scenario=space
+- runFlow:
+    when:
+      visible: Open
+    commands:
+      - tapOn: Open
+- tapOn: "Revenir"
+- tapOn: "Votre activité"
+- assertVisible: "(?s)Vos petits.*signaux."
+- waitForAnimationToEnd
+- takeScreenshot: space-activity
+- assertNotVisible: "Ces mots restent invisibles."
+- tapOn: "Un temps pour en parler.*"
+- assertVisible: "J’aimerais que l’on prenne le temps de se retrouver."
+- tapOn: "Revenir"
+- tapOn: "Votre activité"
+- tapOn: "Sam a déposé des mots.*"
+- assertNotVisible: "Ces mots restent invisibles."
+- tapOn: "Revenir"
+- tapOn: "Votre activité"
+- tapOn: "Sam souhaite te lire.*"
+- assertVisible: "Des mots qui prennent leur temps."
+- tapOn: "Revenir"
+- tapOn: "Votre activité"
+- scrollUntilVisible:
+    element: "Une page confiée par Sam.*"
+    direction: DOWN
+- tapOn: "Une page confiée par Sam.*"
+- assertVisible: "Une page pour nous"
+- tapOn: "Revenir"
+- tapOn: "Votre activité"
+- scrollUntilVisible:
+    element: "Sam a ajouté un souvenir.*"
+    direction: DOWN
+- tapOn: "Sam a ajouté un souvenir.*"
+- assertVisible: "Notre balade"
+- assertVisible: "Les petites rues, le soleil, nous deux."
+- tapOn: "Revenir"
+- tapOn: "Notre espace"
+- assertVisible: "Alex [+] Sam"
+- tapOn: "Revenir"
+- tapOn: "Votre activité"
+- scrollUntilVisible:
+    element: "Un message est révélé.*"
+    direction: DOWN
+- waitForAnimationToEnd
+- takeScreenshot: space-activity-earlier
+- tapOn: "Un message est révélé.*"
+- assertVisible: "J’aimerais que l’on prenne le temps de se retrouver."

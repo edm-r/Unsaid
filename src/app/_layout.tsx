@@ -19,6 +19,7 @@ import {
 } from "@/features/onboarding/provider";
 import { MessagesProvider } from "@/features/messages/provider";
 import { JournalProvider } from "@/features/journal/provider";
+import { SpaceProvider, useSpace } from "@/features/space/provider";
 import { MemoriesProvider } from "@/features/memories/provider";
 import { MessagesToast } from "@/features/messages/components";
 import { useUnsaidTheme } from "@/theme";
@@ -29,9 +30,11 @@ export const unstable_settings = { anchor: "index" };
 function Routes() {
   const { ready, restoreError, restore } = useOnboarding();
   const { colors, scheme } = useUnsaidTheme();
+  const preferences = useSpace();
   useEffect(() => {
-    if (ready) void SplashScreen.hideAsync();
-  }, [ready]);
+    if (ready && (preferences.data || preferences.error))
+      void SplashScreen.hideAsync();
+  }, [ready, preferences.data, preferences.error]);
   if (!ready)
     return (
       <View
@@ -57,7 +60,13 @@ function Routes() {
       >
         <Copy variant="h2">Retrouvons ton espace.</Copy>
         <Notice error>{restoreError}</Notice>
-        <Button onPress={() => void restore()}>Réessayer</Button>
+        <Button
+          onPress={() => {
+            void restore();
+          }}
+        >
+          Réessayer
+        </Button>
       </View>
     );
   return (
@@ -74,6 +83,8 @@ function Routes() {
         <Stack.Screen name="account" />
         <Stack.Screen name="link" />
         <Stack.Screen name="space" />
+        <Stack.Screen name="our-space" />
+        <Stack.Screen name="activity" />
         <Stack.Screen name="journal" />
         <Stack.Screen name="journal-edit" />
         <Stack.Screen name="note/[id]" />
@@ -93,6 +104,7 @@ function Routes() {
           "message-dialog",
           "journal-dialog",
           "memory-dialog",
+          "space-dialog",
         ].map((name) => (
           <Stack.Screen
             key={name}
@@ -124,13 +136,15 @@ export default function RootLayout() {
   if (!loaded && !error) return null;
   return (
     <OnboardingProvider>
-      <MessagesProvider>
-        <JournalProvider>
-          <MemoriesProvider>
-            <Routes />
-          </MemoriesProvider>
-        </JournalProvider>
-      </MessagesProvider>
+      <SpaceProvider>
+        <MessagesProvider>
+          <JournalProvider>
+            <MemoriesProvider>
+              <Routes />
+            </MemoriesProvider>
+          </JournalProvider>
+        </MessagesProvider>
+      </SpaceProvider>
     </OnboardingProvider>
   );
 }

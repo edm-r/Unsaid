@@ -1,3 +1,4 @@
+import { HomeHeader } from "@/features/space/components";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useState } from "react";
@@ -15,9 +16,7 @@ import {
   Copy,
   Icon,
   IconButton,
-  Pair,
   Screen,
-  Signature,
   Title,
 } from "@/components/unsaid/ui";
 import { BottomTabs, Card, Choice } from "@/features/messages/components";
@@ -54,31 +53,7 @@ function MemoriesHome() {
   };
   return (
     <Screen
-      header={
-        <>
-          <Signature />
-          <IconButton
-            name="bell"
-            label="Notifications"
-            onPress={() =>
-              router.push({
-                pathname: "/notifications",
-                params: { preferences: "1" },
-              })
-            }
-          />
-          <View
-            style={{
-              width: 64,
-              height: 48,
-              justifyContent: "center",
-              alignItems: "center",
-            }}
-          >
-            <Pair compact name={session!.name} partner={partner} />
-          </View>
-        </>
-      }
+      header={<HomeHeader />}
       actions={<BottomTabs active="Souvenirs" />}
       floating={
         <View

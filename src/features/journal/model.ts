@@ -10,6 +10,7 @@ export type Note = {
   createdAt: number;
   updatedAt: number;
   shared: boolean;
+  sharedAt?: number;
   reactions: Reaction[];
 };
 export type JournalData = { version: 1; notes: Note[] };

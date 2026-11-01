@@ -58,6 +58,7 @@ export function Copy({
 }
 
 const icons = {
+  heart: require("@/assets/icons/heart.svg"),
   book: require("@/assets/icons/book.svg"),
   photo: require("@/assets/icons/photo.svg"),
   plus: require("@/assets/icons/plus.svg"),
@@ -448,7 +449,7 @@ export function Sheet({
   locked?: boolean;
   gap?: number;
 }>) {
-  const { colors } = useUnsaidTheme();
+  const { colors, scheme } = useUnsaidTheme();
   const insets = useSafeAreaInsets();
   useEffect(() => {
     const handler = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -480,6 +481,7 @@ export function Sheet({
           ]}
         />
         <View
+          testID={`sheet-${scheme}`}
           accessibilityViewIsModal
           style={[
             styles.sheet,

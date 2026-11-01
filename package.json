@@ -13,8 +13,9 @@
     "ios": "corepack pnpm --filter @unsaid/mobile ios",
     "web": "corepack pnpm --filter @unsaid/mobile web",
     "lint": "corepack pnpm -r --if-present run lint",
-    "typecheck": "corepack pnpm -r --if-present run typecheck",
-    "test": "node --test scripts/*.test.mjs && corepack pnpm -r --if-present run test",
+    "build:contracts": "corepack pnpm --filter @unsaid/contracts build",
+    "typecheck": "corepack pnpm build:contracts && corepack pnpm -r --if-present run typecheck",
+    "test": "corepack pnpm build:contracts && node --test scripts/*.test.mjs && python3 -m unittest discover -s scripts -p 'test_*.py' && corepack pnpm -r --if-present run test",
     "check": "corepack pnpm lint && corepack pnpm typecheck && corepack pnpm test",
     "build:integration": "node scripts/build-integration.mjs"
   }

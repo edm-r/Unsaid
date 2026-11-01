@@ -1,0 +1,85 @@
+import type { ApiErrorCode } from '@unsaid/contracts';
+
+export class ApiFailure extends Error {
+  constructor(
+    readonly code: ApiErrorCode | 'NETWORK_UNAVAILABLE' | 'INVALID_RESPONSE' | 'SECURE_STORAGE_UNAVAILABLE' | 'STALE_SESSION',
+    readonly status = 0,
+    readonly retryAt?: string,
+    readonly serverNow?: string,
+  ) {
+    // Only a safe, predefined code is ever carried by an error. Never retain a response body.
+    super(code);
+  }
+}
+
+const publicCodes = new Set<ApiErrorCode>([
+  'VALIDATION_ERROR', 'OTP_INVALID_OR_EXPIRED', 'SESSION_EXPIRED', 'SESSION_REVOKED',
+  'REFRESH_ALREADY_ROTATED', 'IDEMPOTENCY_CONFLICT', 'IDEMPOTENCY_KEY_EXPIRED',
+  'NICKNAME_VERSION_CONFLICT', 'ALREADY_LINKED', 'SELF_INVITATION', 'INVITATION_UNAVAILABLE',
+  'COUPLE_NOT_READY', 'COUPLE_ACCESS_REVOKED', 'RATE_LIMITED', 'SERVICE_UNAVAILABLE',
+  'NOT_FOUND', 'REQUEST_FAILED',
+]);
+
+export type RequestOptions = { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; token?: string; key?: string };
+export type Transport = <T>(path: string, options?: RequestOptions) => Promise<T>;
+
+export function createTransport(baseUrl: string, fetcher: typeof fetch = fetch): Transport {
+  const url = new URL(baseUrl);
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new Error('HTTPS_API_URL_REQUIRED');
+  }
+  return async <T>(path: string, options: RequestOptions = {}): Promise<T> => {
+    if (!path.startsWith('/') || path.includes('://')) throw new Error('INVALID_API_PATH');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const response = await fetcher(`${baseUrl.replace(/\/$/, '')}/v1${path}`, {
+        method: options.method ?? 'GET',
+        headers: {
+          Accept: 'application/json',
+          ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+          ...(options.key ? { 'Idempotency-Key': options.key } : {}),
+        },
+        ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+        signal: controller.signal,
+      });
+      if (response.status === 204 && response.ok) return undefined as T;
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        const proposed = data?.error?.code as ApiErrorCode;
+        throw new ApiFailure(publicCodes.has(proposed) ? proposed : 'REQUEST_FAILED', response.status,
+          typeof data?.error?.retryAt === 'string' ? data.error.retryAt : undefined,
+          typeof data?.serverNow === 'string' ? data.serverNow : undefined);
+      }
+      if (data === null) throw new ApiFailure('INVALID_RESPONSE');
+      return data as T;
+    } catch (error) {
+      if (error instanceof ApiFailure) throw error;
+      throw new ApiFailure('NETWORK_UNAVAILABLE');
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+}
+
+export function errorMessage(error: unknown): string {
+  if (!(error instanceof ApiFailure)) return 'Une erreur est survenue. Réessaie.';
+  switch (error.code) {
+    case 'NETWORK_UNAVAILABLE': return 'Connexion indisponible. Vérifie ton réseau et réessaie.';
+    case 'SECURE_STORAGE_UNAVAILABLE': return 'Le stockage sécurisé est indisponible. Réessaie pour protéger ta session.';
+    case 'OTP_INVALID_OR_EXPIRED': return 'Ce code ne correspond pas ou a expiré. Réessaie ou demande un nouveau code.';
+    case 'INVITATION_UNAVAILABLE': return 'Ce code ne correspond pas. Vérifie-le et réessaie.';
+    case 'SELF_INVITATION': return 'Ce code est le tien. Saisis celui de ton partenaire.';
+    case 'ALREADY_LINKED': return 'Ton lien a changé. Nous actualisons votre espace.';
+    case 'NICKNAME_VERSION_CONFLICT': return 'Ce surnom a été modifié ailleurs. Vérifie sa nouvelle valeur avant de réessayer.';
+    case 'RATE_LIMITED': return 'Patiente un peu avant de réessayer.';
+    case 'SESSION_REVOKED': case 'SESSION_EXPIRED': return 'Ta session a expiré. Connecte-toi à nouveau.';
+    case 'COUPLE_NOT_READY': return 'Vous devez terminer votre liaison et choisir vos deux surnoms.';
+    case 'COUPLE_ACCESS_REVOKED': return 'Votre lien a changé. Actualise ton espace.';
+    case 'SERVICE_UNAVAILABLE': return 'Le service est momentanément indisponible. Réessaie dans un instant.';
+    case 'REFRESH_ALREADY_ROTATED': return 'La session a été renouvelée ailleurs. Réessaie ou reconnecte-toi.';
+    case 'IDEMPOTENCY_KEY_EXPIRED': return 'Cette demande a expiré. Recommence pour continuer.';
+    default: return 'La demande n’a pas abouti. Réessaie.';
+  }
+}

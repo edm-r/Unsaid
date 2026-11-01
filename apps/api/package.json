@@ -8,7 +8,7 @@
   },
   "scripts": {
     "generate": "PRISMA_GENERATE_ONLY=1 prisma generate",
-    "build": "corepack pnpm generate && tsc -p tsconfig.build.json",
+    "build": "corepack pnpm generate && tsc -p tsconfig.build.json && node scripts/copy-mail-assets.mjs",
     "lint": "eslint src test prisma.config.ts",
     "typecheck": "corepack pnpm generate && tsc --noEmit",
     "test": "corepack pnpm generate && NODE_OPTIONS=--experimental-vm-modules jest --runInBand --selectProjects unit",
@@ -27,7 +27,10 @@
     "ioredis": "5.11.1",
     "pg": "8.23.1",
     "reflect-metadata": "0.2.2",
-    "rxjs": "7.8.2"
+    "rxjs": "7.8.2",
+    "@unsaid/contracts": "workspace:*",
+    "nodemailer": "10.3.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",

@@ -1,6 +1,6 @@
 # Serveur AWS de staging — Unsaid V3
 
-État vérifié le 1 novembre 2026 par SSH, connecteur AWS et tests réels. Référence : [stack V3](../../unsaid-stack-technique-complete.md). La fondation expose des sondes techniques ; aucun parcours produit V3 n’est encore livré et le mobile conserve les écrans initiaux de `main`.
+Fondation vérifiée le 1 novembre 2026 par SSH, connecteur AWS et tests réels. Référence : [stack V3](../../unsaid-stack-technique-complete.md). Le parcours de connexion et liaison est implémenté sur sa branche dédiée ; sa validation serveur/native et sa fusion restent à enregistrer avant de le déclarer livré.
 
 ## Configuration effective
 
@@ -26,7 +26,9 @@ Le security group est `sg-0c7dd7faf0c15e71c`. SSH a été restreint puis une nou
 
 Compose gère cinq services : Caddy, API NestJS, worker BullMQ, PostgreSQL et Redis. Les images de base sont figées par digest. Redis utilise AOF, `noeviction` et un plafond de 384 Mio dans un conteneur de 768 Mio ; le système applique `vm.overcommit_memory=1` selon les [recommandations Redis](https://redis.io/docs/latest/operate/oss_and_stack/management/admin/). Les conteneurs ont des plafonds mémoire et des logs limités.
 
-API et worker tournent sans privilèges root, avec système de fichiers en lecture seule. Le mot de passe PostgreSQL demeure sur EC2 dans `/opt/unsaid/secrets/postgres_password`, lisible via un groupe supplémentaire dédié. Aucun secret ne figure dans l’image, le dépôt ou les sorties du lanceur. Les volumes PostgreSQL/Redis préexistants ont été conservés.
+API et worker tournent sans privilèges root, avec système de fichiers en lecture seule. La configuration du parcours 01 leur attribue le rôle SQL `unsaid_app`, limité au DML métier, avec `/opt/unsaid/secrets/app_database_password`. Le rôle administrateur `unsaid` et son secret `postgres_password` restent réservés à PostgreSQL, aux migrations et aux sauvegardes. Les clés `auth_code_hmac_key` et `auth_envelope_key` sont générées une seule fois sur EC2, sans affichage. Le mot de passe Gmail est monté uniquement dans le worker : [procédure dédiée](v3-gmail.md). Les fichiers sont root:2000, mode0440 ; aucun secret ne figure dans l’image, le dépôt ou les sorties du lanceur. Les volumes PostgreSQL/Redis préexistants sont conservés.
+
+Deux commandes temporaires du profil Compose `operations` complètent les cinq services : migrations/configuration du rôle SQL et capture opérateur des OTP de test autorisés. Elles ne démarrent pas avec les services ordinaires. Le code opérateur est exclu de l’image runtime publique ; la capture reste sur le réseau backend, sans port et avec le pilote de logs désactivé. Aucun endpoint HTTP de capture n’est exposé.
 
 Les sondes renvoient uniquement service/statut/SHA. La readiness interroge réellement PostgreSQL et Redis ; la sonde du worker contrôle aussi son fonctionnement. Elles ne prouvent ni un parcours métier, ni l’envoi d’un e-mail ou d’une notification.
 
@@ -56,7 +58,7 @@ Depuis la racine locale, avec Node22 et les accès GitHub/SSH :
 
 ```sh
 corepack pnpm check
-node scripts/deploy-staging.mjs --ref codex/v3-00-infrastructure
+node scripts/deploy-staging.mjs --ref codex/v3-01-connexion-liaison
 # Après fusion validée :
 node scripts/deploy-staging.mjs --ref v3/base
 corepack pnpm build:integration
@@ -64,7 +66,9 @@ corepack pnpm build:integration
 
 Le déploiement récupère le SHA exact sur GitHub et transfère une archive des fichiers versionnés dans `/opt/unsaid/releases/<SHA>`. Les archives sont uniques, l’extraction est atomique sous verrou et les déploiements sont sérialisés. Construction Docker, tests dans un projet Compose temporaire avec ses propres PostgreSQL/Redis, mise à jour des services et contrôles HTTPS s’exécutent uniquement sur EC2. L’installation pnpm est figée pour les images de test et de production.
 
-Un échec restaure la précédente configuration Compose sans supprimer les volumes ; ce mécanisme ne constitue pas un rollback des futures migrations métier. Le SHA courant est dans `/opt/unsaid/deployed-revision`, les variables de déploiement non sensibles dans `/opt/unsaid/deployment.env`. La clé SSH reste hors Git ; le lanceur accepte `UNSAID_SSH_KEY` et `UNSAID_SSH_KNOWN_HOSTS` avec vérification stricte de l’hôte.
+Avant les migrations, le lanceur produit un dump PostgreSQL dans `/opt/unsaid/backups`, protégé sur le disque chiffré. Ce dump local n’est pas une sauvegarde hors serveur. Les migrations du parcours01 ajoutent leurs tables et contraintes ; elles précèdent la configuration du rôle restreint puis le remplacement des services. Le rôle runtime est vérifié par une connexion distincte (accès métier, interdiction de DDL et de la table de migrations).
+
+Un échec restaure la précédente configuration Compose, recharge explicitement Caddy et contrôle la révision précédente, sans supprimer les volumes. Le mécanisme ne lance aucune migration inverse : une migration future incompatible nécessite sa propre procédure de restauration. Le SHA courant est dans `/opt/unsaid/deployed-revision`, les variables de déploiement non sensibles dans `/opt/unsaid/deployment.env`. La clé SSH reste hors Git ; le lanceur accepte `UNSAID_SSH_KEY` et `UNSAID_SSH_KNOWN_HOSTS` avec vérification stricte de l’hôte.
 
 ```sh
 # Sur EC2 :
@@ -77,9 +81,11 @@ Les builds mobiles sont exécutés sur Expo EAS, conformément au mécanisme con
 
 ## Validation et étapes suivantes
 
+Les preuves ci-dessous concernent le socle fusionné en PR #13. Les résultats du parcours01 seront ajoutés après ses essais sur EC2, Android réel et iOS Simulator.
+
 - Lint/typecheck des deux workspaces, 13 tests du lanceur et 14 tests unitaires API réussis ; contrôle également effectué sur un checkout isolé du SHA GitHub `607b7e93190b1e2bfa09b3cdfd16f986637caa8a`.
 - Six tests d’intégration réussis sur EC2 : readiness réelle, transaction PostgreSQL, indisponibilité DB/Redis, erreur sans fuite et tâche BullMQ persistée avant démarrage du worker. Nettoyage intégral des conteneurs de test. Le second passage ne présente plus l’avertissement d’arrêt Jest.
 - Exports Metro Android/iOS/web réussis. Les builds EAS et essais de démarrage natifs de la configuration finale sont suivis dans la PR #13 avant fusion.
 - Aucun parcours V3, e-mail transactionnel, push ou transport audio n’est encore revendiqué comme livré.
 
-Les sauvegardes PostgreSQL chiffrées planifiées hors serveur, leur restauration, la rétention et le registre indépendant des suppressions restent à implémenter avant l’exploitation de données réelles. La copie de migration ne remplace pas cette stratégie. Gmail/OAuth2 et les credentials push seront configurés avec les parcours correspondants. Le prochain parcours est la connexion réelle, la liaison et les surnoms croisés, sur une branche distincte après validation/fusion de l’infrastructure.
+Les sauvegardes PostgreSQL chiffrées planifiées hors serveur, leur restauration, la rétention et le registre indépendant des suppressions restent à implémenter avant l’exploitation de données réelles. La copie de migration et le dump local ne remplacent pas cette stratégie. Gmail utilise le mot de passe d’application choisi par le propriétaire ; les credentials push seront configurés avec leur parcours. Le parcours de connexion réelle, liaison et surnoms croisés est en cours sur `codex/v3-01-connexion-liaison`.

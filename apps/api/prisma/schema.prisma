@@ -8,5 +8,163 @@ datasource db {
   provider = "postgresql"
 }
 
-// Business models and their reviewed migrations arrive with each complete journey.
-// This foundation only checks the real PostgreSQL connection using SELECT 1.
+enum MailDelivery {
+  QUEUED
+  ACCEPTED
+  FAILED
+  CLOSED
+}
+
+enum CoupleStatus {
+  PENDING_NICKNAMES
+  ACTIVE
+  ENDED
+}
+
+model User {
+  id          String       @id @default(uuid()) @db.Uuid
+  email       String       @unique @db.VarChar(254)
+  version     Int          @default(0)
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  sessions    Session[]
+  invitations Invitation[]
+  memberships Membership[]
+}
+
+model EmailAuthState {
+  email              String   @id @db.VarChar(254)
+  currentChallengeId String?  @db.Uuid
+  resendAvailableAt  DateTime @db.Timestamptz(3)
+}
+
+model OtpChallenge {
+  id                 String       @id @default(uuid()) @db.Uuid
+  email              String       @db.VarChar(254)
+  codeDigest         String       @db.Char(64)
+  deliveryEnvelope   String?
+  delivery           MailDelivery @default(QUEUED)
+  createdAt          DateTime     @default(now()) @db.Timestamptz(3)
+  expiresAt          DateTime     @db.Timestamptz(3)
+  resendAvailableAt  DateTime     @db.Timestamptz(3)
+  attempts           Int          @default(0)
+  consumedAt         DateTime?    @db.Timestamptz(3)
+  invalidatedAt      DateTime?    @db.Timestamptz(3)
+  mailAcceptedAt     DateTime?    @db.Timestamptz(3)
+  outbox             MailOutbox?
+
+  @@index([email, createdAt])
+  @@index([expiresAt])
+}
+
+model MailOutbox {
+  id          String       @id @default(uuid()) @db.Uuid
+  challengeId String       @unique @db.Uuid
+  challenge   OtpChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  completedAt DateTime?    @db.Timestamptz(3)
+  availableAt DateTime     @default(now()) @db.Timestamptz(3)
+  leaseUntil  DateTime?    @db.Timestamptz(3)
+  leaseId     String?      @db.Uuid
+  attempts    Int          @default(0)
+
+  @@index([completedAt, availableAt])
+}
+
+model Session {
+  id            String         @id @default(uuid()) @db.Uuid
+  userId        String         @db.Uuid
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  expiresAt     DateTime       @db.Timestamptz(3)
+  revokedAt     DateTime?      @db.Timestamptz(3)
+  accessTokens  AccessToken[]
+  refreshTokens RefreshToken[]
+
+  @@index([userId])
+}
+
+model AccessToken {
+  digest    String   @id @db.Char(64)
+  sessionId String   @db.Uuid
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+
+  @@index([sessionId])
+  @@index([expiresAt])
+}
+
+model RefreshToken {
+  digest          String    @id @db.Char(64)
+  sessionId       String    @db.Uuid
+  session         Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt       DateTime  @db.Timestamptz(3)
+  consumedAt      DateTime? @db.Timestamptz(3)
+  replayKey       String?   @db.Uuid
+  replayEnvelope  String?
+  replayExpiresAt DateTime? @db.Timestamptz(3)
+
+  @@index([sessionId])
+}
+
+model IdempotencyRecord {
+  scope            String   @db.VarChar(160)
+  key              String   @db.Uuid
+  requestDigest    String   @db.Char(64)
+  responseEnvelope String
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt        DateTime @db.Timestamptz(3)
+
+  @@id([scope, key])
+  @@index([expiresAt])
+}
+
+model Invitation {
+  id           String    @id @default(uuid()) @db.Uuid
+  ownerId      String    @db.Uuid
+  owner        User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  codeDigest   String    @unique @db.Char(64)
+  codeEnvelope String?
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  consumedAt   DateTime? @db.Timestamptz(3)
+  revokedAt    DateTime? @db.Timestamptz(3)
+  coupleId     String?   @db.Uuid
+
+  @@index([ownerId])
+}
+
+model Couple {
+  id          String             @id @default(uuid()) @db.Uuid
+  status      CoupleStatus       @default(PENDING_NICKNAMES)
+  version     Int                @default(1)
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  endedAt     DateTime?          @db.Timestamptz(3)
+  memberships Membership[]
+  nicknames   NicknameAssignment[]
+}
+
+model Membership {
+  id       String    @id @default(uuid()) @db.Uuid
+  userId   String    @db.Uuid
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coupleId String    @db.Uuid
+  couple   Couple    @relation(fields: [coupleId], references: [id], onDelete: Cascade)
+  endedAt  DateTime? @db.Timestamptz(3)
+
+  @@unique([coupleId, userId])
+  @@index([userId])
+}
+
+model NicknameAssignment {
+  coupleId     String   @db.Uuid
+  couple       Couple   @relation(fields: [coupleId], references: [id], onDelete: Cascade)
+  authorUserId String   @db.Uuid
+  targetUserId String   @db.Uuid
+  value        String   @db.VarChar(240)
+  version      Int      @default(1)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  @@id([coupleId, authorUserId])
+  @@unique([coupleId, targetUserId])
+}

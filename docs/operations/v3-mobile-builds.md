@@ -38,6 +38,8 @@ node scripts/build-integration.mjs --check-only --ref codex/v3-00-infrastructure
 
 ## Vérifications complémentaires et limites
 
+La PR #13 a été fusionnée dans `v3/base` au commit `12160e78c17ffc00a8323df6efc0a5e38b3789a5`. Le lanceur a validé ce checkout GitHub puis obtenu deux builds `FINISHED` après fusion : [APK Android](https://expo.dev/accounts/merh/projects/Unsaid/builds/6020f0cd-f2ac-453b-9141-9257af6224a2) et [iOS Simulator](https://expo.dev/accounts/merh/projects/Unsaid/builds/787f0c71-d567-4b34-ac92-d2463990f089). Ces binaires valident le socle ; ils ne contiennent pas encore les parcours métier V3.
+
 Les tests d’intégration backend s’exécutent uniquement sur AWS, sur des données isolées. Les tests natifs Android/iOS, le contrôle Figma et les capacités réelles des appareils restent des conditions préalables à la fusion de chaque parcours. Un rapport de build réussi ne vaut pas validation métier ou visuelle.
 
 Le quota GitHub Actions étant épuisé, le lancement après merge reste assuré par l’agent ou l’opérateur avec le script. Aucun workflow automatique concurrent ne doit être activé pendant cette période. Sans invocation du script, une fusion seule ne démarre pas EAS.

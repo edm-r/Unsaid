@@ -1,98 +1,18 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
+import { router } from 'expo-router';
+import { View } from 'react-native';
+import { useAuth } from '@/auth/provider';
+import { Button, Copy, Screen } from '@/components/unsaid/ui';
+import { fontFamily, palette } from '@/theme';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
+export default function WelcomeScreen() {
+  const { challenge } = useAuth();
+  const enter = () => router.push(challenge ? '/otp' : '/email');
+  return <Screen top={0} haloHeight={640} contentStyle={{ paddingBottom: 16 }} header={<View style={{ height: 64, paddingHorizontal: 24, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <View accessibilityLabel="Unsaid" style={{ flexDirection: 'row', alignItems: 'center', gap: 6.222 }}><Image source={require('../../assets/brand/welcome-monogram.svg')} style={{ width: 33.1852, height: 33.1852 }} contentFit="contain" /><Copy style={{ fontFamily: fontFamily.bold, fontSize: 24.89, lineHeight: 29.037, letterSpacing: -2, width: 100.593 }}>unsaid</Copy></View>
+    <View style={{ backgroundColor: palette.white, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5 }}><Copy variant="label" style={{ color: palette.rose }}>Rien que vous</Copy></View>
+  </View>} footer={<><Button label="Créer notre espace" onPress={enter} /><Button label="Déjà un compte ? Se connecter" plain compact onPress={enter} /></>}>
+    <Image accessibilityLabel="Un couple enlacé" source={require('../../assets/illustrations/welcome-couple.png')} contentFit="contain" style={{ width: '100%', height: 320 }} />
+    <View style={{ marginTop: 16, gap: 16 }}><Copy variant="welcome">{'Un peu plus\nprès de toi.'}</Copy><Copy muted>Les mots qu’on garde. Les moments qu’on partage. Un espace rien qu’à vous.</Copy></View>
+  </Screen>;
 }
-
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
-
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
-  );
-}
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
-  },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
-  },
-});

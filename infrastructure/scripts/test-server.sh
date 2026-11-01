@@ -7,9 +7,13 @@ source "$script_dir/assert-staging.sh"
 export TEST_IMAGE="unsaid-api-test:$APP_REVISION"
 test_directory=$(mktemp -d /opt/unsaid/test-XXXXXX)
 export TEST_PASSWORD_FILE="$test_directory/postgres_password"
+export TEST_HMAC_KEY_FILE="$test_directory/auth_code_hmac_key"
+export TEST_ENVELOPE_KEY_FILE="$test_directory/auth_envelope_key"
 openssl rand -hex 32 > "$TEST_PASSWORD_FILE"
-chown root:2000 "$TEST_PASSWORD_FILE"
-chmod 0440 "$TEST_PASSWORD_FILE"
+openssl rand -base64 32 > "$TEST_HMAC_KEY_FILE"
+openssl rand -base64 32 > "$TEST_ENVELOPE_KEY_FILE"
+chown root:2000 "$TEST_PASSWORD_FILE" "$TEST_HMAC_KEY_FILE" "$TEST_ENVELOPE_KEY_FILE"
+chmod 0440 "$TEST_PASSWORD_FILE" "$TEST_HMAC_KEY_FILE" "$TEST_ENVELOPE_KEY_FILE"
 test_project="unsaid-test-${APP_REVISION:0:12}-$$"
 test_compose=(docker compose -p "$test_project" -f "$script_dir/../compose/integration.yml")
 cleanup() {

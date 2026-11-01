@@ -49,6 +49,7 @@ export function createJournalService(
             typeof n.title === "string" &&
             typeof n.body === "string" &&
             typeof n.shared === "boolean" &&
+            (n.sharedAt === undefined || Number.isFinite(n.sharedAt)) &&
             Number.isFinite(n.createdAt) &&
             Number.isFinite(n.updatedAt) &&
             Array.isArray(n.reactions) &&
@@ -122,6 +123,7 @@ export function createJournalService(
     share: (id: string, shared: boolean) =>
       change("share", (data) => {
         const note = owned(data, id);
+        if (shared && !note.shared) note.sharedAt = now();
         note.shared = shared;
         // Withdrawing a page removes the recipient's interaction as well as access.
         if (!shared) note.reactions = [];

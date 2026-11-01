@@ -1,3 +1,4 @@
+import { HomeHeader } from "@/features/space/components";
 import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
 import {
   type ComponentRef,
@@ -14,9 +15,7 @@ import {
   Icon,
   IconButton,
   Notice,
-  Pair,
   Screen,
-  Signature,
   Title,
   Field,
 } from "@/components/unsaid/ui";
@@ -74,31 +73,7 @@ function MessagesHome() {
   };
   return (
     <Screen
-      header={
-        <>
-          <Signature />
-          <IconButton
-            name="bell"
-            label="Notifications"
-            onPress={() =>
-              router.push({
-                pathname: "/notifications",
-                params: { preferences: "1" },
-              })
-            }
-          />
-          <View
-            style={{
-              width: 64,
-              height: 48,
-              justifyContent: "center",
-              alignItems: "center",
-            }}
-          >
-            <Pair compact name={session!.name} partner={partner} />
-          </View>
-        </>
-      }
+      header={<HomeHeader />}
       actions={<BottomTabs />}
       floating={
         <View

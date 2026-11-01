@@ -1,3 +1,4 @@
+import { HomeHeader } from "@/features/space/components";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Keyboard, Pressable, View } from "react-native";
@@ -8,9 +9,7 @@ import {
   Field,
   Icon,
   IconButton,
-  Pair,
   Screen,
-  Signature,
   Title,
 } from "@/components/unsaid/ui";
 import { Badge, BottomTabs, Card, Hint } from "@/features/messages/components";
@@ -83,31 +82,7 @@ function JournalHome() {
   );
   return (
     <Screen
-      header={
-        <>
-          <Signature />
-          <IconButton
-            name="bell"
-            label="Notifications"
-            onPress={() =>
-              router.push({
-                pathname: "/notifications",
-                params: { preferences: "1" },
-              })
-            }
-          />
-          <View
-            style={{
-              width: 64,
-              height: 48,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Pair compact name={session!.name} partner={partner} />
-          </View>
-        </>
-      }
+      header={<HomeHeader />}
       actions={<BottomTabs active="Journal" />}
       floating={
         <View

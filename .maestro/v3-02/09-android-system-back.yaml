@@ -3,7 +3,7 @@ name: V3 02 — Retour système Android et confirmation d’abandon
 ---
 - assertVisible: "Notre espace, ouvrir le profil"
 - tapOn: "Écrire une note"
-- tapOn: "Texte de ta note"
+- tapOn: "Texte de ta note.*"
 - inputText: "Brouillon synthetique retour systeme"
 - hideKeyboard
 - back

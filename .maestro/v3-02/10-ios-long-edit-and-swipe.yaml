@@ -1,0 +1,36 @@
+appId: com.merh.unsaid
+name: V3 02 — Texte long, clavier et geste de retour iOS
+---
+- assertVisible: "Modifier ta note : ${EDITED_BODY}.*"
+- takeScreenshot: list-author
+- tapOn:
+    id: "note-open-${NOTE_ID}"
+- assertVisible: ${EDITED_BODY}
+- takeScreenshot: editor-persisted
+- tapOn:
+    text: "Texte de ta note.*"
+    point: "95%, 90%"
+- eraseText
+- assertNotVisible: "Enregistrer les modifications"
+- inputText: |
+    Texte synthetique pour verifier la redaction sur plusieurs lignes. La mise en page doit rester lisible et la commande de sauvegarde accessible lorsque le clavier est ouvert.
+
+    Ce second paragraphe sert uniquement au controle visuel. Il ne sera pas enregistre. Le retour doit demander confirmation, et annuler cette confirmation doit conserver la saisie.
+- assertVisible: "Enregistrer les modifications"
+- takeScreenshot: editor-long-keyboard
+- swipe:
+    start: "97%, 35%"
+    end: "97%, 65%"
+    duration: 600
+- takeScreenshot: editor-long
+- swipe:
+    start: "1%, 50%"
+    end: "90%, 50%"
+    duration: 400
+- assertVisible: 'Abandonner les modifications \?'
+- tapOn: "Continuer à écrire"
+- assertVisible: "Ta note"
+- tapOn: "Retour"
+- tapOn: "Abandonner"
+- assertVisible: "Notre espace, ouvrir le profil"
+- assertVisible: "Modifier ta note : ${EDITED_BODY}.*"

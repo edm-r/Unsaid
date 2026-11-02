@@ -6,4 +6,4 @@ name: V3 02 — Reprise du même dépôt après réseau restauré
 - extendedWaitUntil:
     visible: "Notre espace, ouvrir le profil"
     timeout: 25000
-- assertVisible: ${OFFLINE_BODY}
+- assertVisible: "Modifier ta note : ${OFFLINE_BODY}.*"

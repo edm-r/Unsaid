@@ -2,7 +2,7 @@ appId: com.merh.unsaid
 name: V3 02 — Demande synchronisée chez auteur
 ---
 - extendedWaitUntil:
-    visible: "${PARTNER_NICKNAME} demande le partage"
+    visible: ".*${PARTNER_NICKNAME} demande le partage.*"
     timeout: 15000
-- assertVisible: ${EDITED_BODY}
+- assertVisible: "Modifier ta note : ${EDITED_BODY}.*"
 - assertNotVisible: "Partager"

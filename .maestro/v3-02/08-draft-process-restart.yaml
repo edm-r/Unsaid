@@ -3,7 +3,7 @@ name: V3 02 — Brouillon perdu après arrêt du processus
 ---
 - assertVisible: "Notre espace, ouvrir le profil"
 - tapOn: "Écrire une note"
-- tapOn: "Texte de ta note"
+- tapOn: "Texte de ta note.*"
 - inputText: "Brouillon synthetique sans depot"
 - assertVisible: "Déposer la note"
 - stopApp

@@ -5,15 +5,18 @@ name: V3 02 — Signal sans extrait et demande réelle
     visible:
       id: "note-card-${NOTE_ID}"
     timeout: 15000
-- assertNotVisible: ${NOTE_BODY}
-- assertNotVisible: ${EDITED_BODY}
+- assertNotVisible: ".*${NOTE_BODY}.*"
+- assertNotVisible: ".*${EDITED_BODY}.*"
+- assertVisible:
+    id: "note-request-${NOTE_ID}"
 - tapOn:
     id: "note-request-${NOTE_ID}"
+    retryTapIfNoChange: false
 - extendedWaitUntil:
     visible:
       id: "note-pending-${NOTE_ID}"
     timeout: 25000
 - assertNotVisible:
     id: "note-request-${NOTE_ID}"
-- assertNotVisible: ${NOTE_BODY}
-- assertNotVisible: ${EDITED_BODY}
+- assertNotVisible: ".*${NOTE_BODY}.*"
+- assertNotVisible: ".*${EDITED_BODY}.*"

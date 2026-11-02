@@ -2,7 +2,7 @@ appId: com.merh.unsaid
 name: V3 02 — Dépôt hors réseau conservé en mémoire
 ---
 - tapOn: "Écrire une note"
-- tapOn: "Texte de ta note"
+- tapOn: "Texte de ta note.*"
 - inputText: ${OFFLINE_BODY}
 - tapOn: "Déposer la note"
 - extendedWaitUntil:

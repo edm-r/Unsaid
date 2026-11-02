@@ -1,6 +1,7 @@
 import { scheduleChoices } from '@unsaid/contracts';
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Copy, ErrorNotice, Icon } from '@/components/unsaid/ui';
 import { palette, useUnsaidTheme } from '@/theme';
@@ -23,7 +24,7 @@ export function ShareSheet(props: ShareSheetProps) {
   return props.visible ? <ShareSheetContent {...props} /> : null;
 }
 function ShareSheetContent({ onClose, onShare, onSchedule, serverNow, timeZone = deviceTimeZone() }: ShareSheetProps) {
-  const { colors } = useUnsaidTheme();
+  const { colors, scheme } = useUnsaidTheme();
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
   const [anchor] = useState(() => ({ server: Number.isFinite(Date.parse(serverNow ?? '')) ? Date.parse(serverNow!) : Date.now(), local: Date.now() }));
@@ -43,6 +44,18 @@ function ShareSheetContent({ onClose, onShare, onSchedule, serverNow, timeZone =
   const [error, setError] = useState<unknown>();
   const busyRef = useRef(false);
   const alive = useRef(true);
+  const statusBarFrame = useRef<number | null>(null);
+  const statusBarStyle = useRef<'light' | 'dark'>(scheme === 'dark' ? 'light' : 'dark');
+  const refreshStatusBar = useCallback(() => {
+    if (Platform.OS !== 'ios' || !alive.current) return;
+    if (statusBarFrame.current !== null) cancelAnimationFrame(statusBarFrame.current);
+    const frame = requestAnimationFrame(() => {
+      if (!alive.current || statusBarFrame.current !== frame) return;
+      statusBarFrame.current = null;
+      StatusBar.setStyle(statusBarStyle.current, false);
+    });
+    statusBarFrame.current = frame;
+  }, []);
   useEffect(() => {
     alive.current = true;
     const timer = setInterval(() => setClock(now()), 1_000);
@@ -50,6 +63,16 @@ function ShareSheetContent({ onClose, onShare, onSchedule, serverNow, timeZone =
     // The server clock is anchored on opening; polling never resets the selection.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    statusBarStyle.current = scheme === 'dark' ? 'light' : 'dark';
+    // UIKit can retain the pre-transition style while a Modal stays presented.
+    // Reapply after the frame without remounting the panel or its selection.
+    refreshStatusBar();
+    return () => {
+      if (statusBarFrame.current !== null) cancelAnimationFrame(statusBarFrame.current);
+      statusBarFrame.current = null;
+    };
+  }, [refreshStatusBar, scheme]);
   const close = () => {
     if (busyRef.current) return;
     if (step === 'time') setStep('calendar'); else onClose();
@@ -79,7 +102,7 @@ function ShareSheetContent({ onClose, onShare, onSchedule, serverNow, timeZone =
   const calendarRowHeight = Math.max(44, 25 * fontScale + 16);
   const timeRowHeight = Math.max(44, 25 * fontScale + 16);
   const changeTime = (part: 0 | 1, value: string) => { const parts = draftTime.split(':'); parts[part] = value; setDraftTime(parts.join(':')); };
-  return <Modal visible transparent animationType="slide" onRequestClose={close} statusBarTranslucent>
+  return <Modal visible transparent animationType="slide" onRequestClose={close} onShow={refreshStatusBar} statusBarTranslucent>
     <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: `${palette.ink}47` }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Fermer le partage" disabled={busy} onPress={close} style={{ flex: 1 }} />
       <View accessibilityViewIsModal style={{ maxHeight: '90%', backgroundColor: colors.surface, borderTopLeftRadius: 32, borderTopRightRadius: 32 }}>

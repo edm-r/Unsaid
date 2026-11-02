@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { countGraphemes, splitGraphemes } from 'unicode-segmenter/grapheme';
-export * from './notes.js';
+export * from './notes.ts';
 
 export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email());
 export const otpCodeSchema = z.string().regex(/^\d{6}$/);

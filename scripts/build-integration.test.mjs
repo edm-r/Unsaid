@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { options, checkConfiguration, selectBuild, pipeline, artifactHash, buildEnvironment, safeBuildPhases, androidMetadata, androidNetworkPolicy, iosToolchainVersions, checkFreeSpace, createRunner } from './build-integration.mjs';
+import { options, checkConfiguration, selectBuild, pipeline, artifactHash, buildEnvironment, safeBuildPhases, androidMetadata, androidSigningCertificates, androidNetworkPolicy, iosToolchainVersions, checkPnpm, checkFreeSpace, createRunner } from './build-integration.mjs';
 
 const commit = 'a'.repeat(40);
 const build = (platform, status = 'FINISHED', extra = {}) => ({
@@ -60,6 +60,18 @@ test('constrained iOS is an explicit local single-platform attempt, never a glob
   assert.throws(() => checkFreeSpace('/unused', 'ios', disk), /minimum 15 Gio/);
   assert.equal(checkFreeSpace('/unused', 'ios', disk, true).requiredBytes, 12 * 1024 ** 3);
   assert.throws(() => checkFreeSpace('/unused', 'android', disk, true), /minimum 20 Gio/);
+});
+
+test('AWS is an explicit Android local executor with a smaller Mac budget, never an iOS or cloud fallback', () => {
+  assert.equal(options(['--platform', 'android', '--android-executor', 'aws'])['android-executor'], 'aws');
+  for (const args of [['--platform', 'ios'], ['--mode', 'cloud'], ['--check-only']]) {
+    assert.throws(() => options([...args, '--android-executor', 'aws']), /exige un build Android/);
+  }
+  assert.throws(() => options(['--android-executor', 'unknown']), /local ou aws/);
+  const disk = () => ({ bavail: 5, bsize: 1024 ** 3 });
+  assert.equal(checkFreeSpace('/unused', 'android', disk, false, 'aws').requiredBytes, 3 * 1024 ** 3);
+  assert.throws(() => checkFreeSpace('/unused', 'android', disk), /minimum 20 Gio/);
+  assert.throws(() => checkFreeSpace('/unused', 'ios', disk, true, 'aws'), /minimum 12 Gio/);
 });
 
 test('the target is always the existing merh project, APK and simulator', () => {
@@ -274,6 +286,35 @@ test('selected-platform runs remain partial until both artifacts have been verif
   assert.equal(h.calls.filter(c => c.command === 'npx').length, 1);
 });
 
+test('remote Android and local iOS share the same report and artifact inspections without duplicate builds', async t => {
+  const h = localHarness(t); let remoteCalls = 0;
+  h.local.remoteBuild = async ({ artifact }) => {
+    remoteCalls++; writeFileSync(artifact, 'signed remote fixture');
+    return { executorHost: 'ec2', temporaryCredentialsRemoved: true, imageId: 'sha256:' + 'a'.repeat(64) };
+  };
+  const report = await h.run();
+  assert.equal(report.status, 'finished');
+  assert.equal(report.builds.android.executor, 'eas-local');
+  assert.equal(report.builds.android.executorHost, 'ec2');
+  assert.equal(report.builds.android.temporaryCredentialsRemoved, true);
+  assert.equal(report.builds.ios.executorHost, 'local');
+  assert.equal(remoteCalls, 1);
+  assert.equal(h.calls.filter(call => call.command === 'npx').length, 1);
+  h.local.previous = report;
+  await h.run();
+  assert.equal(remoteCalls, 1);
+});
+
+test('remote interruption cannot claim cleanup or become a finished build', async t => {
+  const h = localHarness(t);
+  h.local.remoteBuild = async () => { throw Error('SSH interrupted'); };
+  await assert.rejects(h.run({ platform: 'android' }), /SSH interrupted/);
+  const attempt = h.reports.at(-1).builds.android;
+  assert.equal(attempt.status, 'ERRORED');
+  assert.equal(attempt.temporaryCredentialsRemoved, false);
+  assert.equal(h.calls.some(call => call.command === 'npx'), false);
+});
+
 test('the selected local attempt records constrained mode and the unchanged disk floor', async t => {
   const h = localHarness(t);
   h.local.diskBudget = { constrainedIos: true, initialRequiredFreeBytes: { ios: 12 * 1024 ** 3 },
@@ -303,6 +344,25 @@ test('APK metadata refuses wrong identity/version, debug builds and missing laun
   assert.equal(androidMetadata(good, '3.0.0').versionCode, '37');
   for (const bad of [good.replace('com.merh.unsaid', 'another.app'), good.replace('3.0.0', '2.0.0'),
     `${good}\napplication-debuggable`, good.replace('launchable-activity:', 'other:')]) assert.throws(() => androidMetadata(bad, '3.0.0'));
+});
+
+test('official build-tools37 output retains minSdk and the V2 certificate fingerprint', () => {
+  const badging = "package: name='com.merh.unsaid' versionCode='36' versionName='3.0.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'\nminSdkVersion:'24'\ntargetSdkVersion:'36'\nlaunchable-activity: name='com.merh.unsaid.MainActivity'";
+  const digest = '56241e908758432ee13d954a7a34bd69980b0047079a96e8c80b4fa66d1ac628';
+  assert.equal(androidMetadata(badging, '3.0.0').minSdk, '24');
+  assert.equal(androidMetadata(badging.replace('minSdkVersion', 'sdkVersion'), '3.0.0').minSdk, '24');
+  assert.deepEqual(androidSigningCertificates(`V2 Signer: certificate SHA-256 digest: ${digest}\n`), [digest]);
+  assert.deepEqual(androidSigningCertificates(`Signer #1 certificate SHA-256 digest: ${digest}\n`), [digest]);
+  assert.throws(() => androidSigningCertificates(`V2 Signer: public key SHA-256 digest: ${digest}`), /empreinte/);
+});
+
+test('the local preflight requires pnpm directly on PATH at the exact workspace version', async () => {
+  const calls = [];
+  const run = async (...args) => { calls.push(args); return '10.34.9\n'; };
+  assert.equal(await checkPnpm({ run, cwd: '/exact-checkout', packageManager: 'pnpm@10.34.9' }), '10.34.9');
+  assert.deepEqual(calls[0], ['pnpm', ['--version'], { cwd: '/exact-checkout', capture: true, quiet: true }]);
+  await assert.rejects(checkPnpm({ run: async () => { throw Error('command not found'); }, cwd: '/checkout', packageManager: 'pnpm@10.34.9' }), /pnpm direct échouée/);
+  await assert.rejects(checkPnpm({ run: async () => '11.0.0', cwd: '/checkout', packageManager: 'pnpm@10.34.9' }), /shims Corepack/);
 });
 
 test('an explicitly permissive Android network policy cannot pass even on target SDK36', () => {

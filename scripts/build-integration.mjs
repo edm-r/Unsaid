@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import { remoteAndroid, ANDROID_SIGNER } from './build-android-ec2.mjs';
 
 const PROJECT_ID = '7fcb10f9-54c9-4551-9f77-5f3d1f7d3d2b';
 const ACTIVE = new Set(['NEW', 'IN_QUEUE', 'IN_PROGRESS', 'PENDING_CANCEL']);
@@ -22,10 +23,15 @@ export function options(args) {
     platform: { type: 'string', default: 'all' },
     candidate: { type: 'boolean', default: false },
     'constrained-ios': { type: 'boolean', default: false },
+    'android-executor': { type: 'string', default: 'local' },
     help: { type: 'boolean', default: false },
   } });
   if (!['local', 'cloud'].includes(values.mode)) throw Error('--mode doit être local ou cloud.');
   if (!['all', 'android', 'ios'].includes(values.platform)) throw Error('--platform doit être all, android ou ios.');
+  if (!['local', 'aws'].includes(values['android-executor'])) throw Error('--android-executor doit être local ou aws.');
+  if (values['android-executor'] === 'aws' && (values.mode !== 'local' || values.platform === 'ios' || values['check-only'])) {
+    throw Error('--android-executor aws exige un build Android en mode local.');
+  }
   if (values['constrained-ios'] && (values.mode !== 'local' || values.platform !== 'ios' || values['check-only'])) {
     throw Error('--constrained-ios exige --mode local --platform ios, sans --check-only.');
   }
@@ -83,7 +89,26 @@ export function androidMetadata(badging, version) {
     throw Error('APK inattendu : identité, version, lancement ou mode release incorrect.');
   }
   return { package: match[1], versionCode: match[2], versionName: match[3],
-    minSdk: /^sdkVersion:'(\d+)'/m.exec(badging)?.[1], targetSdk: /^targetSdkVersion:'(\d+)'/m.exec(badging)?.[1] };
+    minSdk: /^(?:minSdkVersion|sdkVersion):'(\d+)'/m.exec(badging)?.[1], targetSdk: /^targetSdkVersion:'(\d+)'/m.exec(badging)?.[1] };
+}
+
+export function androidSigningCertificates(output) {
+  // build-tools 37/apksigner 0.9 emits "V2 Signer:"; older tools emit
+  // "Signer #1". Keep matching the certificate digest, not the public-key hash.
+  const certificates = [...output.matchAll(/^(?:Signer #\d+|V2 Signer:) certificate SHA-256 digest: ([a-f0-9]{64})\s*$/gmi)]
+    .map(match => match[1].toLowerCase());
+  if (!certificates.length) throw Error('Signature APK sans empreinte SHA-256 vérifiable.');
+  return [...new Set(certificates)].sort();
+}
+
+export async function checkPnpm({ run, cwd, packageManager }) {
+  const expected = /^pnpm@(\d+\.\d+\.\d+)$/.exec(packageManager ?? '')?.[1];
+  if (!expected) throw Error('packageManager doit fixer une version pnpm exacte.');
+  let actual;
+  try { actual = (await run('pnpm', ['--version'], { cwd, capture: true, quiet: true })).trim(); }
+  catch (error) { throw Error(`Vérification pnpm direct échouée (version attendue ${expected}). ${error.message}`); }
+  if (actual !== expected) throw Error(`pnpm direct doit résoudre la version ${expected} du checkout. Vérifier les shims Corepack dans PATH.`);
+  return actual;
 }
 
 export function androidNetworkPolicy(xmltree, targetSdk) {
@@ -138,8 +163,7 @@ export async function inspectArtifact({ run, artifact, platform, version, tools,
     const manifest = await run(tools.aapt2, ['dump', 'xmltree', artifact, '--file', 'AndroidManifest.xml'], { capture: true, quiet: true });
     metadata.network = androidNetworkPolicy(manifest, metadata.targetSdk);
     const signing = await run(tools.apksigner, ['verify', '--print-certs', artifact], { capture: true, quiet: true });
-    const certificates = [...signing.matchAll(/^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$/gmi)].map(m => m[1].toLowerCase());
-    if (!certificates.length) throw Error('Signature APK sans empreinte SHA-256 vérifiable.');
+    const certificates = androidSigningCertificates(signing);
     Object.assign(metadata, { signatureVerified: true, certificateSha256: certificates });
   } else {
     metadata = JSON.parse(await run('python3', [inspector, artifact, version], { capture: true, quiet: true }));
@@ -167,16 +191,16 @@ export function buildEnvironment(source, extra = {}) {
   return { ...env, ...extra };
 }
 
-export function checkFreeSpace(path, platform, stat = statfsSync, constrainedIos = false) {
+export function checkFreeSpace(path, platform, stat = statfsSync, constrainedIos = false, androidExecutor = 'local') {
   const disk = stat(path);
   const free = Number(disk.bavail) * Number(disk.bsize);
-  const required = (platform === 'android' ? 20 : constrainedIos ? 12 : 15) * 1024 ** 3;
+  const required = (platform === 'android' ? androidExecutor === 'aws' ? 3 : 20 : constrainedIos ? 12 : 15) * 1024 ** 3;
   if (free < required) throw Error(`${platform} : espace libre insuffisant (${(free / 1024 ** 3).toFixed(1)} Gio ; minimum ${required / 1024 ** 3} Gio).`);
   return { freeBytes: free, requiredBytes: required };
 }
 
 export async function localBuilds({ run, cwd, commit, platforms, retryFailed, report, persist, now,
-  directory, configurationHash, version, previous, inspect, diskBudget, prepare = async () => {} }) {
+  directory, configurationHash, version, previous, inspect, diskBudget, prepare = async () => {}, remoteBuild }) {
   if (!directory || !configurationHash || !version || !inspect) throw Error('Contexte local incomplet.');
   if (previous && (previous.commit !== commit || previous.executor !== 'eas-local' ||
       previous.profile !== 'preview' || previous.configurationHash !== configurationHash)) {
@@ -200,9 +224,10 @@ export async function localBuilds({ run, cwd, commit, platforms, retryFailed, re
         const abandonedWork = join(dirname(build.artifact), 'work');
         rmSync(abandonedWork, { recursive: true, force: true });
         if (existsSync(abandonedWork)) throw Error('Nettoyage de la tentative précédente non confirmé.');
-        build.temporaryCredentialsRemoved = true;
+        if (build.executorHost !== 'ec2') build.temporaryCredentialsRemoved = true;
         if (build.status === 'FINISHED' && build.exitCode === 0 && /^[a-f0-9]{64}$/.test(build.sha256) && build.metadata) {
           try {
+            if (build.executorHost === 'ec2' && build.temporaryCredentialsRemoved !== true) throw Error('Nettoyage distant précédent non confirmé.');
             const proof = await inspect(build.artifact, platform);
             if (proof.sha256 !== build.sha256 || proof.bytes !== build.bytes || JSON.stringify(proof.metadata) !== JSON.stringify(build.metadata)) {
               throw Error('SHA-256 ou taille de l’artefact enregistré modifié.');
@@ -225,17 +250,24 @@ export async function localBuilds({ run, cwd, commit, platforms, retryFailed, re
       mkdirSync(attempt, { recursive: true, mode: 0o700 });
       const work = join(attempt, 'work');
       const artifact = join(attempt, platform === 'android' ? 'app.apk' : 'app.tar.gz');
-      build = { executor: 'eas-local', platform, profile: 'preview', commit, attemptId, artifact, toolchain,
+      build = { executor: 'eas-local', executorHost: platform === 'android' && remoteBuild ? 'ec2' : 'local',
+        platform, profile: 'preview', commit, attemptId, artifact, toolchain,
         constrainedIos: Boolean(diskBudget?.constrainedIos), diskBudget,
         status: 'RUNNING', startedAt: new Date(now()).toISOString() };
       report.builds[platform] = build; persist();
       console.log(`${platform} : compilation locale, tentative ${attemptId}.`);
       try {
-        await run('npx', [...EAS, 'build', '--local', '--platform', platform, '--profile', 'preview',
-          '--non-interactive', '--freeze-credentials', '--output', artifact], {
-          cwd: join(cwd, 'apps/mobile'), quiet: true, localProgress: platform,
-          env: { EAS_LOCAL_BUILD_WORKINGDIR: work, EAS_LOCAL_BUILD_ARTIFACTS_DIR: attempt },
-        });
+        if (platform === 'android' && remoteBuild) {
+          build.temporaryCredentialsRemoved = false; persist();
+          Object.assign(build, await remoteBuild({ artifact, attemptId }));
+          if (build.temporaryCredentialsRemoved !== true) throw Error('Nettoyage des credentials AWS non confirmé.');
+        } else {
+          await run('npx', [...EAS, 'build', '--local', '--platform', platform, '--profile', 'preview',
+            '--non-interactive', '--freeze-credentials', '--output', artifact], {
+            cwd: join(cwd, 'apps/mobile'), quiet: true, localProgress: platform,
+            env: { EAS_LOCAL_BUILD_WORKINGDIR: work, EAS_LOCAL_BUILD_ARTIFACTS_DIR: attempt },
+          });
+        }
         // Recovery needs the complete FINISHED proof (including digest/manifest),
         // not just an output file or even a zero exit observed before a crash.
         Object.assign(build, { status: 'BUILT', exitCode: 0, completedAt: new Date(now()).toISOString() }); persist();
@@ -249,7 +281,8 @@ export async function localBuilds({ run, cwd, commit, platforms, retryFailed, re
         try {
           rmSync(work, { recursive: true, force: true });
           if (existsSync(work)) throw Error('Répertoire temporaire encore présent.');
-          build.temporaryCredentialsRemoved = true; persist();
+          if (build.executorHost !== 'ec2') build.temporaryCredentialsRemoved = true;
+          persist();
         } catch {
           build.status = 'ERRORED'; build.error = 'Nettoyage des fichiers temporaires non confirmé.'; persist();
           throw Error(build.error);
@@ -267,6 +300,7 @@ export async function localBuilds({ run, cwd, commit, platforms, retryFailed, re
       const abandonedWork = join(dirname(build.artifact), 'work');
       rmSync(abandonedWork, { recursive: true, force: true });
       if (existsSync(abandonedWork)) throw Error('Nettoyage de la tentative précédente non confirmé.');
+      if (build.executorHost === 'ec2' && build.temporaryCredentialsRemoved !== true) throw Error('Nettoyage distant précédent non confirmé.');
       build.temporaryCredentialsRemoved = true;
       const proof = await inspect(build.artifact, platform);
       if (proof.sha256 !== build.sha256 || proof.bytes !== build.bytes || JSON.stringify(proof.metadata) !== JSON.stringify(build.metadata)) {
@@ -355,7 +389,7 @@ export async function pipeline({ run, cwd, commit, checkOnly, retryFailed, save,
 }
 
 export function createRunner({ repo, abort, sourceEnv = process.env, diskStat = statfsSync, diskInterval = 5_000,
-  diskPaths = () => [], onDiskSample = () => {} }) {
+  diskPaths = () => [], onDiskSample = () => {}, minimumFreeBytes = () => 4 * 1024 ** 3 }) {
   return (command, commandArgs, { cwd = repo, capture = false, cleanup = false, quiet = false,
     env: additions = {}, localProgress } = {}) => new Promise((res, rej) => {
     if (!capture && !quiet) console.log(`> ${command} ${commandArgs.join(' ')}`);
@@ -367,11 +401,11 @@ export function createRunner({ repo, abort, sourceEnv = process.env, diskStat = 
         const free = Number(disk.bavail) * Number(disk.bsize);
         if (!Number.isFinite(free)) throw Error('Contrôle disque impossible.');
         onDiskSample(path, free);
-        if (free < 4 * 1024 ** 3) throw Error('Espace libre sous 4 Gio.');
+        if (free < minimumFreeBytes()) throw Error('Réserve disque insuffisante.');
       }
     };
     try { sampleDisks(); }
-    catch { rej(Error('Exécution arrêtée : espace libre sous 4 Gio ou contrôle disque impossible.')); return; }
+    catch { rej(Error(`Exécution arrêtée : espace libre sous ${minimumFreeBytes() / 1024 ** 3} Gio ou contrôle disque impossible.`)); return; }
     const child = spawn(command, commandArgs, { cwd, env: buildEnvironment(sourceEnv, additions),
       detached: true, stdio: ['ignore', capture || quiet ? 'pipe' : 'inherit', quiet ? 'pipe' : 'inherit'] });
     let output = '', phase = 'PREPARATION', interrupted = false, force, diskFailure = false;
@@ -401,7 +435,7 @@ export function createRunner({ repo, abort, sourceEnv = process.env, diskStat = 
       if (interrupted) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* no descendants */ } }
       finish();
       if (code === 0 && !interrupted) res(output.trim());
-      else rej(Error(`${localProgress ? `Build local ${localProgress} (${phase})` : `${command} ${commandArgs[0]}`} a échoué (code ${code}${diskFailure ? ', espace libre sous 4 Gio ou contrôle disque impossible' : interrupted ? ', interrompu' : ''}).`));
+      else rej(Error(`${localProgress ? `Build local ${localProgress} (${phase})` : `${command} ${commandArgs[0]}`} a échoué (code ${code}${diskFailure ? `, espace libre sous ${minimumFreeBytes() / 1024 ** 3} Gio ou contrôle disque impossible` : interrupted ? ', interrompu' : ''}).`));
     });
   });
 }
@@ -409,7 +443,7 @@ export function createRunner({ repo, abort, sourceEnv = process.env, diskStat = 
 export async function main(args = process.argv.slice(2)) {
   const opts = options(args);
   if (opts.help) {
-    console.log('node scripts/build-integration.mjs [--mode local|cloud] [--platform all|android|ios] [--commit SHA] [--retry-failed]\nnode scripts/build-integration.mjs --candidate --ref codex/v3-PARCOURS --commit SHA [--platform ios --constrained-ios]\nnode scripts/build-integration.mjs --check-only [--ref BRANCHE] [--commit SHA]\nValide le SHA GitHub exact puis compile localement par défaut, Android puis iOS.');
+    console.log('node scripts/build-integration.mjs [--mode local|cloud] [--platform all|android|ios] [--commit SHA] [--retry-failed]\nnode scripts/build-integration.mjs --candidate --ref codex/v3-PARCOURS --commit SHA [--platform ios --constrained-ios]\nnode scripts/build-integration.mjs --platform android --android-executor aws\nnode scripts/build-integration.mjs --check-only [--ref BRANCHE] [--commit SHA]\nValide le SHA GitHub exact puis compile localement par défaut, Android puis iOS.');
     return;
   }
   if (Number(process.versions.node.split('.')[0]) !== 22) throw Error('Utiliser Node.js 22, comme .nvmrc.');
@@ -426,7 +460,8 @@ export async function main(args = process.argv.slice(2)) {
     diskBudget.lastSampleAt = new Date().toISOString();
     if (currentReport && saveReport) saveReport(currentReport);
   };
-  const run = createRunner({ repo, abort, diskPaths: () => watchedPaths, onDiskSample: recordDiskSample });
+  const run = createRunner({ repo, abort, diskPaths: () => watchedPaths, onDiskSample: recordDiskSample,
+    minimumFreeBytes: () => diskBudget?.stopBelowFreeBytes ?? 4 * 1024 ** 3 });
   let temp, lock, acquired = false;
   try {
     const remote = await run('git', ['remote', 'get-url', 'origin'], { capture: true });
@@ -448,6 +483,7 @@ export async function main(args = process.argv.slice(2)) {
     await run('git', ['worktree', 'add', '--detach', checkout, commit]);
     const app = JSON.parse(readFileSync(join(checkout, 'apps/mobile/app.json')));
     const eas = JSON.parse(readFileSync(join(checkout, 'apps/mobile/eas.json')));
+    const workspace = JSON.parse(readFileSync(join(checkout, 'package.json')));
     checkConfiguration(app, eas);
     const directory = join(reports, 'local');
     if (opts.mode === 'local' && !opts['check-only']) {
@@ -457,12 +493,14 @@ export async function main(args = process.argv.slice(2)) {
         ...['GRADLE_USER_HOME', 'CP_HOME_DIR', 'PNPM_HOME'].map(key => process.env[key]).filter(path => path && existsSync(path))])];
       diskBudget = {
         constrainedIos: opts['constrained-ios'],
-        initialRequiredFreeBytes: { android: 20 * 1024 ** 3, ios: (opts['constrained-ios'] ? 12 : 15) * 1024 ** 3 },
-        stopBelowFreeBytes: 4 * 1024 ** 3, sampleIntervalMs: 5_000,
+        initialRequiredFreeBytes: { android: (opts['android-executor'] === 'aws' ? 3 : 20) * 1024 ** 3, ios: (opts['constrained-ios'] ? 12 : 15) * 1024 ** 3 },
+        stopBelowFreeBytes: (opts['android-executor'] === 'aws' && opts.platform === 'android' ? 1.5 : 4) * 1024 ** 3, sampleIntervalMs: 5_000,
         minimumObservedFreeBytesByPath: {},
       };
     }
     let tools;
+    const androidRemote = opts['android-executor'] === 'aws' ? remoteAndroid({ cwd: checkout, commit, run, signal: abort.signal,
+      onPhase: phase => console.log(`android EC2 : ${phase}`) }) : undefined;
     const local = {
       directory, version: app.expo.version, diskBudget,
       configurationHash: createHash('sha256').update(JSON.stringify({ app, eas })).digest('hex'),
@@ -475,21 +513,35 @@ export async function main(args = process.argv.slice(2)) {
             for (const path of watchedPaths) {
               const disk = statfsSync(path);
               recordDiskSample(path, Number(disk.bavail) * Number(disk.bsize));
-              checkFreeSpace(path, platform, () => disk, opts['constrained-ios']);
+              checkFreeSpace(path, platform, () => disk, opts['constrained-ios'], opts['android-executor']);
             }
           }
         }
+        // EAS invokes pnpm directly, even though our source checks use Corepack.
+        local.pnpmVersion = await checkPnpm({ run, cwd: checkout, packageManager: workspace.packageManager });
+        if (androidRemote) {
+          tools = androidTools();
+          await androidRemote.preflight();
+        }
       },
-      inspect: (artifact, platform) => inspectArtifact({ run, artifact, platform, version: app.expo.version,
-        tools: platform === 'android' ? tools ??= androidTools() : undefined, inspector: join(repo, 'scripts/inspect-ios-artifact.py') }),
+      inspect: async (artifact, platform) => {
+        const proof = await inspectArtifact({ run, artifact, platform, version: app.expo.version,
+          tools: platform === 'android' ? tools ??= androidTools() : undefined, inspector: join(repo, 'scripts/inspect-ios-artifact.py') });
+        if (platform === 'android' && (proof.metadata.certificateSha256.length !== 1 || proof.metadata.certificateSha256[0] !== ANDROID_SIGNER)) {
+          throw Error('Le certificat APK diffère de la signature existante vérifiée.');
+        }
+        return proof;
+      },
+      remoteBuild: androidRemote?.build,
       prepare: async platform => {
         // The constrained budget already includes installation; do not demand
         // the initial 12 GiB again after consuming it. The 4 GiB guard stays on.
+        if (platform === 'android' && androidRemote) return androidRemote.prepare();
         if (!opts['constrained-ios']) for (const path of watchedPaths) checkFreeSpace(path, platform);
         const easVersion = await run('npx', [...EAS, '--version'], { cwd: join(checkout, 'apps/mobile'), capture: true, quiet: true });
         const cliVersion = /eas-cli\/([\d.]+)/.exec(easVersion)?.[1];
         if (!cliVersion) throw Error('Impossible de vérifier la version EAS CLI.');
-        if (platform === 'android') { tools = androidTools(); return { node: process.versions.node, easCli: cliVersion, buildTools: dirname(tools.aapt2).split('/').at(-1) }; }
+        if (platform === 'android') { tools = androidTools(); return { node: process.versions.node, pnpm: local.pnpmVersion, easCli: cliVersion, buildTools: dirname(tools.aapt2).split('/').at(-1) }; }
         else {
           if (process.platform !== 'darwin') throw Error('Le build iOS local exige macOS et Xcode.');
           const outputs = {};
@@ -497,7 +549,7 @@ export async function main(args = process.argv.slice(2)) {
             ['cocoaPods', 'pod', ['--version']], ['fastlane', 'fastlane', ['--version']], ['ruby', 'ruby', ['--version']]]) {
             outputs[key] = await run(command, args, { capture: true, quiet: true });
           }
-          return { node: process.versions.node, easCli: cliVersion, ...iosToolchainVersions(outputs) };
+          return { node: process.versions.node, pnpm: local.pnpmVersion, easCli: cliVersion, ...iosToolchainVersions(outputs) };
         }
       },
     };

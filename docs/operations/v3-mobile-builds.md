@@ -98,6 +98,8 @@ Sources : [Expo et les monorepos](https://docs.expo.dev/guides/monorepos/), [EAS
 
 ## Compilation du paquet partagé sur EAS
 
+Pour exécuter la compilation Android sur l’EC2 existante tout en conservant ce même rapport local, utiliser l’option explicite `--platform android --android-executor aws`. Le Mac ne requiert alors que les contrôles du dépôt et les petits outils d’inspection APK ; la compilation JDK/SDK/NDK s’exécute dans un conteneur distant limité. La préparation, l’authentification temporaire, les réserves et l’état de validation sont détaillés dans [Compilation Android sur EC2](v3-android-ec2-builds.md). Cette option ne modifie pas le mode iOS local ni ses budgets.
+
 Le paquet `@unsaid/contracts` expose sa source TypeScript pour le bundle React Native et `dist/index.js` pour les consommateurs serveur. Expo Router SDK58 construit également un manifeste serveur pendant `EAGER_BUNDLE`, y compris pour Android et iOS. Le répertoire `dist` étant généré et exclu de Git, chaque build EAS, local ou cloud, doit le compiler explicitement après installation.
 
 Le script mobile `eas-build-post-install` exécute `corepack pnpm --filter @unsaid/contracts build` avant le bundling EAS. Il ne déploie aucun service et ne démarre aucun conteneur. Les vérifications locales compilent aussi les contrats, mais leurs fichiers générés ne sont pas une preuve que l’archive cloud en dispose.

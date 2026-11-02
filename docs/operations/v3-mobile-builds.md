@@ -57,3 +57,11 @@ Le script mobile `eas-build-post-install` exécute `corepack pnpm --filter @unsa
 Les premières tentatives du parcours01 au commit `e321dfbb8bf5e20a4b3f275491b322ba16c6f5bd` ont échoué sur ce fichier manquant : Android `a5f5f394-efdc-4617-8869-8cc872034099`, iOS `1699f792-cc82-4191-9680-255f2bc06dd1`. Aucun artefact installable n’a été produit par ces tentatives. Après correction, vérifier à nouveau les deux résultats EAS ; la réussite de l’export local ne les remplace pas.
 
 Référence officielle : [hooks du cycle EAS Build](https://docs.expo.dev/build-reference/npm-hooks/).
+
+## Afficher le simulateur avec Xcode 27
+
+Sur le Mac de validation, Xcode 27.1 utilise **Device Hub**, installé dans `/Applications/Xcode.app/Contents/Applications/DeviceHub.app` (identifiant `com.apple.dt.Devices`). L’ancien `Simulator.app` n’est pas présent : un appareil déclaré `Booted` par `simctl` peut donc fonctionner sans fenêtre visible pour le propriétaire.
+
+Ouvrir Device Hub et sélectionner l’iPhone 17 Pro **iOS 26.4.1**, identifiant `F269C908-AA36-4795-A0DB-98C5F5DB7633`, utilisé pour le parcours 01. Un autre iPhone 17 Pro sous iOS 26.0 existe sur ce Mac ; le nom seul ne suffit pas à sélectionner le bon appareil. Le bouton « Show in Device Hub » ouvre la liste depuis une fenêtre compacte.
+
+Référence Apple : [Device Hub dans Xcode 27](https://developer.apple.com/videos/play/wwdc2026/260/). Cette distinction concerne l’affichage local des essais, pas la compilation : les binaires de l’application restent construits sur EAS.

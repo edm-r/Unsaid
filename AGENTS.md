@@ -30,6 +30,8 @@ The owner explicitly reaffirmed the previous delivery mechanism on 2026-11-01. K
 
 The V3 infrastructure is delivered through `codex/v3-00-infrastructure` and PR #13 into `v3/base`. The server is reached over SSH as `ubuntu`, in `eu-north-1`. API, worker, PostgreSQL, Redis and Caddy run on EC2; HTTPS on the public IP and the encrypted active root disk have been verified. Server configuration, validation evidence, retained migration copies and remaining operational prerequisites are recorded in `docs/operations/v3-staging-server.md`. Check Git/PR state before advancing to the next journey; a prepared PR is not a merged PR.
 
+Journey 02 (private notes and stack 2.3 encrypted offline deposits) was delivered through PR #15 on 2026-11-02 at `4d734071bcd5739cd3054ceacbbcaf6a5f36efbc`. The exact revision passed 360 local checks, 53 AWS integration tests, full Android/iOS builds, 14 native Maestro flows and scoped offline/restart/logout-purge checks. The post-merge launcher verified both artifacts on `origin/v3/base`. Journey 03 starts from that revision on `codex/v3-03-partages`, covering immediate/scheduled sharing and synchronization. See `docs/validation/v3-02-notes-privees.md`; do not restart old failed build attempts from historical sections.
+
 ## Expo has changed — do not trust your training data
 
 Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:

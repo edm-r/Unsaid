@@ -1,0 +1,23 @@
+appId: com.merh.unsaid
+name: V3 03 — Retour système Android dans le choix du partage
+---
+# Android only. Fresh PRIVATE fixture; no confirmation is submitted.
+- runFlow: helpers/find-note.yaml
+- tapOn:
+    id: "note-share-${NOTE_ID}"
+- tapOn: "Programmer le partage"
+- scrollUntilVisible:
+    element:
+      text: "Heure, .*"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Heure, .*"
+- assertVisible: "Choisir l’heure"
+- back
+- assertVisible: "Choisir le moment"
+- assertNotVisible: "Choisir l’heure"
+- back
+- assertVisible: "Notre espace, ouvrir le profil"
+- assertVisible:
+    id: "note-share-${NOTE_ID}"
+    text: "Partager ta note"

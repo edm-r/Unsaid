@@ -21,7 +21,7 @@ const tokens = (): RefreshResponse => ({ accessToken: 'A'.repeat(43), refreshTok
   serverNow: iso(), accessExpiresAt: new Date(Date.now() + 3_600_000).toISOString(), refreshExpiresAt: new Date(Date.now() + 86_400_000).toISOString() });
 function result(key = operationId(), content = 'Private queued note', couple = coupleId): AuthorNoteResponse {
   return { coupleId: couple, version: 1, serverNow: iso(), note: { id: noteId, operationId: key, ownership: 'AUTHOR', visibility: 'PRIVATE',
-    version: 1, excerpt: content, content, shareRequest: null, createdAt: iso(), updatedAt: iso() } };
+    version: 1, excerpt: content, content, shareRequest: null, createdAt: iso(), updatedAt: iso(), revealAt: null, discussionId: null } };
 }
 function deferred<T>() {
   let resolve!: (value: T) => void; let reject!: (error: unknown) => void;

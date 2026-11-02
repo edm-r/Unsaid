@@ -21,6 +21,14 @@ const icons = {
   noteCheck: { source: require('../../../assets/icons/icon-note-check.svg'), width: 24.375, height: 24.375 },
   noteMessage: { source: require('../../../assets/icons/icon-note-message.svg'), width: 15.3, height: 15.3 },
   noteLock: { source: require('../../../assets/icons/icon-note-lock.svg'), width: 17, height: 18.6667 },
+  shareSend: { source: require('../../../assets/icons/icon-share-send.svg'), width: 22, height: 22 },
+  shareCalendar: { source: require('../../../assets/icons/icon-share-calendar.svg'), width: 20.5, height: 22.5 },
+  shareClock: { source: require('../../../assets/icons/icon-share-clock.svg'), width: 20.2583, height: 20.2583 },
+  shareNext: { source: require('../../../assets/icons/icon-share-next.svg'), width: 15.125, height: 15.125 },
+  shareTimeNext: { source: require('../../../assets/icons/icon-share-time-next.svg'), width: 12.375, height: 12.375 },
+  noteScheduled: { source: require('../../../assets/icons/icon-note-scheduled.svg'), width: 18.4167, height: 18.4167 },
+  noteShared: { source: require('../../../assets/icons/icon-note-shared.svg'), width: 13.75, height: 13.75 },
+  noteShare: { source: require('../../../assets/icons/icon-note-share.svg'), width: 15.5556, height: 15.5556 },
 } as const;
 export function Icon({ name, slot = 22 }: { name: keyof typeof icons; slot?: number }) {
   const icon = icons[name];

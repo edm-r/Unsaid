@@ -152,6 +152,15 @@ export class SessionStore {
       throw error;
     }
   }
+  /** Short-lived socket handshake credential, scoped to the mounted session. */
+  async realtimeCredential(generation: number): Promise<string> {
+    this.assertCurrent(generation);
+    if (this.current.status !== 'signedIn') throw new ApiFailure('STALE_SESSION');
+    if (!this.access || this.access.expiresAt <= this.now() + 5_000) await this.refresh();
+    this.assertCurrent(generation);
+    if (this.current.status !== 'signedIn' || !this.access) throw new ApiFailure('STALE_SESSION');
+    return this.access.token;
+  }
   async logout() {
     const generation = this.current.generation;
     if (this.vault) await this.transport('/auth/session/revoke', { method: 'POST', body: { refreshToken: this.vault.refreshToken }, key: this.uuid() });

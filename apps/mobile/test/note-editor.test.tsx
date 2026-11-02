@@ -30,6 +30,16 @@ const editor = (id?: string) => <QueryClientProvider client={client}><NoteEditor
 beforeEach(() => { let operation = 0; jest.spyOn(Crypto, 'randomUUID').mockImplementation(() => `7c6373b3-4aa4-4d4c-91a3-${String(++operation).padStart(12, '0')}`); mockGeneration = 1; mockOnline = true; mockReady = true; mockEnqueue.mockReset().mockResolvedValue(undefined); mockRequest.mockReset(); client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); client.setQueryData(['bootstrap', 1], mockBootstrap); client.setQueryData(notesKey(1, coupleId), { pages: [page()], pageParams: [null] }); });
 afterEach(() => { client.clear(); jest.restoreAllMocks(); });
 
+test('a scheduled note is readable but neither editable nor sendable', async () => {
+  mockRequest.mockResolvedValue({ ...author(), note: { ...author().note, visibility: 'SCHEDULED', revealAt: '2026-11-05T19:00:00.000Z', discussionId: '7c6373b3-4aa4-4d4c-91a3-b97aff41a629' } });
+  await render(editor(noteId));
+  await screen.findByLabelText('Texte de ta note');
+  expect(screen.getByLabelText('Texte de ta note')).toHaveProp('editable', false);
+  expect(screen.getByText(/Le texte et le moment sont définitifs/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Enregistrer les modifications' })).not.toBeOnTheScreen();
+  expect(mockPrevented).toBe(false);
+});
+
 test('a failed read retries quietly even when reachability stays online, then preserves the draft', async () => {
   jest.useFakeTimers();
   try {

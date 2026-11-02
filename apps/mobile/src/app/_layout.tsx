@@ -8,6 +8,9 @@ import { AppProvider, useAuth, useBootstrap } from '@/auth/provider';
 import { Button, Copy, ErrorNotice, Screen } from '@/components/unsaid/ui';
 import { useUnsaidTheme } from '@/theme';
 import { useAction } from '@/features/onboarding/use-action';
+import { useNotesRealtime } from '@/features/notes/realtime';
+
+function NotesRealtime({ coupleId }: { coupleId: string }) { useNotesRealtime(coupleId); return null; }
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 function Navigation() {
@@ -22,10 +25,10 @@ function Navigation() {
   // SDK 58's implicit protected-route fallback uses filesystem route ordering,
   // not the Screen order below. Select the landing route only when a guard fails.
   const authenticatedEntry = bootstrap.data?.gate === 'READY' ? '/space' : '/connection';
-  return <><StatusBar style={scheme === 'dark' ? 'light' : 'dark'} /><Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+  return <>{signedIn && bootstrap.data?.gate === 'READY' && bootstrap.data.couple && <NotesRealtime key={`${auth.snapshot.generation}:${bootstrap.data.couple.id}`} coupleId={bootstrap.data.couple.id} />}<StatusBar style={scheme === 'dark' ? 'light' : 'dark'} /><Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
     <Stack.Protected guard={!signedIn} redirectTo={authenticatedEntry}><Stack.Screen name="index" /><Stack.Screen name="email" /><Stack.Screen name="otp" /></Stack.Protected>
     <Stack.Protected guard={signedIn} redirectTo="/"><Stack.Screen name="connection" /><Stack.Screen name="profile" /></Stack.Protected>
-    <Stack.Protected guard={signedIn && bootstrap.data?.gate === 'READY'} redirectTo={signedIn ? '/connection' : '/'}><Stack.Screen name="space" /><Stack.Screen name="note" /></Stack.Protected>
+    <Stack.Protected guard={signedIn && bootstrap.data?.gate === 'READY'} redirectTo={signedIn ? '/connection' : '/'}><Stack.Screen name="space" /><Stack.Screen name="note" /><Stack.Screen name="discussion" /></Stack.Protected>
   </Stack></>;
 }
 export default function RootLayout() {

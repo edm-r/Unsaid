@@ -1,0 +1,27 @@
+appId: com.merh.unsaid
+name: V3 03 — Retrouver la note synthétique ciblée
+---
+- assertVisible: "Notre espace, ouvrir le profil"
+- assertTrue: ${NOTE_SEARCH_DIRECTION === 'UP' || NOTE_SEARCH_DIRECTION === 'DOWN'}
+- runFlow:
+    when:
+      true: ${NOTE_SEARCH_DIRECTION === 'UP'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "note-card-${NOTE_ID}"
+          direction: UP
+          timeout: 30000
+          speed: 50
+- runFlow:
+    when:
+      true: ${NOTE_SEARCH_DIRECTION === 'DOWN'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "note-card-${NOTE_ID}"
+          direction: DOWN
+          timeout: 30000
+          speed: 50
+- assertVisible:
+    id: "note-card-${NOTE_ID}"

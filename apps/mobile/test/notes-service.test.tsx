@@ -17,11 +17,11 @@ function wrapper({ children }: PropsWithChildren) { return <QueryClientProvider 
 beforeEach(() => { mockGeneration = 1; client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); client.setQueryData(['bootstrap', 1], mockBootstrap); client.setQueryData(notesKey(1, coupleId), { pages: [page()], pageParams: [null] }); });
 afterEach(() => client.clear());
 
-test.each(['read', 'save', 'request'] as const)('a %s completed after unmount cannot retain a private result or update the collection', async (kind) => {
+test.each(['read', 'save', 'request', 'share', 'schedule'] as const)('a %s completed after unmount cannot retain a private result or update the collection', async (kind) => {
   const delayed = deferred<unknown>(); mockRequest.mockReturnValue(delayed.promise);
   const { result, unmount } = await renderHook(() => useNoteService(coupleId), { wrapper });
   const initial = client.getQueryData(notesKey(1, coupleId));
-  const operation = kind === 'read' ? result.current.read(noteId) : kind === 'save' ? result.current.save(undefined, 'Texte', undefined, 'key') : result.current.requestShare(noteId, 'key');
+  const operation = kind === 'read' ? result.current.read(noteId) : kind === 'save' ? result.current.save(undefined, 'Texte', undefined, 'key') : kind === 'share' ? result.current.share(noteId, 1, 'key') : kind === 'schedule' ? result.current.schedule(noteId, { expectedVersion: 1, localDateTime: '2026-11-05T20:00', timeZone: 'Europe/Paris', offsetMinutes: 60, revealAt: '2026-11-05T19:00:00.000Z' }, 'key') : result.current.requestShare(noteId, 'key');
   const failure = operation.catch((error: unknown) => error);
   await unmount();
   await act(async () => delayed.resolve(kind === 'request' ? { coupleId, version: 2, serverNow: now, note: partner } : author()));
@@ -57,7 +57,7 @@ test('the live list loads subsequent pages using only its server cursor and reje
   await waitFor(() => expect(result.current.data!.pages).toHaveLength(2));
   expect(result.current.hasNextPage).toBe(false);
   expect(result.current.error).toBeNull();
-  mockRequest.mockResolvedValue({ ...page([{ ...partner, content: 'PRIVATE' } as typeof partner], 2) });
+  mockRequest.mockResolvedValue({ ...page([{ ...partner, content: 'PRIVATE' } as unknown as typeof partner], 2) });
   await act(async () => { await result.current.refetch(); });
   await waitFor(() => expect(result.current.error).toMatchObject({ code: 'INVALID_RESPONSE' }));
   expect(result.current.data!.pages[0].items[0]).not.toHaveProperty('content');

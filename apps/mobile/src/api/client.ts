@@ -24,6 +24,7 @@ const publicCodes = new Set<ApiErrorCode>([
   'COUPLE_NOT_READY', 'COUPLE_ACCESS_REVOKED', 'RATE_LIMITED', 'SERVICE_UNAVAILABLE',
   'NOT_FOUND', 'REQUEST_FAILED',
   'NOTE_UNAVAILABLE', 'NOTE_ACTION_FORBIDDEN', 'NOTE_VERSION_CONFLICT', 'NOTE_NOT_EDITABLE',
+  'NOTE_NOT_SHAREABLE', 'SCHEDULE_NOT_FUTURE', 'SCHEDULE_TIME_INVALID', 'DISCUSSION_UNAVAILABLE',
 ]);
 
 export type RequestOptions = { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; token?: string; key?: string };
@@ -92,6 +93,10 @@ export function errorMessage(error: unknown): string {
     case 'NOTE_ACTION_FORBIDDEN': return 'Cette action n’est pas disponible pour cette note.';
     case 'NOTE_VERSION_CONFLICT': return 'Cette note a été modifiée ailleurs. Recharge sa version actuelle avant de la modifier.';
     case 'NOTE_NOT_EDITABLE': return 'Cette note ne peut plus être modifiée.';
+    case 'NOTE_NOT_SHAREABLE': return 'Cette note est déjà partagée ou programmée. Actualise ton espace.';
+    case 'SCHEDULE_NOT_FUTURE': return 'Choisis une date et une heure à venir.';
+    case 'SCHEDULE_TIME_INVALID': return 'Cette heure ne correspond pas au fuseau choisi. Choisis à nouveau le moment du partage.';
+    case 'DISCUSSION_UNAVAILABLE': return 'Cette discussion n’est pas accessible. Retrouve tes notes dans votre espace.';
     default: return 'La demande n’a pas abouti. Réessaie.';
   }
 }

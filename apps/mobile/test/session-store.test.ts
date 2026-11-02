@@ -23,6 +23,28 @@ test('stores only refresh secrets, never the access token', async () => {
   expect(JSON.parse(value()!)).toEqual({ refreshToken: tokens.refreshToken });
   expect(store.snapshot().status).toBe('signedIn');
 });
+
+test('socket credentials are memory-only and never escape a previous session generation', async () => {
+  const { store, value } = setup(jest.fn());
+  await store.accept(tokens);
+  expect(await store.realtimeCredential(0)).toBe(tokens.accessToken);
+  expect(value()).not.toContain(tokens.accessToken);
+  await store.forget();
+  await expect(store.realtimeCredential(0)).rejects.toMatchObject({ code: 'STALE_SESSION' });
+  await expect(store.realtimeCredential(1)).rejects.toMatchObject({ code: 'STALE_SESSION' });
+});
+
+test('an in-flight socket refresh cannot authenticate after logout', async () => {
+  const waiting = deferred<RefreshResponse>();
+  const { store } = setup(jest.fn().mockReturnValue(waiting.promise));
+  await store.accept({ ...tokens, accessExpiresAt: new Date(now - 1).toISOString() });
+  const pending = store.realtimeCredential(0).catch((error: unknown) => error);
+  await Promise.resolve(); await Promise.resolve();
+  await store.forget();
+  waiting.resolve(tokens);
+  expect(await pending).toMatchObject({ code: 'STALE_SESSION' });
+  expect(store.snapshot().status).toBe('signedOut');
+});
 test('does not open a session when secure storage rejects the write', async () => {
   const { store, storage } = setup(jest.fn());
   jest.mocked(storage.set).mockRejectedValue(new Error('native failure'));

@@ -123,3 +123,50 @@ test('large text keeps the brand graphic intact while the space content continue
   await userEvent.setup().press(screen.getByRole('button', { name: 'Notre espace, ouvrir le profil' }));
   expect(router.push).toHaveBeenCalledWith('/profile');
 });
+
+test('explicit sharing retries its uncertain operation once and opens the confirmed discussion', async () => {
+  const original = mockTransport.getMockImplementation()!;
+  const discussionId = '7c6373b3-4aa4-4d4c-91a3-b97aff41a629';
+  const writes: { key: string; body: unknown }[] = [];
+  mockTransport.mockImplementation(async (path: string, options: { key: string; body: unknown }) => {
+    if (path.endsWith('/share')) {
+      writes.push(options);
+      if (writes.length === 1) throw new ApiFailure('NETWORK_UNAVAILABLE');
+      return { ...author(), version: 2, note: { ...author().note, version: 2, visibility: 'SHARED', discussionId, revealAt: now } };
+    }
+    return original(path, options);
+  });
+  await openSpace();
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Partager ta note' }));
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Partager maintenant' }));
+  await screen.findByText('Connexion indisponible. Vérifie ton réseau et réessaie.');
+  expect(router.push).not.toHaveBeenCalled();
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Partager maintenant' }));
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith({ pathname: '/discussion', params: { coupleId, discussionId } }));
+  expect(writes).toHaveLength(2);
+  expect(writes[1]).toEqual(writes[0]);
+  expect(writes[0].body).toEqual({ expectedVersion: 1 });
+});
+
+test('a scheduled mutation keeps its confirmation mounted after the cached card changes', async () => {
+  const original = mockTransport.getMockImplementation()!;
+  const writes: { key: string; body: { expectedVersion: number; revealAt: string } }[] = [];
+  mockTransport.mockImplementation(async (path: string, options: typeof writes[number]) => {
+    if (path.endsWith('/schedule')) {
+      writes.push(options);
+      return { ...author(), version: 2, note: { ...author().note, version: 2, visibility: 'SCHEDULED', discussionId: '7c6373b3-4aa4-4d4c-91a3-b97aff41a629', revealAt: options.body.revealAt } };
+    }
+    return original(path, options);
+  });
+  await openSpace();
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Partager ta note' }));
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Programmer le partage' }));
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Programmer le partage' }));
+  await screen.findByText('Le partage est programmé');
+  expect(writes).toHaveLength(1);
+  expect(writes[0].body.expectedVersion).toBe(1);
+  expect(router.push).not.toHaveBeenCalled();
+  await userEvent.setup().press(screen.getAllByRole('button', { name: 'Fermer' })[0]);
+  await screen.findByText('Prévu');
+  expect(screen.queryByRole('button', { name: 'Partager ta note' })).not.toBeOnTheScreen();
+});

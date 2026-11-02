@@ -1,5 +1,5 @@
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { authorNoteResponseSchema, noteCardResponseSchema, notesPageSchema, type AuthorNoteResponse, type Bootstrap, type NoteCardResponse } from '@unsaid/contracts';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { authorNoteResponseSchema, discussionResponseSchema, noteCardResponseSchema, notesPageSchema, type AuthorNoteResponse, type Bootstrap, type DiscussionResponse, type NoteCardResponse, type ScheduleNoteInput } from '@unsaid/contracts';
 import { useEffect, useRef } from 'react';
 import type { z } from 'zod';
 import { ApiFailure } from '@/api/client';
@@ -88,5 +88,38 @@ export function useNoteService(coupleId: string) {
       const result = parsed(noteCardResponseSchema, value, coupleId);
       await confirmed(result, false); return result;
     },
+    async share(noteId: string, expectedVersion: number, key: string) {
+      check(); const value = await scope.session.request(`${base}/${encodeURIComponent(noteId)}/share`, { method: 'POST', key, body: { expectedVersion } }); check();
+      const result = parsed(authorNoteResponseSchema, value, coupleId);
+      await confirmed(result, false); return result;
+    },
+    async schedule(noteId: string, input: ScheduleNoteInput, key: string) {
+      check(); const value = await scope.session.request(`${base}/${encodeURIComponent(noteId)}/schedule`, { method: 'POST', key, body: input }); check();
+      const result = parsed(authorNoteResponseSchema, value, coupleId);
+      await confirmed(result, false); return result;
+    },
   };
+}
+
+export function useDiscussion(coupleId: string, discussionId: string) {
+  const scope = useNoteScope(coupleId);
+  return useQuery({
+    queryKey: ['discussion', scope.generation, coupleId, discussionId],
+    queryFn: async () => {
+      if (!scope.isCurrent()) throw new ApiFailure('STALE_SESSION');
+      const value = await scope.session.request(`/couples/${encodeURIComponent(coupleId)}/discussions/${encodeURIComponent(discussionId)}`);
+      if (!scope.isCurrent()) throw new ApiFailure('STALE_SESSION');
+      const response = parsed(discussionResponseSchema, value, coupleId);
+      if (response.discussion.id !== discussionId) throw new ApiFailure('INVALID_RESPONSE');
+      return response;
+    },
+    enabled: scope.allowed, gcTime: 0, retry: false,
+    refetchInterval: (query) => query.state.error ? 30_000 : 2_000,
+    refetchIntervalInBackground: false,
+    structuralSharing: (previous, incoming) => {
+      const old = previous as DiscussionResponse | undefined;
+      const next = incoming as DiscussionResponse;
+      return old && (old.version > next.version || (old.version === next.version && old.serverNow > next.serverNow)) ? old : next;
+    },
+  });
 }

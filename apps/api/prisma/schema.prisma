@@ -23,6 +23,13 @@ enum CoupleStatus {
 
 enum NoteVisibility {
   PRIVATE
+  SCHEDULED
+  SHARED
+}
+
+enum NoteOutboxKind {
+  CHANGE
+  REVEAL
 }
 
 model User {
@@ -187,8 +194,19 @@ model Note {
   createdAt    DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime       @updatedAt @db.Timestamptz(3)
   shareRequest NoteShareRequest?
+  revealAt     DateTime? @db.Timestamptz(3)
+  sharedAt     DateTime? @db.Timestamptz(3)
+  sharingKey String? @db.Uuid
+  sharingRequestDigest String? @db.Char(64)
+  scheduledLocalDateTime String? @db.VarChar(16)
+  scheduledTimeZone String? @db.VarChar(100)
+  scheduledOffsetMinutes Int?
+  discussion Discussion?
+  outbox NoteOutbox[]
 
   @@unique([id, coupleId])
+  @@unique([authorUserId, sharingKey])
+  @@index([visibility, revealAt])
   @@index([coupleId, createdAt, id])
 }
 
@@ -197,6 +215,7 @@ model NoteShareRequest {
   coupleId        String   @db.Uuid
   note            Note     @relation(fields: [noteId, coupleId], references: [id, coupleId], onDelete: Cascade)
   requesterUserId String   @db.Uuid
+  resolvedAt DateTime? @db.Timestamptz(3)
   createdAt       DateTime @default(now()) @db.Timestamptz(3)
 
   @@unique([noteId, coupleId])
@@ -213,4 +232,38 @@ model NoteCreationReceipt {
   createdAt     DateTime @default(now()) @db.Timestamptz(3)
 
   @@id([authorUserId, key])
+}
+
+
+model Discussion {
+  id String @id @default(uuid()) @db.Uuid
+  noteId String @unique @db.Uuid
+  coupleId String @db.Uuid
+  note Note @relation(fields: [noteId, coupleId], references: [id, coupleId], onDelete: Cascade)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  openedAt DateTime @db.Timestamptz(3)
+  outbox NoteOutbox[]
+  @@unique([noteId, coupleId])
+  @@unique([id, coupleId])
+}
+
+// No content, recipients or credentials. PostgreSQL remains authoritative if
+// Redis is lost; processing and publishing can repeat without re-sharing.
+model NoteOutbox {
+  id String @id @default(uuid()) @db.Uuid
+  noteId String @db.Uuid
+  coupleId String @db.Uuid
+  note Note @relation(fields: [noteId, coupleId], references: [id, coupleId], onDelete: Cascade)
+  discussionId String? @db.Uuid
+  discussion Discussion? @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+  kind NoteOutboxKind
+  dueAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  availableAt DateTime @default(now()) @db.Timestamptz(3)
+  leaseId String? @db.Uuid
+  leaseUntil DateTime? @db.Timestamptz(3)
+  attempts Int @default(0)
+  @@index([completedAt, availableAt])
+  @@index([completedAt, dueAt])
 }

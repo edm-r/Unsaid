@@ -12,3 +12,18 @@ Les SVG sont les exports Figma originaux, conservés sans modification du tracé
 | `icon-note-lock.svg` | [291:731](https://www.figma.com/design/dxjmrp6M7u3RjLW2S9v2MJ/Unsaid?node-id=291-731) | 17 × 18,6667 | 20 × 20 | `#76606F` |
 
 Exportés le 2 novembre 2026 depuis les instances du parcours et les variantes de carte utilisées par le storyboard corrigé `303:718`. Les snippets Code Connect référencent des composants Simple Design System absents de cette application React Native ; les exports vectoriels exacts sont utilisés à leur place. Les URL temporaires de téléchargement ne sont pas des sources d’exécution.
+
+## Partage — V3
+
+| Fichier | Nœud ou panneau source | Dimensions racine | Slot |
+| --- | --- | --- | --- |
+| `icon-share-send.svg` | `247:924`, choix Partager maintenant | 22 × 22 | 24 |
+| `icon-share-calendar.svg` | `61:23`, instance du choix Programmer | 20,5 × 22,5 | 24 |
+| `icon-share-clock.svg` | `248:599`, heure locale | 20,2583 × 20,2583 | 22 |
+| `icon-share-next.svg` | `248:405`, mois suivant | 15,125 × 15,125 | 22 |
+| `icon-share-time-next.svg` | `248:604`, ouverture du choix horaire | 12,375 × 12,375 | 18 |
+| `icon-note-share.svg` | `291:708`, action Partager | 15,5556 × 15,5556 | 20 |
+| `icon-note-scheduled.svg` | `291:716`, action Prévu | 18,4167 × 18,4167 | 20 |
+| `icon-note-shared.svg` | `291:721`, discussion ouverte | 13,75 × 13,75 | 20 |
+
+Exports originaux du 2 novembre 2026, centrés par `Icon` dans leurs slots et sans redimensionnement du dessin. Les icônes existantes Retour, Fermer, message et cadenas sont réutilisées dans leurs slots identiques.

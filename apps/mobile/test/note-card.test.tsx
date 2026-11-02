@@ -10,15 +10,41 @@ beforeEach(() => { let operation = 0; jest.spyOn(Crypto, 'randomUUID').mockImple
 const originalWindow = Dimensions.get('window');
 afterEach(async () => { await act(async () => Dimensions.set({ window: originalWindow })); jest.restoreAllMocks(); });
 
-test('an author sees the excerpt and opens editing without a personal initial or a fake sharing action', async () => {
-  const rendered = await render(<NoteCard online note={author().note} coupleId={coupleId} partnerName="Soleil" requestShare={jest.fn()} />);
+test('an author sees the excerpt, opens editing and explicitly opens sharing', async () => {
+  const share = jest.fn();
+  const rendered = await render(<NoteCard online note={author().note} coupleId={coupleId} partnerName="Soleil" requestShare={jest.fn()} onShare={share} />);
   expect(screen.getByText('Ces mots restent privés.')).toBeVisible();
   expect(screen.queryByText('D')).not.toBeOnTheScreen();
-  expect(screen.queryByText('Partager')).not.toBeOnTheScreen();
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Partager ta note' }));
+  expect(share).toHaveBeenCalledTimes(1);
   await userEvent.setup().press(screen.getByRole('button', { name: 'Modifier ta note : Ces mots restent privés.' }));
   expect(router.push).toHaveBeenCalledWith({ pathname: '/note', params: { coupleId, noteId } });
   await rendered.rerender(<NoteCard online note={{ ...author().note, shareRequest: { status: 'PENDING', requestedAt: now } }} coupleId={coupleId} partnerName="Soleil" requestShare={jest.fn()} />);
   expect(screen.getByRole('button', { name: 'Modifier ta note : Ces mots restent privés., Soleil demande le partage' })).toBeVisible();
+});
+
+test('scheduled text remains hidden to the partner while the author can only read its frozen note', async () => {
+  const request = jest.fn();
+  const revealAt = '2026-11-05T19:00:00.000Z';
+  const rendered = await render(<NoteCard online note={{ ...partner, visibility: 'SCHEDULED', revealAt }} coupleId={coupleId} partnerName="Soleil" requestShare={request} />);
+  expect(screen.getByText('Partage programmé')).toBeVisible();
+  expect(screen.queryByText(author().note.excerpt)).not.toBeOnTheScreen();
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Demander le partage de la note de Soleil' }));
+  expect(request).toHaveBeenCalledTimes(1);
+  await rendered.rerender(<NoteCard online note={{ ...author().note, visibility: 'SCHEDULED', revealAt }} coupleId={coupleId} partnerName="Soleil" requestShare={request} />);
+  expect(screen.queryByRole('button', { name: 'Partager ta note' })).not.toBeOnTheScreen();
+  expect(screen.getByText('Prévu')).toBeVisible();
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Consulter la note programmée' }));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/note', params: { coupleId, noteId } });
+});
+
+test('a revealed partner card exposes its excerpt and opens the real discussion instead of requesting again', async () => {
+  const discussionId = '7c6373b3-4aa4-4d4c-91a3-b97aff41a629';
+  await render(<NoteCard online note={{ ...partner, visibility: 'SHARED', excerpt: 'Révélé maintenant', discussionId }} coupleId={coupleId} partnerName="Soleil" requestShare={jest.fn()} />);
+  expect(screen.getByText('Révélé maintenant')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Demander/ })).not.toBeOnTheScreen();
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Ouvrir la discussion' }));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/discussion', params: { coupleId, discussionId } });
 });
 test('a partner sees only its nickname/signal and retries the same request after network loss', async () => {
   const request = jest.fn().mockRejectedValueOnce(new ApiFailure('NETWORK_UNAVAILABLE')).mockResolvedValueOnce(undefined);

@@ -1,0 +1,27 @@
+appId: com.merh.unsaid
+name: V3 03 — Sélection bornée dans une colonne horaire observée
+---
+- evalScript: ${output.timeValueFound = false; output.timeValueSwipes = 0}
+- runFlow:
+    when:
+      visible: ${TIME_VALUE_LABEL}
+    commands:
+      - evalScript: ${output.timeValueFound = true}
+- repeat:
+    while:
+      true: ${!output.timeValueFound && output.timeValueSwipes < 24}
+    commands:
+      - swipe:
+          start: ${TIME_SWIPE_START}
+          end: ${TIME_SWIPE_END}
+          duration: 500
+      - evalScript: ${output.timeValueSwipes += 1}
+      - runFlow:
+          when:
+            visible: ${TIME_VALUE_LABEL}
+          commands:
+            - evalScript: ${output.timeValueFound = true}
+- assertVisible: ${TIME_VALUE_LABEL}
+- tapOn:
+    text: ${TIME_VALUE_LABEL}
+    retryTapIfNoChange: false

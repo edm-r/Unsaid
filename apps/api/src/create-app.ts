@@ -5,6 +5,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Request, Response, NextFunction } from 'express';
 import { AppModule } from './app.module.js';
 import { SafeExceptionFilter } from './common/safe-exception.filter.js';
+import { NotesRealtimeService } from './realtime/notes-realtime.service.js';
 
 export async function createApp() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -22,5 +23,6 @@ export async function createApp() {
   });
   app.useGlobalFilters(new SafeExceptionFilter());
   app.enableShutdownHooks();
+  app.get(NotesRealtimeService).attach(app.getHttpServer());
   return app;
 }

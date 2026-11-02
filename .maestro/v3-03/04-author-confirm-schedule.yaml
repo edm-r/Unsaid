@@ -1,0 +1,61 @@
+appId: com.merh.unsaid
+name: V3 03 — Heure explicite, confirmation et note figée
+---
+# Supply swipe points only after observing both native column bounds in flow03.
+- assertVisible: "Choisir l’heure"
+- runFlow:
+    file: helpers/select-time-value.yaml
+    env:
+      TIME_VALUE_LABEL: "${HOUR} heures"
+      TIME_SWIPE_START: ${HOUR_SWIPE_START}
+      TIME_SWIPE_END: ${HOUR_SWIPE_END}
+- runFlow:
+    file: helpers/select-time-value.yaml
+    env:
+      TIME_VALUE_LABEL: "${MINUTE} minutes"
+      TIME_SWIPE_START: ${MINUTE_SWIPE_START}
+      TIME_SWIPE_END: ${MINUTE_SWIPE_END}
+- tapOn: "Choisir cette heure"
+- assertVisible: "Choisir le moment"
+- assertVisible: "Heure, ${HOUR}:${MINUTE}"
+- runFlow:
+    when:
+      visible: "Cette heure a lieu deux fois dans .*"
+    commands:
+      - tapOn: ${OCCURRENCE_LABEL}
+- assertVisible: 'La programmation est définitive et ne peut pas être annulée\.'
+- takeScreenshot: schedule-before-confirmation
+- scrollUntilVisible:
+    element:
+      text: "Programmer le partage"
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    text: "Programmer le partage"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Le partage est programmé"
+    timeout: 25000
+- assertVisible: ${CONFIRMATION_LABEL}
+- takeScreenshot: schedule-confirmed
+- tapOn:
+    text: "Fermer"
+    below: "La note sera partagée automatiquement.*"
+- assertVisible: "Notre espace, ouvrir le profil"
+- runFlow: helpers/find-note.yaml
+- assertVisible:
+    id: "note-share-${NOTE_ID}"
+    text: "Consulter la note programmée"
+- tapOn:
+    id: "note-open-${NOTE_ID}"
+- extendedWaitUntil:
+    visible: 'Partage programmé le .*Le texte et le moment sont définitifs\.'
+    timeout: 15000
+- assertVisible: ${NOTE_BODY}
+- assertNotVisible: "Enregistrer les modifications"
+- assertNotVisible: "Déposer la note"
+- takeScreenshot: scheduled-note-frozen
+- tapOn:
+    text: "Retour"
+    above: "Texte de ta note.*"
+- assertVisible: "Notre espace, ouvrir le profil"

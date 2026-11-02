@@ -1,5 +1,21 @@
 # Validation V3 — parcours 02 : dépôt privé et demande de partage
 
+## Livraison finale de la stack 2.3
+
+**PR #15 fusionnée le 2 novembre 2026 à 17:55 UTC**, révision `4d734071bcd5739cd3054ceacbbcaf6a5f36efbc`. Cette section remplace les états provisoires des relevés historiques ci-dessous. La branche distante `v3/base` contient exactement cette révision ; le lanceur après fusion a terminé ses vérifications et enregistré `status: finished`, `candidate: false`, sans erreur.
+
+- Lint, typecheck et **360 tests** depuis le checkout GitHub isolé : 122 API, 149 mobile, 65 Node, 24 Python. **53 intégrations AWS** réussies, backend déployé sur la même révision, HTTPS live/ready 200.
+- APK issu d’une compilation EAS locale complète sur EC2, tentative `54229a29-0d2c-4ee9-81be-871c178821c5`, 130426014 octets, SHA-256 `b7ffd21e7beec8dd259bbac9ba82b98cad542ac610a19c76269711ea8602ac8e`.
+- Application iOS Simulator issue d’une compilation EAS locale complète sur Mac/Xcode, tentative `0789bb72-2134-4676-8b84-bee654349891`, archive 18948454 octets, SHA-256 `96119bfdb3c85977b9d590165a8e5612142912e94503885b5d1a7a2c42945e60`. Le premier préflight refusé pour espace insuffisant reste un échec distinct.
+- Les deux artefacts sont installés en mise à jour, sessions conservées, empreintes vérifiées. **14 scénarios Maestro réussis** sur les binaires complets : dépôt/édition, demandes dans les deux sens, brouillon perdu après fermeture, redémarrage, retour système, texte long et navigation.
+- Android : dépôt hors réseau, arrêt/réouverture, UUID stable, reprise automatique avec exactement une note/un reçu/un incrément de collection. Nouvelle exécution à police 1,5 réussie et relue visuellement ; radios, police et thème restaurés.
+- iOS : indisponibilité API bornée par watchdog, dépôt puis redémarrage, UUID stable, reprise automatique unique ; contrôle sombre et grande police. La base native est réellement chiffrée, illisible sans clé, et marquée exclue des sauvegardes par Foundation. Cela ne constitue pas un essai physique de restauration iCloud.
+- iOS : annulation de la déconnexion conserve l’entrée en attente ; confirmation la purge. Après retour du réseau, déconnexion et reconnexion au même compte, l’entrée reste absente. Quatre checkpoints serveur concordent, aucun reçu ni note pour cette opération purgée. Le code de test autorisé n’a transité que par les pipes privés et la saisie native.
+
+Les preuves privées sont conservées sous `~/.codex/tmp/unsaid/v3/native-4d73407/`, les rapports communs sous `.git/unsaid-builds/4d734071bcd5739cd3054ceacbbcaf6a5f36efbc/`. La réexécution après fusion a vérifié commit, configuration et SHA-256 avant de réutiliser ces deux compilations complètes. La revue indépendante du cas de purge concurrente a conclu après reproduction qu’aucune nouvelle session ne peut s’intercaler avant la fin du nettoyage sérialisé.
+
+## Relevés historiques avant la livraison finale
+
 État au 2 novembre 2026 : **adaptation à la stack2.3 en cours. Les dépôts hors ligne utilisent désormais une file locale chiffrée et une reprise automatique ; les nouvelles compilations, intégrations AWS et validations natives sont requises avant fusion. Les preuves historiques ci-dessous ne valident pas cette nouvelle fonctionnalité.** Branche `codex/v3-02-notes-privees`, créée depuis `v3/base` à `e7b64e9a478c94a705ca880be201e91ea27e7b0a` après le parcours01. [PR #15 en brouillon](https://github.com/edm-r/Unsaid/pull/15).
 
 ## Périmètre

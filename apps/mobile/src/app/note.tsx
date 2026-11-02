@@ -30,6 +30,7 @@ export function NoteEditor({ coupleId, noteId, serverNow }: { coupleId: string; 
   const [expectedVersion, setExpectedVersion] = useState<number>();
   const [createdAt, setCreatedAt] = useState(serverNow);
   const [finished, setFinished] = useState(false);
+  const [frozen, setFrozen] = useState<string | null>(null);
   const form = useForm<CreateNoteInput>({ resolver: zodResolver(createNoteSchema), defaultValues: { content: '' }, mode: 'onChange' });
   const { reset } = form;
   const content = useWatch({ control: form.control, name: 'content' });
@@ -52,6 +53,7 @@ export function NoteEditor({ coupleId, noteId, serverNow }: { coupleId: string; 
       if (!active || !serviceRef.current.isCurrent()) return;
       loadFailures.current = 0;
       setOriginal(result.note.content); setExpectedVersion(result.note.version); setCreatedAt(result.note.createdAt);
+      setFrozen(result.note.visibility === 'PRIVATE' ? null : result.note.visibility === 'SCHEDULED' && result.note.revealAt ? `Partage programmé le ${noteDate(result.note.revealAt, true)}. Le texte et le moment sont définitifs.` : 'Cette note a été partagée et ne peut plus être modifiée.');
       reset({ content: result.note.content }); setLoaded(true);
     }).catch((error: unknown) => { if (active && serviceRef.current.isCurrent()) setLoadError(error); });
     return () => { active = false; };
@@ -75,7 +77,7 @@ export function NoteEditor({ coupleId, noteId, serverNow }: { coupleId: string; 
     { text: 'Recharger', style: 'destructive', onPress: () => { action.clearError(); setLoadError(null); setLoaded(false); setAttempt((value) => value + 1); } },
   ]);
   const submit = form.handleSubmit(({ content: text }) => {
-    if (!service.isCurrent() || (!!noteId && !outbox.online)) return;
+    if (!service.isCurrent() || frozen || (!!noteId && !outbox.online)) return;
     void action.run(JSON.stringify([coupleId, noteId, expectedVersion, text]), async (key) => {
       if (noteId) await service.save(noteId, text, expectedVersion, key);
       else await outbox.enqueueNote(text, key);
@@ -84,12 +86,13 @@ export function NoteEditor({ coupleId, noteId, serverNow }: { coupleId: string; 
       setFinished(true); reset({ content: '' }); disablePrevention(); leave();
     });
   });
-  const showSave = loaded && content.trim().length > 0 && !unavailable && !conflict;
+  const showSave = loaded && content.trim().length > 0 && !frozen && !unavailable && !conflict;
   return <NotesFrame editor>
     <View style={{ height: 64, paddingHorizontal: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><IconButton name="back" label="Retour" onPress={leave} /><Copy variant="small" muted>{noteId ? 'Ta note' : 'Nouvelle note'}</Copy></View>
     {!loaded ? <View style={{ flex: 1, padding: 24, gap: 20 }}>{!outbox.online || isTemporaryFailure(loadError) ? <Copy variant="small" muted>Cette note est disponible en ligne.</Copy> : loadError ? <><ErrorNotice error={loadError} /><Button label="Réessayer" onPress={() => { setLoadError(null); setAttempt((value) => value + 1); }} /></> : <ActivityIndicator color={colors.primary} accessibilityLabel="Chargement de la note" />}</View> : <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ marginBottom: showSave ? 112 : 0 }} contentContainerStyle={{ flexGrow: 1, paddingTop: 24, paddingHorizontal: 24, paddingBottom: 24, gap: 20 }}>
       <Copy variant="caption" muted>{noteDate(createdAt, true)}</Copy>
-      <Controller control={form.control} name="content" render={({ field: { value, onChange, onBlur } }) => <TextInput accessibilityLabel="Texte de ta note" multiline value={value} onChangeText={onChange} onBlur={onBlur} editable={!action.busy && !uncertain && !unavailable} maxLength={NOTE_CONTENT_MAX_LENGTH} placeholder="Écris ce qui te vient…" placeholderTextColor={colors.muted} selectionColor={colors.primary} textAlignVertical="top" scrollEnabled={false} style={{ fontFamily: fontFamily.regular, fontSize: value ? 19 : 22, lineHeight: value ? 31 : 34, color: colors.text, padding: 0, minHeight: 160 }} /> } />
+      {frozen && <Copy variant="small" muted>{frozen}</Copy>}
+      <Controller control={form.control} name="content" render={({ field: { value, onChange, onBlur } }) => <TextInput accessibilityLabel="Texte de ta note" multiline value={value} onChangeText={onChange} onBlur={onBlur} editable={!frozen && !action.busy && !uncertain && !unavailable} maxLength={NOTE_CONTENT_MAX_LENGTH} placeholder="Écris ce qui te vient…" placeholderTextColor={colors.muted} selectionColor={colors.primary} textAlignVertical="top" scrollEnabled={false} style={{ fontFamily: fontFamily.regular, fontSize: value ? 19 : 22, lineHeight: value ? 31 : 34, color: colors.text, padding: 0, minHeight: 160 }} /> } />
       {content.length >= NOTE_CONTENT_MAX_LENGTH && <Copy variant="small" muted>La limite de 10 000 caractères est atteinte.</Copy>}
       {form.formState.errors.content && content.trim().length > 0 && <Copy variant="small" accessibilityRole="alert" style={{ color: colors.error }}>Ce texte contient un caractère non pris en charge.</Copy>}
       <ErrorNotice error={isTemporaryFailure(action.error) ? null : action.error} />

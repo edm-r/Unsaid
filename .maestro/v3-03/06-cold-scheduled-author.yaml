@@ -1,0 +1,25 @@
+appId: com.merh.unsaid
+name: V3 03 — Programmation retrouvée avant échéance
+---
+# Run only while PostgreSQL confirms revealAt > now, with enough remaining time.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Notre espace, ouvrir le profil"
+    timeout: 25000
+- runFlow: helpers/find-note.yaml
+- assertVisible:
+    id: "note-share-${NOTE_ID}"
+    text: "Consulter la note programmée"
+- tapOn:
+    id: "note-open-${NOTE_ID}"
+- extendedWaitUntil:
+    visible: 'Partage programmé le .*Le texte et le moment sont définitifs\.'
+    timeout: 15000
+- assertVisible: ${NOTE_BODY}
+- assertNotVisible: "Enregistrer les modifications"
+- assertNotVisible: "Déposer la note"
+- takeScreenshot: scheduled-restored
+- tapOn:
+    text: "Retour"
+    above: "Texte de ta note.*"

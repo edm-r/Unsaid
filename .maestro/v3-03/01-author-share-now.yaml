@@ -1,0 +1,31 @@
+appId: com.merh.unsaid
+name: V3 03 — Partage immédiat auteur et discussion réelle
+---
+- runFlow: helpers/find-note.yaml
+- assertVisible:
+    id: "note-share-${NOTE_ID}"
+    text: "Partager ta note"
+- tapOn:
+    id: "note-share-${NOTE_ID}"
+- assertVisible: "Partager ta note"
+- assertVisible: "Programmer le partage"
+- takeScreenshot: share-choice
+- tapOn:
+    text: "Partager maintenant"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: shared-note-content
+      text: ${NOTE_BODY}
+    timeout: 25000
+- assertVisible:
+    id: discussion-content
+- assertNotVisible: "Enregistrer les modifications"
+- takeScreenshot: author-shared-discussion
+- tapOn: "Retour"
+- assertVisible: "Notre espace, ouvrir le profil"
+- runFlow: helpers/find-note.yaml
+- assertVisible:
+    id: "note-open-${NOTE_ID}"
+- assertNotVisible:
+    id: "note-share-${NOTE_ID}"

@@ -22,3 +22,20 @@ test('pagination deduplicates boundaries and preserves the newest collection rep
   const data: NotesData = { pages: [page([first], 3), page([partner, older], 2)], pageParams: [null, noteId] };
   expect(noteCards(data)).toEqual([first, older]);
 });
+
+test('deadline revelation wins over an older response even before the worker increments the collection version', () => {
+  const discussionId = '7c6373b3-4aa4-4d4c-91a3-b97aff41a629';
+  const hidden: NotesData = { pages: [{ ...page([{ ...partner, visibility: 'SCHEDULED', revealAt: now }], 3), serverNow: '2026-11-02T12:42:59.000Z' }], pageParams: [null] };
+  const visible: NotesData = { pages: [page([{ ...partner, visibility: 'SHARED', excerpt: 'Révélé', discussionId, revealAt: now }], 3)], pageParams: [null] };
+  expect(noteCards(reconcileNotes(hidden, visible))[0]).toHaveProperty('visibility', 'SHARED');
+  expect(noteCards(reconcileNotes(visible, hidden))[0]).toHaveProperty('visibility', 'SHARED');
+  expect(noteCards({ pages: [...visible.pages, ...hidden.pages], pageParams: [null, noteId] })[0]).toHaveProperty('visibility', 'SHARED');
+});
+
+test('a revealed partner detail never retains full content or operation IDs in the card cache', () => {
+  const note = { ...partner, visibility: 'SHARED' as const, excerpt: 'Aperçu', content: 'Corps entier', operationId: 'private-op', discussionId: '7c6373b3-4aa4-4d4c-91a3-b97aff41a629' };
+  const result = applyNote(undefined, { coupleId: page().coupleId, version: 2, serverNow: now, note }, true);
+  expect(noteCards(result)[0]).not.toHaveProperty('content');
+  expect(noteCards(result)[0]).not.toHaveProperty('operationId');
+  expect(noteCards(result)[0]).toHaveProperty('excerpt', 'Aperçu');
+});

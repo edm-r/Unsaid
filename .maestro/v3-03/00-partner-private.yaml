@@ -1,0 +1,12 @@
+appId: com.merh.unsaid
+name: V3 03 — Partenaire sans accès avant révélation
+---
+- runFlow: helpers/find-note.yaml
+- assertNotVisible: ".*${NOTE_BODY}.*"
+- assertNotVisible:
+    id: "note-open-${NOTE_ID}"
+- assertNotVisible:
+    id: "note-share-${NOTE_ID}"
+- assertNotVisible:
+    id: shared-note-content
+- takeScreenshot: partner-before-reveal

@@ -1,0 +1,23 @@
+appId: com.merh.unsaid
+name: V3 03 — Discussion et texte révélés persistants
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Notre espace, ouvrir le profil"
+    timeout: 25000
+- runFlow: helpers/find-note.yaml
+- assertNotVisible:
+    id: "note-share-${NOTE_ID}"
+- tapOn:
+    id: "note-open-${NOTE_ID}"
+- extendedWaitUntil:
+    visible:
+      id: shared-note-content
+      text: ${NOTE_BODY}
+    timeout: 25000
+- assertVisible:
+    id: discussion-content
+- takeScreenshot: shared-restored
+- tapOn: "Retour"
+- assertVisible: "Notre espace, ouvrir le profil"

@@ -10,7 +10,7 @@ import { SessionStore } from './session-store';
 import { clearEmailRequest } from './email-request';
 import { OutboxCoordinator } from '@/features/outbox/coordinator';
 import { getOutboxStorage } from '@/features/outbox/storage-native';
-import { applyNote, notesKey, type NotesData } from '@/features/notes/data';
+import { applyNote, clearPrivateNoteQueries, notesKey, type NotesData } from '@/features/notes/data';
 import { OutboxProvider } from '@/features/outbox/provider';
 
 export const transport = createTransport(process.env.EXPO_PUBLIC_API_URL ?? 'https://13.62.247.76');
@@ -60,7 +60,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     // Clear the live observer's old READY data without cancelling/refetching the
     // query whose refusal is being handled. Its original error still surfaces.
     clearBootstrap: (generation) => client.getQueryCache().find({ queryKey: ['bootstrap', generation], exact: true })?.setState({ data: undefined, dataUpdatedAt: 0 }),
-    clearNotes: () => { void client.cancelQueries({ queryKey: ['notes'] }); client.removeQueries({ queryKey: ['notes'] }); },
+    clearNotes: () => clearPrivateNoteQueries(client),
     confirmed: async (result, scope, isCurrent) => {
       const key = notesKey(scope.generation, scope.coupleId);
       await client.cancelQueries({ queryKey: key });

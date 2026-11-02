@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Headers, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
-import { createNoteSchema, emptyBodySchema, listNotesSchema, updateNoteSchema } from '@unsaid/contracts';
+import { createNoteSchema, emptyBodySchema, listNotesSchema, scheduleNoteSchema, shareNoteSchema, updateNoteSchema } from '@unsaid/contracts';
 import { AuthGuard, type AuthenticatedRequest } from '../auth/auth.guard.js';
 import { RateLimitService } from '../auth/rate-limit.service.js';
 import { parse, requestKey, resourceId } from '../common/validation.js';
@@ -51,5 +51,22 @@ export class NotesController {
     const note = resourceId(noteId);
     await this.limit(request, 'request', 30, 90);
     return this.notes.requestShare(request.auth, couple, note, intent);
+  }
+
+
+  @Post(':noteId/share')
+  async share(@Param('coupleId') coupleId: string, @Param('noteId') noteId: string, @Body() body: unknown, @Headers('idempotency-key') key: string | undefined, @Req() request: AuthenticatedRequest) {
+    const input = parse(shareNoteSchema, body);
+    const intent = requestKey(key);
+    await this.limit(request, 'share', 20, 60);
+    return this.notes.share(request.auth, resourceId(coupleId), resourceId(noteId), input, intent);
+  }
+
+  @Post(':noteId/schedule')
+  async schedule(@Param('coupleId') coupleId: string, @Param('noteId') noteId: string, @Body() body: unknown, @Headers('idempotency-key') key: string | undefined, @Req() request: AuthenticatedRequest) {
+    const input = parse(scheduleNoteSchema, body);
+    const intent = requestKey(key);
+    await this.limit(request, 'schedule', 20, 60);
+    return this.notes.schedule(request.auth, resourceId(coupleId), resourceId(noteId), input, intent);
   }
 }

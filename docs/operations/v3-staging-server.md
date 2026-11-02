@@ -12,7 +12,7 @@ Fondation vérifiée le 1 novembre 2026 par SSH, connecteur AWS et tests réels.
 | OS / outils | Ubuntu 26.04 LTS x86_64, UTC/NTP, Docker 29.9.2, Compose 5.6.1 |
 | Disque actif | gp3 80 Gio, 3000 IOPS / 125 MiB/s, **chiffré**, `vol-064f7541b07c1df4a` |
 | Elastic IP | `13.62.247.76`, allocation `eipalloc-0873173b499ce00c0` |
-| Réseau | TCP80/443 publics ; TCP22 limité à l’IP d’administration courante `/32` |
+| Réseau | TCP80/443 publics ; administration SSH par Session Manager, aucun TCP22 entrant |
 | Services privés | Aucun port hôte pour API, worker, PostgreSQL ou Redis |
 | IMDS | v2 obligatoire, hop limit 2, rôle applicatif `unsaid` |
 | Médias | `unsaid-v3-staging-media`, même région, quatre blocages publics actifs, ACL désactivées |
@@ -20,7 +20,7 @@ Fondation vérifiée le 1 novembre 2026 par SSH, connecteur AWS et tests réels.
 
 Cette capacité convient au staging initial ; mesurer charge, RAM, disque et files avant redimensionnement. Elle ne constitue pas un dimensionnement de production. [Ubuntu 26.04 est pris en charge par Docker](https://docs.docker.com/engine/install/ubuntu/).
 
-Le security group est `sg-0c7dd7faf0c15e71c`. SSH a été restreint puis une nouvelle connexion a été testée. Si l’IP publique d’administration change, mettre à jour sa règle `/32` via AWS avant la prochaine connexion. Les ports 3000, 3001, 5432 et 6379 restent privés.
+Le security group est `sg-0c7dd7faf0c15e71c`. Après validation SSH par AWS Session Manager, l’ancienne règle22 `/32` a été retirée. Les changements de réseau du Mac n’imposent plus de modifier le security group : [accès SSM et authentification locale](v3-ssm-access.md). Les ports 3000, 3001, 5432 et 6379 restent privés.
 
 ## Services et secrets
 

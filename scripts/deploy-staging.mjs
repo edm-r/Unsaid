@@ -2,10 +2,11 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir, homedir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { stagingSshConfig } from './ssh-staging.mjs';
 
 export function preparationCommand(revision, uploadId) {
   if (!/^[0-9a-f]{40}$/.test(revision)) throw Error('Invalid Git revision.');
@@ -67,10 +68,7 @@ export function main(args = process.argv.slice(2)) {
   const uploadId = randomUUID();
   const prepare = preparationCommand(revision, uploadId);
   const remoteArchive = `/opt/unsaid/incoming/${revision}-${uploadId}.tar`;
-  const key = process.env.UNSAID_SSH_KEY ?? join(homedir(), 'Projects/unsaid.pem');
-  const knownHosts = process.env.UNSAID_SSH_KNOWN_HOSTS ?? join(homedir(), '.codex/tmp/unsaid/v3/known_hosts');
-  const sshOptions = ['-i', key, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=yes', '-o', `UserKnownHostsFile=${knownHosts}`];
-  const host = 'ubuntu@13.62.247.76';
+  const { options: sshOptions, host } = stagingSshConfig();
   const directory = mkdtempSync(join(tmpdir(), 'unsaid-deploy-'));
   let uploadAttempted = false;
   try {

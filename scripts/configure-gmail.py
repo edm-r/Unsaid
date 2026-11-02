@@ -3,6 +3,7 @@
 
 import argparse
 import getpass
+import json
 import os
 from pathlib import Path
 import re
@@ -95,13 +96,21 @@ def normalized_password(value):
 
 
 def ssh_arguments():
-    key = Path(os.environ.get("UNSAID_SSH_KEY", str(Path.home() / "Projects/unsaid.pem")))
-    known_hosts = Path(os.environ.get("UNSAID_SSH_KNOWN_HOSTS", str(Path.home() / ".codex/tmp/unsaid/v3/known_hosts")))
-    if not key.is_file() or not known_hosts.is_file():
-        raise ValueError("Clé SSH ou fichier known_hosts vérifié introuvable.")
-    return ["ssh", "-T", "-i", str(key), "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
-            "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=yes",
-            "-o", f"UserKnownHostsFile={known_hosts}", "ubuntu@13.62.247.76"]
+    result = subprocess.run(["node", str(Path(__file__).with_name("ssh-staging.mjs")), "--print-config"],
+                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10, check=False)
+    try:
+        config = json.loads(result.stdout)
+        if result.returncode or set(config) != {"transport", "options", "host"}:
+            raise ValueError()
+        if config["transport"] not in ("direct", "ssm") or not isinstance(config["options"], list):
+            raise ValueError()
+        if not all(isinstance(value, str) for value in config["options"]):
+            raise ValueError()
+        if config["host"] not in ("ubuntu@13.62.247.76", "ubuntu@i-0d3fd959ec7d5adea"):
+            raise ValueError()
+    except (ValueError, TypeError):
+        raise ValueError("Configuration SSH indisponible ; vérifier clé, known_hosts et transport.") from None
+    return ["ssh", "-T", *config["options"], config["host"]]
 
 
 def run_remote(ssh, password=None, check=False):

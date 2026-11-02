@@ -2,6 +2,7 @@
 
 import importlib.util
 import io
+import json
 from pathlib import Path
 import subprocess
 import smtplib
@@ -81,10 +82,22 @@ class ConfigureGmailTests(unittest.TestCase):
 
     def test_remote_program_compiles_and_uses_known_host_and_fixed_smtp(self):
         compile(module.REMOTE_PROGRAM, "remote_gmail", "exec")
-        with patch.object(module.Path, "is_file", return_value=True):
-            args = module.ssh_arguments()
-        self.assertIn("StrictHostKeyChecking=yes", args)
-        self.assertEqual(args[-1], "ubuntu@13.62.247.76")
+        for transport, host in (("direct", "ubuntu@13.62.247.76"), ("ssm", "ubuntu@i-0d3fd959ec7d5adea")):
+            config = {"transport": transport, "options": ["-o", "StrictHostKeyChecking=yes"], "host": host}
+            result = subprocess.CompletedProcess([], 0, json.dumps(config), "")
+            with patch.object(module.subprocess, "run", return_value=result) as runner:
+                args = module.ssh_arguments()
+            self.assertIn("StrictHostKeyChecking=yes", args)
+            self.assertEqual(args[-1], host)
+            self.assertEqual(runner.call_args.args[0][-1], "--print-config")
+            self.assertEqual(runner.call_args.kwargs["stdin"], subprocess.DEVNULL)
+
+    def test_transport_config_failures_never_echo_external_diagnostics(self):
+        for result in (subprocess.CompletedProcess([], 1, "", "private diagnostic"),
+                       subprocess.CompletedProcess([], 0, '{"unexpected":"private diagnostic"}', "")):
+            with patch.object(module.subprocess, "run", return_value=result):
+                with self.assertRaisesRegex(ValueError, "Configuration SSH indisponible"):
+                    module.ssh_arguments()
 
 
 if __name__ == "__main__":

@@ -13,9 +13,12 @@ export class CouplesController {
   read(@Req() request: AuthenticatedRequest) { return this.couples.read(request.auth.userId); }
 
   @Post('couple/invitations')
-  generate(@Body() body: unknown, @Headers('idempotency-key') key: string | undefined, @Req() request: AuthenticatedRequest) {
+  async generate(@Body() body: unknown, @Headers('idempotency-key') key: string | undefined, @Req() request: AuthenticatedRequest) {
     parse(emptyBodySchema, body);
-    return this.couples.generate(request.auth.userId, requestKey(key));
+    const intent = requestKey(key);
+    await this.limits.check('invitation-generate-user', request.auth.userId, 20, 60);
+    await this.limits.check('invitation-generate-origin', request.ip ?? 'unknown', 60, 60);
+    return this.couples.generate(request.auth.userId, intent);
   }
 
   @Post('couple/invitations/accept')
@@ -27,7 +30,11 @@ export class CouplesController {
   }
 
   @Put('couple/partner-nickname')
-  nickname(@Body() body: unknown, @Headers('idempotency-key') key: string | undefined, @Req() request: AuthenticatedRequest) {
-    return this.couples.setNickname(request.auth.userId, parse(setPartnerNicknameSchema, body), requestKey(key));
+  async nickname(@Body() body: unknown, @Headers('idempotency-key') key: string | undefined, @Req() request: AuthenticatedRequest) {
+    const input = parse(setPartnerNicknameSchema, body);
+    const intent = requestKey(key);
+    await this.limits.check('nickname-write-user', request.auth.userId, 30, 60);
+    await this.limits.check('nickname-write-origin', request.ip ?? 'unknown', 90, 60);
+    return this.couples.setNickname(request.auth.userId, input, intent);
   }
 }

@@ -22,6 +22,16 @@ Base : `https://13.62.247.76/v1`. Corps JSON stricts : les propriétés supplém
 
 Les routes publiques de challenge restent limitées en fréquence. `serverNow`, `expiresAt`, `resendAvailableAt` et `retryAt` utilisent UTC. Les 429 comportent aussi `Retry-After`. Les jetons et codes ne vont jamais dans une URL.
 
+Les mutations authentifiées sont également limitées avant toute écriture métier ou d’idempotence. Les compteurs utilisateur et origine sont distincts, partagés par les instances via Redis, et chaque route possède ses propres compteurs :
+
+| Mutation | Limite par utilisateur | Limite par origine |
+| --- | --- | --- |
+| Générer une invitation | 20 requêtes / 60 secondes | 60 requêtes / 60 secondes |
+| Accepter une invitation | 20 requêtes / heure | 60 requêtes / heure |
+| Attribuer ou modifier le surnom du partenaire | 30 requêtes / 60 secondes | 90 requêtes / 60 secondes |
+
+La fenêtre démarre au premier appel. Les nouvelles tentatives, y compris avec la même clé d’idempotence, consomment le budget : attendre `retryAt`/`Retry-After` puis reprendre avec la clé de la même intention. Une réponse 429 n’effectue aucune écriture métier ni nouveau journal d’idempotence. Les délais permettent les retries usuels sans autoriser une boucle illimitée de clés neuves. Si Redis est indisponible, la mutation renvoie 503 et ne poursuit pas l’écriture. L’origine provient du seul proxy Caddy autorisé, pas d’un identifiant fourni dans le corps.
+
 Les erreurs ont la forme `{error:{code,fields?,retryAt?},requestId,serverNow}`. Le filtre n’expose que les erreurs métier déclarées, sans détails SQL/SMTP ni valeur de saisie. Une panne réseau ou 503 ne signifie pas session révoquée.
 
 ## État mobile canonique

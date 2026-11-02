@@ -14,6 +14,7 @@ import { DomainError } from '../src/common/domain-error.js';
 import { transaction } from '../src/database/transactions.js';
 import { MailRunner, MAIL_QUEUE } from '../src/mail/mail-runner.js';
 import type { OtpMailTransport } from '../src/mail/gmail-transport.js';
+import { RedisService } from '../src/queue/redis.service.js';
 
 const runtime = runtimeConfig();
 if (process.env.ALLOW_SERVER_INTEGRATION_TESTS !== '1' || process.env.NODE_ENV !== 'test'
@@ -334,6 +335,51 @@ describe('real authentication and couple persistence', () => {
     await mail.cleanupExpired();
     expect((await db.client.otpChallenge.findUniqueOrThrow({ where: { id: current.challengeId } })).deliveryEnvelope).toBeNull();
     expect((await db.client.refreshToken.findUniqueOrThrow({ where: { digest: config.crypto.tokenHash(user.refreshToken) } })).replayEnvelope).toBeNull();
+  });
+
+  it.each([
+    { mutation: 'generate', subject: 'user', kind: 'invitation-generate', limit: 20, origin: '198.51.100.71' },
+    { mutation: 'generate', subject: 'origin', kind: 'invitation-generate', limit: 60, origin: '198.51.100.72' },
+    { mutation: 'nickname', subject: 'user', kind: 'nickname-write', limit: 30, origin: '198.51.100.73' },
+    { mutation: 'nickname', subject: 'origin', kind: 'nickname-write', limit: 90, origin: '198.51.100.74' },
+  ] as const)('bounds $mutation writes by $subject before changing persistence', async ({ mutation, subject, kind, limit, origin }) => {
+    const user = await account();
+    if (mutation === 'nickname') {
+      const partner = await account();
+      const code = (await couples.generate(partner.userId, randomUUID())).invitation!.code;
+      await couples.accept(user.userId, code, randomUUID());
+    }
+    const redis = app.get(RedisService).client;
+    const userKey = `auth-rate:${kind}-user:${config.crypto.digest('rate', user.userId)}`;
+    const originKey = `auth-rate:${kind}-origin:${config.crypto.digest('rate', origin)}`;
+    // Seed the isolated Redis counter at the boundary instead of sending a load
+    // loop. Both HTTP requests still run the actual guards, limiter and storage.
+    await redis.set(subject === 'user' ? userKey : originKey, String(limit - 1), 'PX', 60_000);
+    const scope = mutation === 'generate' ? `invitation-generate:${user.userId}` : `nickname:${user.userId}`;
+    const snapshot = async () => ({
+      user: await db.client.user.findUniqueOrThrow({ where: { id: user.userId }, select: { version: true } }),
+      invitations: await db.client.invitation.count({ where: { ownerId: user.userId } }),
+      nicknames: await db.client.nicknameAssignment.findMany({ where: { authorUserId: user.userId }, select: { version: true, updatedAt: true } }),
+      idempotencyRecords: await db.client.idempotencyRecord.count({ where: { scope } }),
+    });
+    const send = (expectedVersion: number) => {
+      const agent = request(app.getHttpServer());
+      const call = mutation === 'generate' ? agent.post('/v1/couple/invitations') : agent.put('/v1/couple/partner-nickname');
+      return call.set('Authorization', `Bearer ${user.accessToken}`).set('Idempotency-Key', randomUUID())
+        .set('X-Forwarded-For', origin).send(mutation === 'generate' ? {} : { nickname: 'Soleil', expectedVersion });
+    };
+    try {
+      await send(0).expect(mutation === 'generate' ? 201 : 200);
+      const before = await snapshot();
+      expect(before.idempotencyRecords).toBe(1);
+      const rejected = await send(1).expect(429);
+      expect(rejected.body.error.code).toBe('RATE_LIMITED');
+      expect(rejected.body.error.retryAt).toBeDefined();
+      expect(Number(rejected.headers['retry-after'])).toBeGreaterThan(0);
+      expect(await snapshot()).toEqual(before);
+    } finally {
+      await redis.del(userKey, originKey);
+    }
   });
 
   it('recovers queued mail from the database and retries SMTP without putting OTP or e-mail in Redis', async () => {

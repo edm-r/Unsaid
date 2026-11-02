@@ -2,11 +2,11 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { requestOtpSchema, type ChallengeResponse, type RequestOtpInput } from '@unsaid/contracts';
 import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
-import * as SecureStore from 'expo-secure-store';
 import { Controller, useForm } from 'react-hook-form';
 import { View } from 'react-native';
 import { ApiFailure } from '@/api/client';
-import { EMAIL_REQUEST_KEY, transport, useAuth } from '@/auth/provider';
+import { transport, useAuth } from '@/auth/provider';
+import { clearEmailRequest, prepareEmailRequest } from '@/auth/email-request';
 import { Button, Copy, ErrorNotice, Field, Header, Screen } from '@/components/unsaid/ui';
 import { useAction, useServerCountdown } from '@/features/onboarding/use-action';
 
@@ -20,22 +20,15 @@ export default function EmailScreen() {
     const generation = auth.snapshot.generation;
     const currentAttempt = () => isCurrent() && auth.session.snapshot().generation === generation;
     if (auth.challenge?.email === email && Date.parse(auth.challenge.expiresAt) > Date.now()) return;
-    let requestKey = key;
-    try {
-      const raw = await SecureStore.getItemAsync(EMAIL_REQUEST_KEY);
-      if (!currentAttempt()) return;
-      const pending = raw ? JSON.parse(raw) as { email: string; key: string } : null;
-      if (pending?.email === email && typeof pending.key === 'string') requestKey = pending.key;
-      else await SecureStore.setItemAsync(EMAIL_REQUEST_KEY, JSON.stringify({ email, key }), { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
-    } catch { throw new ApiFailure('SECURE_STORAGE_UNAVAILABLE'); }
-    if (!currentAttempt()) return;
+    const requestKey = await prepareEmailRequest(email, key, currentAttempt);
+    if (!requestKey || !currentAttempt()) return;
     try {
       const response = await transport<ChallengeResponse>('/auth/otp/challenges', { method: 'POST', body: { email }, key: requestKey });
       if (!currentAttempt()) return;
       await auth.saveChallenge({ ...response, email, verifyKey: randomUUID() });
-      if (currentAttempt()) await SecureStore.deleteItemAsync(EMAIL_REQUEST_KEY);
+      if (currentAttempt()) await clearEmailRequest(currentAttempt, { email, key: requestKey });
     } catch (error) {
-      if (currentAttempt() && error instanceof ApiFailure && error.status >= 400 && error.status < 500) await SecureStore.deleteItemAsync(EMAIL_REQUEST_KEY);
+      if (currentAttempt() && error instanceof ApiFailure && error.status >= 400 && error.status < 500) await clearEmailRequest(currentAttempt, { email, key: requestKey });
       throw error;
     }
   }, () => { if (auth.session.snapshot().generation === auth.snapshot.generation) router.push('/otp'); }); });

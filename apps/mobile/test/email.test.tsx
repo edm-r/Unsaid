@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
+import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import { ApiFailure } from '../src/api/client';
 import EmailScreen from '../src/app/email';
@@ -21,12 +22,13 @@ function deferred<T>() {
 }
 beforeEach(() => {
   mockGeneration = 1; mockTransport.mockReset(); mockSaveChallenge.mockReset();
+  jest.mocked(randomUUID).mockReturnValue('7c6373b3-4aa4-4d4c-91a3-b97aff41a62a');
   jest.spyOn(SecureStore, 'getItemAsync').mockResolvedValue(null);
   jest.spyOn(SecureStore, 'setItemAsync').mockResolvedValue(undefined);
   jest.spyOn(SecureStore, 'deleteItemAsync').mockResolvedValue(undefined);
 });
-async function submitEmail() {
-  await fireEvent.changeText(screen.getByTestId('email-input'), 'first@example.test');
+async function submitEmail(email = 'first@example.test') {
+  await fireEvent.changeText(screen.getByTestId('email-input'), email);
   await userEvent.setup().press(screen.getByRole('button', { name: 'Recevoir mon code' }));
 }
 
@@ -55,4 +57,30 @@ test('a session change during pending storage prevents sending mail for its prev
   expect(mockTransport).not.toHaveBeenCalled();
   expect(router.push).not.toHaveBeenCalled();
   await view.unmount();
+});
+
+test('a canceled email write cannot replace the key needed to replay another email after reopening', async () => {
+  const values = new Map<string, string>();
+  const firstWrite = deferred<void>();
+  jest.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => values.get(key) ?? null);
+  jest.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
+    if (JSON.parse(value).email === 'first@example.test') await firstWrite.promise;
+    values.set(key, value);
+  });
+  jest.mocked(randomUUID)
+    .mockReturnValueOnce('10000000-0000-4000-8000-000000000001')
+    .mockReturnValueOnce('20000000-0000-4000-8000-000000000002')
+    .mockReturnValueOnce('30000000-0000-4000-8000-000000000003');
+  // The server may have accepted the request even though its response was lost.
+  mockTransport.mockRejectedValue(new ApiFailure('NETWORK_UNAVAILABLE'));
+  const first = await render(<EmailScreen />); await submitEmail(); await first.unmount();
+  const second = await render(<EmailScreen />); await submitEmail('second@example.test');
+  await act(async () => firstWrite.resolve());
+  await waitFor(() => expect(mockTransport).toHaveBeenCalledTimes(1));
+  expect(mockTransport.mock.calls[0][1].body).toEqual({ email: 'second@example.test' });
+  const acceptedKey = mockTransport.mock.calls[0][1].key;
+  await second.unmount();
+  await render(<EmailScreen />); await submitEmail('second@example.test');
+  await waitFor(() => expect(mockTransport).toHaveBeenCalledTimes(2));
+  expect(mockTransport.mock.calls[1][1].key).toBe(acceptedKey);
 });

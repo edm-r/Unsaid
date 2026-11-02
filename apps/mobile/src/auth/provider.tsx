@@ -7,11 +7,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState } from 'react-native';
 import { ApiFailure, createTransport } from '@/api/client';
 import { SessionStore } from './session-store';
+import { clearEmailRequest } from './email-request';
 
 export const transport = createTransport(process.env.EXPO_PUBLIC_API_URL ?? 'https://13.62.247.76');
 const SESSION_KEY = 'unsaid.v3.session';
 const CHALLENGE_KEY = 'unsaid.v3.challenge';
-export const EMAIL_REQUEST_KEY = 'unsaid.v3.email-request';
 const secureOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 export type PendingChallenge = ChallengeResponse & { email: string; verifyKey: string; resendKey?: string };
 const session = new SessionStore(transport, {
@@ -59,7 +59,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       try {
         if (cleanupPending) {
           await saveChallenge(null);
-          await SecureStore.deleteItemAsync(EMAIL_REQUEST_KEY);
+          await clearEmailRequest();
           if (active) setCleanupPending(false);
         }
         const raw = await SecureStore.getItemAsync(CHALLENGE_KEY);
@@ -103,7 +103,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       try {
         await saveChallenge(null);
         if (session.snapshot().generation !== generation) return;
-        await SecureStore.deleteItemAsync(EMAIL_REQUEST_KEY);
+        await clearEmailRequest(() => session.snapshot().generation === generation);
       }
       catch { cleanupError = new ApiFailure('SECURE_STORAGE_UNAVAILABLE'); }
       if (session.snapshot().generation !== generation) return;

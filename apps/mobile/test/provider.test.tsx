@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import { AppProvider, useAuth, type PendingChallenge } from '../src/auth/provider';
 import type { RefreshResponse } from '@unsaid/contracts';
+import { ApiFailure } from '../src/api/client';
 
 const mockTransport = jest.fn();
 jest.mock('../src/api/client', () => ({ ...jest.requireActual('../src/api/client'), createTransport: () => (...args: unknown[]) => mockTransport(...args) }));
@@ -27,7 +28,7 @@ async function provider() {
   return view;
 }
 
-test('a logout delayed by challenge cleanup cannot revoke a later account', async () => {
+test('a logout delayed by cleanup cannot revoke the account opened after server revocation', async () => {
   const view = await provider();
   await act(async () => view.result.current.session.accept(tokens('R')));
   const delayedDelete = deferred<void>(); let cleanupCount = 0;
@@ -37,10 +38,12 @@ test('a logout delayed by challenge cleanup cannot revoke a later account', asyn
   });
   let first!: Promise<void>;
   await act(async () => { first = view.result.current.logout(); });
-  await act(async () => view.result.current.logout());
+  mockTransport.mockRejectedValueOnce(new ApiFailure('SESSION_REVOKED', 401));
+  await act(async () => { await expect(view.result.current.session.request('/me/bootstrap')).rejects.toMatchObject({ code: 'SESSION_REVOKED' }); });
   await act(async () => view.result.current.session.accept(tokens('N')));
   await act(async () => { delayedDelete.resolve(); await first; });
   expect(mockTransport).toHaveBeenCalledTimes(1);
+  expect(mockTransport.mock.calls[0][0]).toBe('/me/bootstrap');
   expect(view.result.current.snapshot.status).toBe('signedIn');
   expect(JSON.parse(values.get('unsaid.v3.session')!)).toEqual({ refreshToken: 'N'.repeat(43) });
   await act(async () => view.result.current.session.forget());

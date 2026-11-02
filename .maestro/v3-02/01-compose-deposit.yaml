@@ -8,7 +8,7 @@ name: V3 02 — Brouillon mémoire et dépôt privé
 - tapOn: "Texte de ta note"
 - inputText: "Brouillon a abandonner"
 - tapOn: "Retour"
-- assertVisible: "Abandonner les modifications ?"
+- assertVisible: 'Abandonner les modifications \?'
 - tapOn: "Continuer à écrire"
 - assertVisible: "Brouillon a abandonner"
 - tapOn: "Retour"

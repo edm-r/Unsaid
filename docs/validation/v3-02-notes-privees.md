@@ -1,6 +1,6 @@
 # Validation V3 — parcours 02 : dépôt privé et demande de partage
 
-État au 2 novembre 2026 : **backend déployé et premiers essais natifs réussis sur Samsung et iPhone Simulator. Trois correctifs mobiles issus des essais attendent leur validation native. Les quotas Expo sont épuisés ; le propriétaire a autorisé les builds mobiles locaux. Le lanceur est implémenté et testé, mais aucune compilation native locale complète n’est encore attestée. Parcours non fusionné.** Branche `codex/v3-02-notes-privees`, créée depuis `v3/base` à `e7b64e9a478c94a705ca880be201e91ea27e7b0a` après réussite du déploiement, des contrôles et des deux builds post-fusion du parcours 01. [PR #15 en brouillon](https://github.com/edm-r/Unsaid/pull/15).
+État au 2 novembre 2026 : **backend déployé ; première compilation iOS locale complète réussie et deux correctifs revalidés nativement. Le premier build Android sur EC2 échoue pendant Gradle ; aucun APK issu de cet exécuteur n’est encore attesté. La police d’accessibilité agrandie révèle des coupures sur la liste, corrigées dans le code et à revalider nativement. Parcours non fusionné.** Branche `codex/v3-02-notes-privees`, créée depuis `v3/base` à `e7b64e9a478c94a705ca880be201e91ea27e7b0a` après réussite du déploiement, des contrôles et des deux builds post-fusion du parcours 01. [PR #15 en brouillon](https://github.com/edm-r/Unsaid/pull/15).
 
 ## Périmètre
 
@@ -152,3 +152,29 @@ La capture stable `ios-repack/editor-empty.png` a été comparée à Figma sans 
 - Compléter pagination réelle, synchronisation et contrôles visuels applicables, dont texte long, geste de retour iOS, thèmes et police agrandie ; conserver les preuves serveur/RNTL séparées des essais natifs.
 
 La PR reste en brouillon jusqu’aux deux builds et à la validation native complète. Aucune fusion ni ouverture du parcours suivant n’est autorisée par la seule réussite des tests automatiques.
+
+
+## Première compilation iOS locale complète et reprise Android
+
+Le candidat **`12765410de0ee4622fb3a3c66efb66a4c6f8dc35`** a été entièrement compilé sur le Mac, avec EAS CLI local 27.2.0, Node 22.22.2, pnpm 10.34.9, Xcode 27.1 et SDK Simulator 27.1. La tentative `ed9a2428-9986-4b21-96c1-b277cb1c4a41` termine avec code 0 le **2 novembre à 10:06:27,870 UTC**, après environ 29 min 44 s. L’archive mesure **32 740 482 octets**, SHA-256 **`810583a2a84d7254f1f2bb1baba1533825b391e79e940cb8435883aef0ddbde8`**. L’inspecteur vérifie `com.merh.unsaid`, version 3.0.0, binaire Mach-O Simulator et restrictions ATS. Les credentials temporaires ont été retirés. Il s’agit d’une compilation complète, distincte du repack précédent, mais pas du build post-fusion ni d’un IPA iPhone.
+
+La tentative reste bornée par le garde-fou disque de 4 Gio ; le minimum relevé est **4 519 559 168 octets**. Le workspace natif temporaire est supprimé après le build. La première tentative, interrompue lors de l’installation faute de shim pnpm directement accessible à EAS, reste un échec conservé séparément. L’installation des shims Corepack privés corrige le prérequis sans changer le code produit.
+
+L’application compilée a été installée sans reset sur l’iPhone 17 Pro Simulator iOS 26.4.1. L’empreinte du binaire installé est vérifiée ; preuves privées sous `native-1276541/ios-local/` :
+
+- Flow01, abandon puis dépôt réel : **réussi, 38,853 s**, `compose-deposit/result.xml` ; checkpoint AWS : quatre notes, nouvelle note iOS privée version1, `notesVersion=8`.
+- Flow02, édition de cette nouvelle note : **réussi, 17,500 s**, `author-edit/result.xml` ; checkpoint AWS : mêmes quatre notes, nouvelle note version2, `notesVersion=9`.
+- Flow05, redémarrage et lecture de la note persistée : **réussi, 20,349 s**, `cold-restart/result.xml`.
+- Flow08, perte du brouillon non déposé après arrêt du processus : **réussi, 28,686 s**, `draft-process-restart/result.xml`.
+- Flow04, annonce accessible de la demande reçue : **réussi, 13,199 s**, `author-request-accessibility/result.xml`.
+- Flow10, texte long, clavier et geste de retour : **réussi, 41,517 s**, `long-edit-and-swipe/result.xml`. Les captures montrent le texte séparé du bouton de sauvegarde, puis la confirmation du geste de retour et l’abandon sans écriture.
+- Checkpoint AWS `native-f82da44/server-checkpoints/after-ios-long-discard.json`, **10:26:32,207 UTC** : toujours trois notes privées, note iOS en version2 et `notesVersion=7`, aucune mutation causée par ce brouillon.
+- La capture `appearance/light-accessibility-medium-ready.png`, après réglage système, redémarrage et attente du véritable espace, révèle un logo tronqué, des initiales coupées et des actions de carte mal réparties. Les captures prises avant redémarrage ne prouvent pas l’application effective de la nouvelle taille. Les réglages initiaux clair/large sont restaurés. Cette validation reste en échec jusqu’au correctif et à sa relecture native.
+
+Le candidat **`f82da441e56d0d293587d3090fc128bf8efdf38f`** contient ensuite l’exécuteur Android EC2. Son checkout GitHub isolé réussit lint, typecheck et **251 tests** : 118 API, 67 mobiles, 45 Node et 21 Python. Le déploiement SSM réussit **48 intégrations AWS en 9,619 s** et conserve les données. Les sources produit mobile/API sont inchangées depuis127 ; cela ne permet pas de présenter l’archive127 comme une compilation de f82.
+
+L’image de toolchain Android a été réellement préparée sur l’EC2 existant, dans un conteneur limité à 1 CPU et 4 Gio : Node22.23.4, pnpm10.34.9, EAS27.2.0, Java17.0.21, build-tools37.0.0, plateforme37.0, NDK27.1.12297006 et CMake3.30.5. La tentative APK `1048e19f-e7ca-4e8b-b893-d7c67fd3ac74` du candidatf82 passe la préparation et le bundle puis **échoue dans `RUN_GRADLEW`**. Le moteur Docker ne signale pas d’OOM ; cela ne suffit pas à exclure un manque de mémoire dans la JVM. Les sorties brutes ne sont pas conservées pour protéger les secrets de signature ; aucun diagnostic précis n’est attribué rétrospectivement à cette tentative. Aucun APK n’a été produit.
+
+Une vérification indépendante après cet échec confirme zéro conteneur/réseau de build restant, répertoire de tentative supprimé et API saine sur f82. Preuve privée `android-local-f82da44-cleanup-safe.json` ; elle ne transforme pas la tentative en réussite. La PR15 reste en brouillon, dans l’attente du candidat corrigé, de ses deux artefacts et des validations natives restantes.
+
+Le correctif de grande police conserve le logo comme graphique accessible, adapte les pastilles et dispose les actions sous les détails lorsque le texte grandit, sans plafonner les textes principaux. Les trois nouveaux tests passent avec **70 tests mobiles**, lint et typecheck. La nouvelle mise en page attend sa validation native ; le contrôle de l’éditeur sombre agrandi sur le fullbuild127 passe séparément en **15,044 s**, sans coupure visible du texte.

@@ -1,8 +1,23 @@
 # Validation V3 — parcours 01 : connexion, liaison et surnoms
 
-État au 2 novembre 2026, après le contrôle HTTPS de 01:00 UTC : **validation fonctionnelle du candidat réussie aux différentes couches ci-dessous ; vérification du HEAD documentaire final, fusion et builds post-merge encore à exécuter**. Les essais réels ont confirmé réception des mails, connexion, liaison, surnoms croisés, ouverture de l’espace et reprise après coupure réseau. Les deux EAS finaux `5f521d2` sont `FINISHED`, installés sans réinitialisation ; leurs reconnexions, reprises à froid et identités persistées sont vérifiées sur Android et iOS. Le checkout GitHub exact `5f521d2` passe **174 tests**. Le complément de tests `3fdee1b`, sans changement produit, est déployé sur AWS après **109 unités et 29 intégrations renforcées réussies**, avec révision exacte vérifiée en HTTPS. Le parcours n’est pas encore livré sur `v3/base`.
+État au 2 novembre 2026 : **parcours livré par la PR #14 dans `v3/base`**, commit de fusion `e7b64e9a478c94a705ca880be201e91ea27e7b0a`. La validation native du candidat produit, la vérification du HEAD final, la fusion, le déploiement et les deux builds post-fusion sont terminés. Les résultats historiques ci-dessous restent attribués à leur révision ; la clôture post-fusion est précisée dans la section suivante.
 
-Branche : `codex/v3-01-connexion-liaison`. [PR #14](https://github.com/edm-r/Unsaid/pull/14) en brouillon. Références : [contrat API](../api/journey-01.md), [exploitation du staging](../operations/v3-staging-server.md), [builds mobiles](../operations/v3-mobile-builds.md). Cette fiche concerne le parcours 01, pas la validation antérieure de la fondation.
+Branche : `codex/v3-01-connexion-liaison`. [PR #14 fusionnée](https://github.com/edm-r/Unsaid/pull/14). Références : [contrat API](../api/journey-01.md), [exploitation du staging](../operations/v3-staging-server.md), [builds mobiles](../operations/v3-mobile-builds.md). Cette fiche concerne le parcours 01, pas la validation antérieure de la fondation.
+
+## Clôture et contrôles post-fusion
+
+Le HEAD final `d67903aedc41f3b250d89bd5898af21fca98524a` a passé lint, typecheck et 174 tests depuis un checkout GitHub isolé avant la fusion. Le commit de fusion `e7b64e9a478c94a705ca880be201e91ea27e7b0a` est vérifié sur `origin/v3/base` et contient ce HEAD. Depuis le candidat natif final `5f521d2`, seuls les tests d’intégration et cette documentation avaient changé, sans modification du code produit.
+
+Le lanceur post-fusion a validé à nouveau le checkout GitHub exact : **lint, typecheck et 174 tests réussis** (109 API, 46 mobiles, 13 lanceur, 6 Python). Une interruption DNS du Mac a arrêté le premier suivi ; la relance a retrouvé les mêmes IDs EAS sans soumettre de doublons. Rapport final `.git/unsaid-builds/e7b64e9a478c94a705ca880be201e91ea27e7b0a/builds.json` : `finished`, aucune erreur, deux plateformes `FINISHED`.
+
+| Plateforme | Build du commit de fusion | Résultat |
+| --- | --- | --- |
+| Android APK | [d7746dfb-1106-49c9-bb1e-ab55763d40db](https://expo.dev/accounts/merh/projects/Unsaid/builds/d7746dfb-1106-49c9-bb1e-ab55763d40db) | `FINISHED`, artefact téléchargeable. |
+| iOS Simulator | [ac800f39-6b38-4caa-85fa-4d9b8925f910](https://expo.dev/accounts/merh/projects/Unsaid/builds/ac800f39-6b38-4caa-85fa-4d9b8925f910) | `FINISHED`, artefact téléchargeable. |
+
+Le déploiement du commit de fusion sur AWS a réellement réexécuté **29 intégrations dans 3 suites, réussies en 6,671 secondes**, puis nettoyé le projet de test isolé. La couche Docker des contrôles statiques et des 109 unités a été réutilisée depuis la source produit déjà validée ; elle n’est pas présentée comme réexécutée dans cette construction. Aucune migration en attente ; rôle SQL restreint vérifié ; API et worker sains. À **01:10:50 UTC**, les deux sondes HTTPS depuis le Mac retournent HTTP 200, `status=ok`, et la révision exacte `e7b64e9`.
+
+Preuves opérateur privées : `journey01-postmerge-deploy-e7b64e9.log`, son résumé JSON, `build-after-pr14.log`, `build-after-pr14-resumed.log` et le rapport final ci-dessus. Les essais natifs restent ceux des candidats explicitement identifiés dans cette fiche ; les binaires post-fusion ne sont pas présentés comme une nouvelle campagne native.
 
 ## Révisions et preuves
 
@@ -15,11 +30,11 @@ Branche : `codex/v3-01-connexion-liaison`. [PR #14](https://github.com/edm-r/Uns
 | `8398f3b707810c7617fc4ebd0fbc40fac5654b4f` | Limites de débit des générations d’invitation et modifications de surnom | Lint, typecheck et **109 tests unitaires API réussis localement**. Les quatre nouveaux cas HTTP sont ensuite **réussis sur AWS et déployés avec `5f521d2`**. |
 | `5cb9ef6c9e7f9692b8159432cef1885af429a473` | Protection contre les anciennes réponses OTP et déconnexions tardives | Lint, typecheck et **45 tests mobiles dans 9 suites réussis localement**, dont 14 nouveaux cas. Corrections incluses dans le candidat `5f521d2`, dont les reprises natives sont vérifiées ci-dessous. |
 | `5f521d2b8e899bfb4378ed89f4d3f76ea0787395` | Persistance ordonnée de la clé de demande e-mail, avec tous les correctifs précédents | Checkout GitHub exact : lint, typecheck et **174 tests réussis** (109 API, 46 mobiles, 13 lanceur, 6 Python). AWS : **109 unités et 29 intégrations réellement réexécutées et réussies**, puis déploiement et HTTPS exact SHA vérifiés. Deux EAS `FINISHED`, installations, reconnexions et reprises natives réussies. |
-| `3fdee1b2a595d8510dc1aeec4068d5be48acb498` | Assertions HTTP sur invitation inexistante/consommée et utilisateur déjà lié | Seul le fichier de tests d’intégration change depuis `5f521d2` ; le code produit des binaires reste représentatif. Lint/typecheck API réussis ; **109 unités et 29 intégrations renforcées réexécutées sur AWS**, déploiement puis HTTPS exact SHA vérifiés. Le check complet du futur HEAD documentaire reste à lancer avant fusion. |
+| `3fdee1b2a595d8510dc1aeec4068d5be48acb498` | Assertions HTTP sur invitation inexistante/consommée et utilisateur déjà lié | Seul le fichier de tests d’intégration change depuis `5f521d2` ; le code produit des binaires reste représentatif. Lint/typecheck API réussis ; **109 unités et 29 intégrations renforcées réexécutées sur AWS**, déploiement puis HTTPS exact SHA vérifiés. Le contrôle complet du HEAD documentaire final a ensuite réussi sur `d67903a` avant fusion. |
 
 La correction reconnaît les conflits sérialisables structurés du pilote, y compris ceux du COMMIT et des requêtes SQL brutes. Elle conserve une limite de cinq tentatives et ne rejoue pas une panne de connexion dont l’issue du COMMIT serait inconnue. Les assertions des tests d’intégration ayant révélé le défaut sont restées inchangées.
 
-Les journaux opérateur sont conservés hors Git : `journey01-deploy-e321dfb.log`, `journey01-deploy-3a37951.log`, `journey01-deploy-4e5c294.log`, `journey01-deploy-5f521d2.log` et **`journey01-deploy-3fdee1b.log`**. Les deux derniers et leurs résumés attestent les tests, leur nettoyage, les droits SQL et le contrôle HTTPS final. Le dernier check complet GitHub exact disponible est `.git/unsaid-builds/5f521d2b8e899bfb4378ed89f4d3f76ea0787395/validation.json`, statut `validated`. Aucun secret, code ou jeton n’est reproduit dans cette fiche.
+Les journaux opérateur sont conservés hors Git : `journey01-deploy-e321dfb.log`, `journey01-deploy-3a37951.log`, `journey01-deploy-4e5c294.log`, `journey01-deploy-5f521d2.log` et **`journey01-deploy-3fdee1b.log`**. Les deux derniers et leurs résumés attestent les tests, leur nettoyage, les droits SQL et le contrôle HTTPS final. Le contrôle du candidat produit est conservé dans `.git/unsaid-builds/5f521d2b8e899bfb4378ed89f4d3f76ea0787395/validation.json`, statut `validated` ; les contrôles ultérieurs du HEAD final et de la fusion figurent dans la clôture ci-dessus. Aucun secret, code ou jeton n’est reproduit dans cette fiche.
 
 ## Validation serveur exécutée sur AWS
 

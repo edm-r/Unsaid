@@ -7,6 +7,7 @@ import { expoAuthentication, validateRemoteResult, toolchainFiles, safeFailureDi
 import { failureClassifier } from '../infrastructure/android-build/diagnostics.mjs';
 import { gradleProperties, JAVA_TOOL_OPTIONS } from '../infrastructure/android-build/build-settings.mjs';
 import { verifyJavaTemporaryExecution } from '../infrastructure/android-build/java-preflight.mjs';
+import { SDK_PACKAGES } from '../infrastructure/android-build/sdk-preflight.mjs';
 
 test('existing Expo auth is minimal, owner-only, and a token takes precedence without copying other state', () => {
   const home = mkdtempSync(join(tmpdir(), 'unsaid-auth-test-'));
@@ -29,9 +30,9 @@ test('existing Expo auth is minimal, owner-only, and a token takes precedence wi
 const commit = 'a'.repeat(40), attemptId = '12345678-1234-1234-1234-123456789abc';
 const message = () => ({ temporaryCredentialsRemoved: true, result: {
   imageId: 'sha256:' + 'b'.repeat(64), configurationHash: 'c'.repeat(64), commit,
-  toolchain: { pnpm: '10.34.9', easCli: '27.2.0', buildTools: '37.0.0' },
+  toolchain: { pnpm: '10.34.9', easCli: '27.2.0', buildTools: '37.0.0', libraryBuildTools: '36.0.0', sdkPackages: [...SDK_PACKAGES] },
   artifact: '/opt/unsaid/mobile-builds/' + attemptId + '.apk', sha256: 'd'.repeat(64), bundleSha256: 'e'.repeat(64), bytes: 128,
-  execution: { javaTemporaryExecutionVerified: true, exitCode: 0, oomKilled: false, firewallVerified: true, cpuLimit: 1, memoryBytes: 4 * 1024 ** 3, swapBytes: 0, apiRevision: commit },
+  execution: { sdkPackagesVerified: true, javaTemporaryExecutionVerified: true, exitCode: 0, oomKilled: false, firewallVerified: true, cpuLimit: 1, memoryBytes: 4 * 1024 ** 3, swapBytes: 0, apiRevision: commit },
 } });
 test('remote success requires matching source, bounded execution, cleanup, and a fixed artifact location', () => {
   const context = { commit, attemptId, mode: 'build' };
@@ -40,7 +41,9 @@ test('remote success requires matching source, bounded execution, cleanup, and a
     m => { m.result.commit = 'e'.repeat(40); }, m => { m.result.artifact = '/etc/passwd'; },
     m => { m.result.execution.oomKilled = true; }, m => { delete m.result.execution.javaTemporaryExecutionVerified; }, m => { m.result.execution.exitCode = 1; },
     m => { m.result.execution.firewallVerified = false; }, m => { m.result.imageId = 'mutable-tag'; },
-    m => { delete m.result.bundleSha256; }, m => { m.result.execution.cpuLimit = 2; }]) {
+    m => { delete m.result.bundleSha256; }, m => { m.result.execution.cpuLimit = 2; },
+    m => { delete m.result.execution.sdkPackagesVerified; }, m => { delete m.result.toolchain.libraryBuildTools; },
+    m => { m.result.toolchain.sdkPackages = ['build-tools;37.0.0']; }]) {
     const changed = message(); change(changed);
     assert.throws(() => validateRemoteResult(changed, context));
   }
@@ -49,7 +52,7 @@ test('toolchain identity covers all installer and entrypoint bytes', () => {
   const root = mkdtempSync(join(tmpdir(), 'unsaid-toolchain-test-'));
   try {
     const directory = join(root, 'infrastructure/android-build'); mkdirSync(directory, { recursive: true });
-    for (const file of ['Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'gradle-failure.mjs', 'ninja-single.sh']) writeFileSync(join(directory, file), file);
+    for (const file of ['Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'sdk-preflight.mjs', 'gradle-failure.mjs', 'ninja-single.sh']) writeFileSync(join(directory, file), file);
     const before = toolchainFiles(root);
     writeFileSync(join(directory, 'ninja-single.sh'), 'changed');
     assert.notEqual(toolchainFiles(root).configurationHash, before.configurationHash);

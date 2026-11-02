@@ -12,6 +12,9 @@ const PROJECTS = ['app', 'react-native-screens', 'react-native-worklets', 'react
 const TASKS = ['configureCMake', 'compileKotlin', 'compileJava', 'compileNative', 'package', 'mergeResources', 'sign', 'other'];
 const EXCEPTION = /^(?:java\.(?:io|lang|nio\.file)|org\.gradle(?:\.[A-Za-z_$][\w$]*)*|com\.android(?:\.[A-Za-z_$][\w$]*)*)\.[A-Za-z_$][\w$]*(?:Exception|Error)$/;
 const ERRORS = ['EACCES', 'EPERM', 'EROFS', 'ENOENT', 'OTHER'];
+// SDK IDs consist exclusively of known component names and numeric releases.
+// Never retain display names, repositories, URLs or arbitrary identifiers.
+const SDK_ID = /^(?:(?:build-tools|cmake|ndk);\d{1,3}\.\d{1,3}\.\d{1,9}|platforms;android-\d{1,3}(?:\.\d{1,3})?(?:-ext\d{1,3})?)$/;
 const boundedList = (value, predicate, limit = 12) => Array.isArray(value) ? [...new Set(value.filter(predicate))].slice(0, limit) : [];
 const rootOf = path => ROOTS.find(root => path === root || path.startsWith(root + '/'));
 
@@ -25,6 +28,7 @@ export function safeGradleFailure(value) {
     exceptions: boundedList(value.exceptions, item => typeof item === 'string' && item.length <= 160 && EXCEPTION.test(item)),
     operations: boundedList(value.operations, item => OPERATIONS.includes(item)),
     errno: boundedList(value.errno, item => [1, 2, 13, 30].includes(item)),
+    sdkPackages: boundedList(value.sdkPackages, item => typeof item === 'string' && SDK_ID.test(item), 8),
     paths: [], gradleEnvironment: null };
   if (value.gradleEnvironment && ['javaTmp', 'gradleHome', 'javaOptions'].every(key => typeof value.gradleEnvironment[key] === 'boolean')) {
     result.gradleEnvironment = Object.fromEntries(['javaTmp', 'gradleHome', 'javaOptions'].map(key => [key, value.gradleEnvironment[key]]));
@@ -82,7 +86,8 @@ const taskType = task => /configureCMake/i.test(task) ? 'configureCMake' : /comp
   /^package/i.test(task) ? 'package' : /merge.*Resources/i.test(task) ? 'mergeResources' : /sign/i.test(task) ? 'sign' : 'other';
 
 // Only the final failure section is buffered (<=32KiB) and never serialized.
-// Paths are inspected while the disposable work directory still exists.
+// Paths are inspected before the supervisor removes the disposable container.
+// EAS may already have removed its own work directory; ENOENT is then explicit.
 export function gradleFailureCollector() {
   let pending = '', head = '', tail = '', sectionLength = 0, active = false, sectionSeen = false, truncated = false, gradleEnvironment = null;
   const line = raw => {
@@ -122,6 +127,7 @@ export function gradleFailureCollector() {
       const projects = projectNames.map(project => PROJECTS.includes(project) ? project : 'other');
       const exceptions = [...section.matchAll(exceptionPattern)].map(match => match[1]);
       const errno = [...section.matchAll(/(?:error[= ]|errno[= :]+|os error )(1|2|13|30)\b/g)].map(match => Number(match[1]));
+      const sdkPackages = [...section.matchAll(/(?:^|\n)\s*(?:>\s*)?((?:build-tools|cmake|ndk);[\d.]+|platforms;android-[\d.]+(?:-ext\d+)?)(?=\s|$)/g)].map(match => match[1]);
       const paths = [], seen = new Set(); let unknownAbsolutePaths = 0;
       // Public container roots outside the four workspace/SDK roots are hashed
       // but never stat'ed. Other absolute paths are only counted, never output.
@@ -134,7 +140,7 @@ export function gradleFailureCollector() {
         if (paths.length < 8) { const item = inspect(path); if (item) paths.push(item); }
       }
       const result = safeGradleFailure({ version: 1, sectionSeen, truncated, tasks, projects, unknownAbsolutePaths, exceptions,
-        operations: operations.filter(([, pattern]) => pattern.test(section)).map(([operation]) => operation), errno, paths, gradleEnvironment });
+        operations: operations.filter(([, pattern]) => pattern.test(section)).map(([operation]) => operation), errno, sdkPackages, paths, gradleEnvironment });
       pending = ''; head = ''; tail = ''; sectionLength = 0; active = false; sectionSeen = false; truncated = false; gradleEnvironment = null;
       return result;
     },

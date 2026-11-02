@@ -8,8 +8,9 @@ import { pipeline } from 'node:stream/promises';
 import { stagingSshConfig } from './ssh-staging.mjs';
 import { safeGradleFailure } from '../infrastructure/android-build/gradle-failure.mjs';
 import { DIAGNOSTICS } from '../infrastructure/android-build/diagnostics.mjs';
+import { SDK_PACKAGES } from '../infrastructure/android-build/sdk-preflight.mjs';
 
-const FILES = ['Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'gradle-failure.mjs', 'ninja-single.sh'];
+const FILES = ['Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'sdk-preflight.mjs', 'gradle-failure.mjs', 'ninja-single.sh'];
 export const ANDROID_SIGNER = '56241e908758432ee13d954a7a34bd69980b0047079a96e8c80b4fa66d1ac628';
 const REMOTE_ROOT = '/opt/unsaid/mobile-builds';
 const SHA = /^[a-f0-9]{40}$/;
@@ -58,13 +59,14 @@ export function validateRemoteResult(message, { commit, attemptId, mode }) {
     if (result.preflight !== true || !SHA.test(result.apiRevision)) throw Error('Préflight distant invalide.');
   } else {
     if (!/^sha256:[a-f0-9]{64}$/.test(result.imageId) || !/^[a-f0-9]{64}$/.test(result.configurationHash) ||
-        result.toolchain?.pnpm !== '10.34.9' || result.toolchain?.easCli !== '27.2.0' || result.toolchain?.buildTools !== '37.0.0') {
+        result.toolchain?.pnpm !== '10.34.9' || result.toolchain?.easCli !== '27.2.0' || result.toolchain?.buildTools !== '37.0.0' ||
+        result.toolchain?.libraryBuildTools !== '36.0.0' || JSON.stringify(result.toolchain?.sdkPackages) !== JSON.stringify(SDK_PACKAGES)) {
       throw Error('Toolchain distante non vérifiée.');
     }
     if (mode === 'build' && (result.commit !== commit || result.artifact !== `${REMOTE_ROOT}/${attemptId}.apk` ||
         !/^[a-f0-9]{64}$/.test(result.bundleSha256) ||
         !/^[a-f0-9]{64}$/.test(result.sha256) || !Number.isSafeInteger(result.bytes) || result.bytes <= 0 || result.bytes > 1024 ** 3 ||
-        result.execution?.javaTemporaryExecutionVerified !== true || result.execution?.exitCode !== 0 || result.execution.oomKilled !== false || result.execution.firewallVerified !== true ||
+        result.execution?.sdkPackagesVerified !== true || result.execution?.javaTemporaryExecutionVerified !== true || result.execution?.exitCode !== 0 || result.execution.oomKilled !== false || result.execution.firewallVerified !== true ||
         result.execution.cpuLimit !== 1 || result.execution.memoryBytes !== 4 * 1024 ** 3 || result.execution.swapBytes !== 0 ||
         !SHA.test(result.execution.apiRevision))) {
       throw Error('Résultat du build distant invalide.');

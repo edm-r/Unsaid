@@ -15,7 +15,7 @@ set +o pipefail
 yes | sdkmanager --licenses >/dev/null
 test "${PIPESTATUS[1]}" = 0
 set -o pipefail
-sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'platform-tools' 'ndk;27.1.12297006' 'cmake;3.30.5'
+sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0' 'platform-tools' 'ndk;27.1.12297006' 'cmake;3.30.5'
 # AGP invokes Ninja directly, so CMAKE_BUILD_PARALLEL_LEVEL alone is insufficient.
 mv /opt/android/cmake/3.30.5/bin/ninja /opt/android/cmake/3.30.5/bin/ninja.real
 cp /opt/unsaid-builder/ninja-single.sh /opt/android/cmake/3.30.5/bin/ninja
@@ -26,20 +26,20 @@ npm install --global eas-cli@27.2.0
 npm cache clean --force >/dev/null 2>&1
 # These SDK packages are immutable during the app build; missing packages fail.
 chmod -R a+rX /opt/android /opt/unsaid-builder /opt/corepack
-node <<'JS'
-const fs = require('fs'), cp = require('child_process');
+node --input-type=module <<'JS'
+import fs from 'node:fs';
+import cp from 'node:child_process';
+import { verifyAndroidSdk } from '/opt/unsaid-builder/sdk-preflight.mjs';
 const run = (command, args) => {
   const result = cp.spawnSync(command, args, { encoding: 'utf8' });
   if (result.status !== 0) throw Error('TOOLCHAIN_INVALID');
   return (result.stdout + result.stderr).trim();
 };
-const revision = path => /^Pkg.Revision\s*=\s*(.+)$/m.exec(fs.readFileSync(path + '/source.properties', 'utf8'))?.[1].trim();
 const proof = {
+  ...verifyAndroidSdk(),
   node: process.versions.node, pnpm: run('pnpm', ['--version']),
   easCli: /eas-cli\/(\d+\.\d+\.\d+)/.exec(run('eas', ['--version']))?.[1],
   java: run('java', ['--version']), javac: run('javac', ['--version']),
-  buildTools: revision('/opt/android/build-tools/37.0.0'), compileSdk: 37,
-  ndk: revision('/opt/android/ndk/27.1.12297006'),
   cmake: /cmake version ([\d.]+)/.exec(run('/opt/android/cmake/3.30.5/bin/cmake', ['--version']))?.[1],
   gradleWorkers: 1, ninjaJobs: 1,
 };

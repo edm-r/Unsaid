@@ -43,12 +43,14 @@ class AndroidRunnerTest(unittest.TestCase):
             finally:
                 Exited.stdout.close()
 
-    def test_app_success_requires_java_preflight_acknowledgement(self):
-        for confirmed in (False, True):
-            with self.subTest(confirmed=confirmed), tempfile.TemporaryDirectory() as directory:
+    def test_app_success_requires_java_and_sdk_preflight_acknowledgements(self):
+        for confirmed, sdk_confirmed in ((False, False), (False, True), (True, False), (True, True)):
+            with self.subTest(java=confirmed, sdk=sdk_confirmed), tempfile.TemporaryDirectory() as directory:
                 read_fd, write_fd = os.pipe()
                 if confirmed:
                     os.write(write_fd, b'{"check":"JAVA_TEMP_EXECUTION"}\n')
+                if sdk_confirmed:
+                    os.write(write_fd, b'{"check":"ANDROID_SDK_PACKAGES"}\n')
                 os.close(write_fd)
                 class Exited:
                     returncode = 0
@@ -66,11 +68,12 @@ class AndroidRunnerTest(unittest.TestCase):
                             patch.object(runner, 'health', return_value='a' * 40), patch.object(runner, 'emit'), \
                             patch.object(runner, 'CONTAINER', None), patch.object(runner, 'NETWORK', None), \
                             patch.object(runner, 'REQUEST', {'commit': 'a' * 40}, create=True):
-                        if confirmed:
+                        if confirmed and sdk_confirmed:
                             result = runner.bounded_container('test-image', 'build', Path(directory), 'a' * 40)
                             self.assertTrue(result['javaTemporaryExecutionVerified'])
+                            self.assertTrue(result['sdkPackagesVerified'])
                         else:
-                            with self.assertRaisesRegex(RuntimeError, 'JAVA_PREFLIGHT_UNCONFIRMED'):
+                            with self.assertRaisesRegex(RuntimeError, 'SDK_PREFLIGHT_UNCONFIRMED' if confirmed else 'JAVA_PREFLIGHT_UNCONFIRMED'):
                                 runner.bounded_container('test-image', 'build', Path(directory), 'a' * 40)
                 finally:
                     Exited.stdout.close()
@@ -78,7 +81,8 @@ class AndroidRunnerTest(unittest.TestCase):
     def test_failure_projection_reconstructs_only_safe_metadata(self):
         value = {'version': 1, 'sectionSeen': True, 'tasks': ['compileKotlin', 'private-task'],
                  'exceptions': ['java.io.IOException', 'private.SecretException'], 'operations': ['write', 'private-command'],
-                 'errno': [13, 999], 'paths': [{'root': '/work', 'pathHash': 'a' * 64, 'basename': 'private-keystore',
+                 'errno': [13, 999], 'sdkPackages': ['build-tools;36.0.0', 'platforms;android-37.0', 'cmake;private', 'ndk;27.1.12297006/private', 'build-tools;٣٦.0.0'],
+                 'paths': [{'root': '/work', 'pathHash': 'a' * 64, 'basename': 'private-keystore',
                                              'rawPath': '/work/private', 'content': 'secret',
                                              'stat': {'uid': 1000, 'gid': 1000, 'mode': '0600', 'type': 'file',
                                                       'read': True, 'write': True, 'execute': False, 'private': 'secret'}}],
@@ -87,6 +91,7 @@ class AndroidRunnerTest(unittest.TestCase):
         self.assertEqual(result['tasks'], ['compileKotlin'])
         self.assertEqual(result['exceptions'], ['java.io.IOException'])
         self.assertEqual(result['errno'], [13])
+        self.assertEqual(result['sdkPackages'], ['build-tools;36.0.0', 'platforms;android-37.0'])
         self.assertEqual(result['paths'][0]['stat']['execute'], False)
         self.assertNotIn('basename', result['paths'][0])
         self.assertNotIn('private', json.dumps(result))

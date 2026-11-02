@@ -6,6 +6,7 @@ import { lookup } from 'node:dns/promises';
 import { failureClassifier } from './diagnostics.mjs';
 import { gradleProperties, JAVA_TOOL_OPTIONS, gradleDiagnosticInit } from './build-settings.mjs';
 import { verifyJavaTemporaryExecution } from './java-preflight.mjs';
+import { verifyAndroidSdk } from './sdk-preflight.mjs';
 import { gradleFailureCollector } from './gradle-failure.mjs';
 
 // The host installs the namespace firewall before this gate opens. No downloads,
@@ -75,6 +76,12 @@ try {
       throw Error('JAVA_PREFLIGHT_FAILED');
     }
     process.stdout.write(JSON.stringify({ check: 'JAVA_TEMP_EXECUTION' }) + '\n');
+    try { verifyAndroidSdk(); }
+    catch {
+      process.stdout.write(JSON.stringify({ diagnostic: 'SDK_PREFLIGHT_FAILED' }) + '\n');
+      throw Error('SDK_PREFLIGHT_FAILED');
+    }
+    process.stdout.write(JSON.stringify({ check: 'ANDROID_SDK_PACKAGES' }) + '\n');
     let raw = '';
     for await (const chunk of process.stdin) { raw += chunk; if (raw.length > 32768) throw Error('AUTH_INVALID'); }
     const input = JSON.parse(raw); raw = '';

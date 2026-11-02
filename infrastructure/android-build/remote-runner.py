@@ -17,7 +17,7 @@ import urllib.request
 
 ROOT = Path('/opt/unsaid/mobile-builds')
 GIB = 1024 ** 3
-FILES = ('Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'gradle-failure.mjs', 'ninja-single.sh')
+FILES = ('Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'sdk-preflight.mjs', 'gradle-failure.mjs', 'ninja-single.sh')
 BLOCKED = ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '100.64.0.0/10')
 PHASES = {'PREPARE_WORKINGDIR', 'READ_PACKAGE_JSON', 'READ_APP_CONFIG', 'INSTALL_DEPENDENCIES',
           'EAS_BUILD_POST_INSTALL_HOOK', 'EXPO_DOCTOR', 'PREBUILD', 'PREPARE_CREDENTIALS', 'INJECT_SIGNING_CONFIG',
@@ -28,7 +28,7 @@ ABORTED = False
 DIAGNOSTICS = {'SDK_MISSING', 'BUILD_TOOLS_MISSING', 'NDK_MISSING', 'CMAKE_MISSING',
                'FILESYSTEM_PERMISSION', 'READ_ONLY_FILESYSTEM', 'NETWORK_DNS', 'NETWORK_DOWNLOAD',
                'JAVA_HEAP_OOM', 'JAVA_METASPACE_OOM', 'GRADLE_DAEMON_DISAPPEARED',
-               'COMPILATION_FAILED', 'UNKNOWN_COMMAND_FAILURE', 'FINAL_CAUSE_UNKNOWN', 'JAVA_PREFLIGHT_FAILED',
+               'COMPILATION_FAILED', 'UNKNOWN_COMMAND_FAILURE', 'FINAL_CAUSE_UNKNOWN', 'JAVA_PREFLIGHT_FAILED', 'SDK_PREFLIGHT_FAILED',
                'TMP_EXEC_PERMISSION', 'WORK_EXEC_PERMISSION', 'SDK_WRITE_PERMISSION',
                'TMP_NATIVE_LOAD_PERMISSION', 'WORK_NATIVE_LOAD_PERMISSION',
                'GRADLE_TASK_CONFIGURE_CMAKE', 'GRADLE_TASK_COMPILE_KOTLIN', 'GRADLE_TASK_COMPILE_NATIVE', 'GRADLE_TASK_PACKAGE',
@@ -60,6 +60,7 @@ def safe_gradle_failure(value):
               'exceptions': items('exceptions', lambda item: isinstance(item, str) and len(item) <= 160 and re.fullmatch(exception, item)),
               'operations': items('operations', lambda item: isinstance(item, str) and item in operations),
               'errno': items('errno', lambda item: type(item) is int and item in (1, 2, 13, 30)),
+              'sdkPackages': items('sdkPackages', lambda item: isinstance(item, str) and re.fullmatch(r'(?:(?:build-tools|cmake|ndk);\d{1,3}\.\d{1,3}\.\d{1,9}|platforms;android-\d{1,3}(?:\.\d{1,3})?(?:-ext\d{1,3})?)', item, re.ASCII), 8),
               'paths': [], 'gradleEnvironment': None}
     environment = value.get('gradleEnvironment')
     if isinstance(environment, dict) and all(type(environment.get(key)) is bool for key in ('javaTmp', 'gradleHome', 'javaOptions')):
@@ -201,6 +202,7 @@ def bounded_container(image, mode, attempt, revision, auth=None):
         selector.register(child.stdout, selectors.EVENT_READ)
         pending = b''
         java_temporary_execution_verified = False
+        sdk_packages_verified = False
         started = time.monotonic()
         checked = 0
         deadline = 45 * 60 if mode == 'provision' else 3 * 60 * 60
@@ -229,6 +231,8 @@ def bounded_container(image, mode, attempt, revision, auth=None):
                         event = json.loads(line)
                         if mode == 'build' and event.get('check') == 'JAVA_TEMP_EXECUTION':
                             java_temporary_execution_verified = True
+                        if mode == 'build' and event.get('check') == 'ANDROID_SDK_PACKAGES':
+                            sdk_packages_verified = True
                         if event.get('phase') in PHASES:
                             emit({'phase': event['phase']})
                         if mode == 'build' and len(GRADLE_FAILURES) < 2:
@@ -243,9 +247,11 @@ def bounded_container(image, mode, attempt, revision, auth=None):
             fail('CONTAINER_OOM' if state['OOMKilled'] else 'CONTAINER_FAILED')
         if mode == 'build' and not java_temporary_execution_verified:
             fail('JAVA_PREFLIGHT_UNCONFIRMED')
+        if mode == 'build' and not sdk_packages_verified:
+            fail('SDK_PREFLIGHT_UNCONFIRMED')
         if health() != revision:
             fail('API_REVISION_CHANGED')
-        return {'javaTemporaryExecutionVerified': java_temporary_execution_verified, 'exitCode': 0, 'oomKilled': False, 'cpuLimit': 1, 'memoryBytes': 4 * GIB,
+        return {'sdkPackagesVerified': sdk_packages_verified, 'javaTemporaryExecutionVerified': java_temporary_execution_verified, 'exitCode': 0, 'oomKilled': False, 'cpuLimit': 1, 'memoryBytes': 4 * GIB,
                 'swapBytes': 0, 'firewallVerified': True, 'apiRevision': revision}
     finally:
         if selector:

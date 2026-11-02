@@ -69,7 +69,8 @@ test('section collection is bounded, excludes prior warnings and resets for the 
 test('each protocol boundary reconstructs the schema instead of forwarding untrusted fields', () => {
   const value = { version: 1, sectionSeen: true, tasks: ['compileKotlin', 'secret-task'],
     exceptions: ['java.io.IOException', 'private.SecretException', 'java.io.secret?token=oopsException'],
-    operations: ['write', 'secret-command'], errno: [13, 999], paths: [
+    operations: ['write', 'secret-command'], errno: [13, 999],
+    sdkPackages: ['build-tools;36.0.0', 'build-tools;36.0.0/private', 'cmake;secret', 'https://private.invalid/sdk', 'platforms;android-37.0'], paths: [
       { ...describe('/work/secret'), rawPath: '/work/secret', content: 'private', basename: 'private-keystore',
         stat: { ...describe('/work/secret').stat, extra: 'secret' } },
       { root: '/etc', pathHash: 'a'.repeat(64) },
@@ -77,10 +78,24 @@ test('each protocol boundary reconstructs the schema instead of forwarding untru
   const result = safeGradleFailure(value);
   assert.deepEqual(result.tasks, ['compileKotlin']);
   assert.deepEqual(result.exceptions, ['java.io.IOException']);
+  assert.deepEqual(result.sdkPackages, ['build-tools;36.0.0', 'platforms;android-37.0']);
   assert.equal(result.paths.length, 1);
   assert.equal(result.paths[0].basename, undefined);
   assert.ok(!JSON.stringify(result).includes('secret'));
   assert.deepEqual(safeGradleFailures([value, { version: 99 }, value]), [result]);
+});
+
+test('failed SDK installation preserves only numeric known package IDs from the final explanation', () => {
+  const collector = gradleFailureCollector();
+  collector.consume('warning build-tools;35.0.0\nFAILURE: Build failed with an exception.\n* What went wrong:\n' +
+    'Failed to install the following SDK components:\n    build-tools;36.0.0 Android SDK Build-Tools 36\n' +
+    '    platforms;android-37.0 Android SDK Platform 37\n    ndk;27.1.12297006 NDK\n    cmake;3.30.5 CMake\n' +
+    'The SDK directory is not writable (/opt/android)\n    build-tools;36.0.0/private-secret\n' +
+    '    https://private.invalid/build-tools;35.0.0\n    token=build-tools;35.0.0\n* Try:\n');
+  const result = collector.finish({ inspect: () => null });
+  assert.deepEqual(result.sdkPackages, ['build-tools;36.0.0', 'platforms;android-37.0', 'ndk;27.1.12297006', 'cmake;3.30.5']);
+  assert.ok(!JSON.stringify(result).includes('private'));
+  assert.ok(!JSON.stringify(result).includes('35.0.0'));
 });
 
 

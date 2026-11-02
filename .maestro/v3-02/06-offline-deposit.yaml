@@ -1,0 +1,13 @@
+appId: com.merh.unsaid
+name: V3 02 — Dépôt hors réseau conservé en mémoire
+---
+- tapOn: "Écrire une note"
+- tapOn: "Texte de ta note"
+- inputText: ${OFFLINE_BODY}
+- tapOn: "Déposer la note"
+- extendedWaitUntil:
+    visible: "Connexion indisponible. Vérifie ton réseau et réessaie."
+    timeout: 25000
+- assertVisible: ${OFFLINE_BODY}
+- assertVisible: "Réessayer l’enregistrement"
+- assertNotVisible: "Notre espace, ouvrir le profil"

@@ -17,6 +17,10 @@ const icons = {
   copy: { source: require('../../../assets/icons/icon-copy.svg'), width: 30.6944, height: 30.6944 },
   heart: { source: require('../../../assets/icons/icon-heart.svg'), width: 27.187, height: 24.0705 },
   link: { source: require('../../../assets/icons/icon-link.svg'), width: 18, height: 18 },
+  notePlus: { source: require('../../../assets/icons/icon-note-plus.svg'), width: 16.5, height: 16.5 },
+  noteCheck: { source: require('../../../assets/icons/icon-note-check.svg'), width: 24.375, height: 24.375 },
+  noteMessage: { source: require('../../../assets/icons/icon-note-message.svg'), width: 15.3, height: 15.3 },
+  noteLock: { source: require('../../../assets/icons/icon-note-lock.svg'), width: 17, height: 18.6667 },
 } as const;
 export function Icon({ name, slot = 22 }: { name: keyof typeof icons; slot?: number }) {
   const icon = icons[name];

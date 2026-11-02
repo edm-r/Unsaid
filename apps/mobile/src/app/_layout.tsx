@@ -25,7 +25,7 @@ function Navigation() {
   return <><StatusBar style={scheme === 'dark' ? 'light' : 'dark'} /><Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
     <Stack.Protected guard={!signedIn} redirectTo={authenticatedEntry}><Stack.Screen name="index" /><Stack.Screen name="email" /><Stack.Screen name="otp" /></Stack.Protected>
     <Stack.Protected guard={signedIn} redirectTo="/"><Stack.Screen name="connection" /><Stack.Screen name="profile" /></Stack.Protected>
-    <Stack.Protected guard={signedIn && bootstrap.data?.gate === 'READY'} redirectTo={signedIn ? '/connection' : '/'}><Stack.Screen name="space" /></Stack.Protected>
+    <Stack.Protected guard={signedIn && bootstrap.data?.gate === 'READY'} redirectTo={signedIn ? '/connection' : '/'}><Stack.Screen name="space" /><Stack.Screen name="note" /></Stack.Protected>
   </Stack></>;
 }
 export default function RootLayout() {

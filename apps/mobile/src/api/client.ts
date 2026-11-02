@@ -18,6 +18,7 @@ const publicCodes = new Set<ApiErrorCode>([
   'NICKNAME_VERSION_CONFLICT', 'ALREADY_LINKED', 'SELF_INVITATION', 'INVITATION_UNAVAILABLE',
   'COUPLE_NOT_READY', 'COUPLE_ACCESS_REVOKED', 'RATE_LIMITED', 'SERVICE_UNAVAILABLE',
   'NOT_FOUND', 'REQUEST_FAILED',
+  'NOTE_UNAVAILABLE', 'NOTE_ACTION_FORBIDDEN', 'NOTE_VERSION_CONFLICT', 'NOTE_NOT_EDITABLE',
 ]);
 
 export type RequestOptions = { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; token?: string; key?: string };
@@ -80,6 +81,10 @@ export function errorMessage(error: unknown): string {
     case 'SERVICE_UNAVAILABLE': return 'Le service est momentanément indisponible. Réessaie dans un instant.';
     case 'REFRESH_ALREADY_ROTATED': return 'La session a été renouvelée ailleurs. Réessaie ou reconnecte-toi.';
     case 'IDEMPOTENCY_KEY_EXPIRED': return 'Cette demande a expiré. Recommence pour continuer.';
+    case 'NOTE_UNAVAILABLE': return 'Cette note n’est plus accessible. Retrouve tes notes dans votre espace.';
+    case 'NOTE_ACTION_FORBIDDEN': return 'Cette action n’est pas disponible pour cette note.';
+    case 'NOTE_VERSION_CONFLICT': return 'Cette note a été modifiée ailleurs. Recharge sa version actuelle avant de la modifier.';
+    case 'NOTE_NOT_EDITABLE': return 'Cette note ne peut plus être modifiée.';
     default: return 'La demande n’a pas abouti. Réessaie.';
   }
 }

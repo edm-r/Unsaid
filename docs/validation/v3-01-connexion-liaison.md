@@ -1,6 +1,6 @@
 # Validation V3 — parcours 01 : connexion, liaison et surnoms
 
-État au 2 novembre 2026 : **validation du parcours en cours ; les critères de fusion ne sont pas encore satisfaits**. Les essais réels ont confirmé réception des mails, connexion, liaison, surnoms croisés, ouverture de l’espace et reprise après coupure réseau. Le routage corrigé dans les deux binaires `98aa25f` retrouve l’espace après redémarrage ; iOS a aussi réussi erreur OTP, expiration naturelle, renvoi et reconnexion sans nouvelle liaison. L’API de staging reste à `4e5c294`, avec 25 intégrations réussies. Les nouvelles limites serveur `8398f3b` et les corrections de réponses mobiles tardives ne sont pas encore validées de bout en bout.
+État au 2 novembre 2026, après le contrôle HTTPS de 01:00 UTC : **validation fonctionnelle du candidat réussie aux différentes couches ci-dessous ; vérification du HEAD documentaire final, fusion et builds post-merge encore à exécuter**. Les essais réels ont confirmé réception des mails, connexion, liaison, surnoms croisés, ouverture de l’espace et reprise après coupure réseau. Les deux EAS finaux `5f521d2` sont `FINISHED`, installés sans réinitialisation ; leurs reconnexions, reprises à froid et identités persistées sont vérifiées sur Android et iOS. Le checkout GitHub exact `5f521d2` passe **174 tests**. Le complément de tests `3fdee1b`, sans changement produit, est déployé sur AWS après **109 unités et 29 intégrations renforcées réussies**, avec révision exacte vérifiée en HTTPS. Le parcours n’est pas encore livré sur `v3/base`.
 
 Branche : `codex/v3-01-connexion-liaison`. [PR #14](https://github.com/edm-r/Unsaid/pull/14) en brouillon. Références : [contrat API](../api/journey-01.md), [exploitation du staging](../operations/v3-staging-server.md), [builds mobiles](../operations/v3-mobile-builds.md). Cette fiche concerne le parcours 01, pas la validation antérieure de la fondation.
 
@@ -11,23 +11,27 @@ Branche : `codex/v3-01-connexion-liaison`. [PR #14](https://github.com/edm-r/Uns
 | `e321dfbb8bf5e20a4b3f275491b322ba16c6f5bd` | Première implémentation complète candidate | API : 94 tests unitaires réussis ; intégration AWS : 19 réussites et 6 échecs de concurrence. Aucun déploiement applicatif effectué par cette tentative. Android et iOS EAS : `ERRORED`. |
 | `3a3795156c06e199a9297213ff056b59e6c3b9be` | Reprise bornée des conflits PostgreSQL exposés par Prisma 7.10.1 | API : lint, typecheck, compilation, **109 tests unitaires et 25 tests d’intégration réussis**. Migration et rôle applicatif appliqués ; API et worker sains ; révision exacte vérifiée via HTTPS public. |
 | `4e5c2943a21ec87f0990bd44df3bac5b2d3827eb` | Compilation des contrats avant le bundling EAS | Checkout GitHub isolé : lint, typecheck et **153 tests locaux réussis** (109 API, 25 mobiles, 13 lanceur, 6 configuration Gmail). **25 intégrations réexécutées et réussies sur AWS** ; révision exacte déployée et saine via HTTPS. Les deux EAS sont `FINISHED` et installés ; résultats natifs détaillés ci-dessous. |
-| `98aa25f0dbf827b999ec9fa40eaef2f077e6fe4b` | Routage explicite selon l’état serveur, avec corrections visuelles de `3338075` | Checkout GitHub isolé : lint, typecheck et tests réussis, dont **109 API et 31 mobiles**. Six régressions de navigation passent, dont trois échouaient avant correction. Deux EAS `FINISHED`, installés sans réinitialisation ; reprises à froid et déconnexions réussies sur les deux plateformes, reconnexion iOS réussie. Validation native complète encore attendue. |
-| `8398f3b707810c7617fc4ebd0fbc40fac5654b4f` | Limites de débit des générations d’invitation et modifications de surnom | Lint, typecheck et **109 tests unitaires API réussis localement**. Quatre nouveaux cas HTTP d’intégration préparés ; **exécution AWS et déploiement encore en attente**. |
-| `5cb9ef6c9e7f9692b8159432cef1885af429a473` | Protection contre les anciennes réponses OTP et déconnexions tardives | Commit préparé ; lint, typecheck et **45 tests mobiles dans 9 suites réussis localement**, dont 14 nouveaux cas. **Aucun nouveau build ni validation native de ces corrections à ce point de contrôle.** |
+| `98aa25f0dbf827b999ec9fa40eaef2f077e6fe4b` | Routage explicite selon l’état serveur, avec corrections visuelles de `3338075` | Checkout GitHub isolé : lint, typecheck et tests réussis, dont **109 API et 31 mobiles**. Six régressions de navigation passent, dont trois échouaient avant correction. Deux EAS `FINISHED`, installés sans réinitialisation ; reprises à froid, déconnexions et reconnexions réussies sur les deux plateformes. |
+| `8398f3b707810c7617fc4ebd0fbc40fac5654b4f` | Limites de débit des générations d’invitation et modifications de surnom | Lint, typecheck et **109 tests unitaires API réussis localement**. Les quatre nouveaux cas HTTP sont ensuite **réussis sur AWS et déployés avec `5f521d2`**. |
+| `5cb9ef6c9e7f9692b8159432cef1885af429a473` | Protection contre les anciennes réponses OTP et déconnexions tardives | Lint, typecheck et **45 tests mobiles dans 9 suites réussis localement**, dont 14 nouveaux cas. Corrections incluses dans le candidat `5f521d2`, dont les reprises natives sont vérifiées ci-dessous. |
+| `5f521d2b8e899bfb4378ed89f4d3f76ea0787395` | Persistance ordonnée de la clé de demande e-mail, avec tous les correctifs précédents | Checkout GitHub exact : lint, typecheck et **174 tests réussis** (109 API, 46 mobiles, 13 lanceur, 6 Python). AWS : **109 unités et 29 intégrations réellement réexécutées et réussies**, puis déploiement et HTTPS exact SHA vérifiés. Deux EAS `FINISHED`, installations, reconnexions et reprises natives réussies. |
+| `3fdee1b2a595d8510dc1aeec4068d5be48acb498` | Assertions HTTP sur invitation inexistante/consommée et utilisateur déjà lié | Seul le fichier de tests d’intégration change depuis `5f521d2` ; le code produit des binaires reste représentatif. Lint/typecheck API réussis ; **109 unités et 29 intégrations renforcées réexécutées sur AWS**, déploiement puis HTTPS exact SHA vérifiés. Le check complet du futur HEAD documentaire reste à lancer avant fusion. |
 
 La correction reconnaît les conflits sérialisables structurés du pilote, y compris ceux du COMMIT et des requêtes SQL brutes. Elle conserve une limite de cinq tentatives et ne rejoue pas une panne de connexion dont l’issue du COMMIT serait inconnue. Les assertions des tests d’intégration ayant révélé le défaut sont restées inchangées.
 
-Les journaux opérateur de ces exécutions sont `journey01-deploy-e321dfb.log`, `journey01-deploy-3a37951.log` et `journey01-deploy-4e5c294.log`, conservés hors Git. Les deux derniers attestent la réussite des intégrations, la sortie zéro du conteneur de test, son nettoyage, l’état des migrations, la vérification des droits SQL et le contrôle HTTPS final. Aucun secret, code ou jeton n’est reproduit dans cette fiche.
+Les journaux opérateur sont conservés hors Git : `journey01-deploy-e321dfb.log`, `journey01-deploy-3a37951.log`, `journey01-deploy-4e5c294.log`, `journey01-deploy-5f521d2.log` et **`journey01-deploy-3fdee1b.log`**. Les deux derniers et leurs résumés attestent les tests, leur nettoyage, les droits SQL et le contrôle HTTPS final. Le dernier check complet GitHub exact disponible est `.git/unsaid-builds/5f521d2b8e899bfb4378ed89f4d3f76ea0787395/validation.json`, statut `validated`. Aucun secret, code ou jeton n’est reproduit dans cette fiche.
 
 ## Validation serveur exécutée sur AWS
 
 Les tests utilisent un projet Docker Compose éphémère sur EC2, avec ses propres PostgreSQL, Redis, clés et données de test. Ils n’utilisent pas les volumes applicatifs de staging. Aucun conteneur ni service de base de données n’a été lancé sur le Mac.
 
-Les **109 tests unitaires**, répartis en 8 suites, ont réussi dans l’image construite sur EC2 au commit `3a37951` : configuration, sondes de santé, contrats et Unicode, cryptographie, modèle d’e-mail, capture opérateur limitée, rôle SQL et reprises de transaction. Le build Docker de `4e5c294` a réutilisé cette couche en cache : il ne constitue pas une nouvelle exécution de ces 109 tests sur EC2. Ils ont été réexécutés et réussis localement sur le checkout GitHub isolé de `4e5c294`. Ce total concerne l’API et ne compte pas les tests mobiles ou ceux des lanceurs.
+Les **109 tests unitaires**, répartis en 8 suites, ont réussi dans l’image construite sur EC2 au commit `3a37951` : configuration, sondes de santé, contrats et Unicode, cryptographie, modèle d’e-mail, capture opérateur limitée, rôle SQL et reprises de transaction. Le build Docker de `4e5c294` avait réutilisé cette couche en cache. Ils ont réellement été réexécutés sur EC2 avec lint, typecheck et compilation : **1,909 seconde sur `5f521d2`, puis 1,987 seconde sur `3fdee1b`**. Ce total concerne l’API ; il est distinct des 174 tests du checkout GitHub, qui incluent aussi le mobile et les lanceurs.
 
-Les **25 tests d’intégration** se répartissent entre 18 scénarios métier, 1 scénario de rôle SQL et 6 contrôles techniques de non-régression. Tous passent sur `3a3795156c06e199a9297213ff056b59e6c3b9be` en 5,92 secondes, puis sont **réexécutés sur AWS et réussis sur `4e5c2943a21ec87f0990bd44df3bac5b2d3827eb` en 6,002 secondes**.
+Les 25 premières intégrations passent sur `3a37951` en 5,92 secondes et sur `4e5c294` en 6,002 secondes. Les **29 intégrations passent sur `5f521d2` en 6,234 secondes, puis sur `3fdee1b` en 6,370 secondes**, réparties en 18 scénarios métier, 4 contrôles HTTP de limites de débit, 1 scénario de rôle SQL et 6 contrôles techniques de non-régression. Les 3 suites passent, le conteneur sort avec le code 0 et le projet Compose éphémère est nettoyé avant chaque déploiement applicatif.
 
-Les quatre nouveaux cas de `8398f3b` ne sont pas inclus dans ce résultat. Ils préparent le compteur du Redis isolé à la limite, vérifient un dernier appel HTTP autorisé puis un 429 sans nouvelle écriture métier ni d’idempotence, pour chacune des deux mutations et chacune des bornes utilisateur/origine. Ils évitent une boucle de charge. Les seuils et règles de reprise sont documentés dans le contrat API ; le staging ne les applique pas encore à ce point de contrôle.
+Les quatre cas ajoutés par `8398f3b` préparent le compteur du Redis isolé à la limite, vérifient un dernier appel HTTP autorisé puis un 429 sans nouvelle écriture métier ni d’idempotence, pour chacune des deux mutations et chacune des bornes utilisateur/origine. Ils évitent une boucle de charge et sont désormais inclus dans les 29 réussites. Les seuils et règles de reprise du contrat API sont appliqués dans le staging déployé à `5f521d2`.
+
+`3fdee1b` renforce deux scénarios existants sans augmenter leur nombre : un code de six caractères dont l’absence est vérifiée en base retourne HTTP 404 `INVITATION_UNAVAILABLE` ; un tiers réutilisant un code consommé reçoit la même erreur ; un utilisateur déjà lié présentant une invitation encore valide reçoit HTTP 409 `ALREADY_LINKED`. Les instantanés des versions, appartenances, couples, invitations et enregistrements d’idempotence confirment l’absence d’écriture après ces refus. Le perdant d’une acceptation concurrente est aussi contrôlé sur son code d’erreur métier.
 
 ### Authentification et liaison — 18 scénarios réussis
 
@@ -45,12 +49,12 @@ Source : [auth-pairing.integration.ts](../../apps/api/test/auth-pairing.integrat
 | Refresh simultanés et réponse perdue | Une seule rotation ; réponse rejouable avec la même clé ; conflit concurrent sans révocation prématurée ; réutilisation hors fenêtre révoquée. |
 | Révocation après expiration de l’accès | Le refresh permet encore de fermer la session ; révocation idempotente et renouvellement ultérieur refusé. |
 | Génération explicite concurrente | Un seul code malgré plusieurs actions simultanées ; reconnexion retrouvant le même code. |
-| Deux destinataires pour un code | Un seul destinataire accepté ; code consommé et propre invitation de l’acceptant retirés. |
+| Deux destinataires pour un code | Un seul destinataire accepté ; code consommé et propre invitation de l’acceptant retirés. Réutilisation par un tiers refusée en 404 ; utilisateur déjà lié refusé en 409 même avec un code valide ; aucune écriture supplémentaire. |
 | Invitations réciproques simultanées | Un seul couple, sans remplacement du partenaire. |
 | Surnoms croisés et versions | Attribution au partenaire uniquement, versions indépendantes, conflit d’édition, reprise idempotente et ouverture conditionnée aux deux surnoms. |
 | Un utilisateur accepte deux codes | Une seule appartenance est créée. |
 | Deux surnoms initiaux simultanés | Les deux attributions aboutissent ; les contraintes SQL de composition du couple restent appliquées. |
-| Contrat HTTP authentifié | Vérification, génération explicite, lecture canonique et déconnexion ; refus sans Bearer ou après révocation. |
+| Contrat HTTP authentifié | Vérification, génération explicite, lecture canonique et déconnexion ; refus sans Bearer ou après révocation ; code d’invitation garanti inexistant refusé en 404 sans écriture. |
 | Purge des enveloppes expirées | Suppression des enveloppes OTP et de rejeu de refresh expirées. |
 | Reprise de l’outbox | Reconstruction de la file depuis PostgreSQL et nouvelle tentative après échec du transport ; jobs Redis limités à l’identifiant d’outbox, sans code ni adresse. |
 
@@ -65,10 +69,10 @@ Ces six derniers contrôles vérifient l’absence de régression technique sur 
 
 ### Déploiement de staging constaté
 
-- Migration `202611010001_auth_pairing` appliquée lors du déploiement `3a37951` ; aucune migration en attente lors de celui de `4e5c294`.
+- Migration `202611010001_auth_pairing` appliquée lors du déploiement `3a37951` ; aucune migration en attente lors de ceux de `4e5c294`, `5f521d2` et `3fdee1b`.
 - Rôle PostgreSQL `unsaid_app` configuré et droits applicatifs vérifiés séparément du compte de migration.
-- API et worker déployés avec l’image `unsaid-api:4e5c2943a21ec87f0990bd44df3bac5b2d3827eb` ; services déclarés sains.
-- Certificat TLS public vérifié pour `13.62.247.76` ; liveness et readiness accessibles en HTTPS et renvoyant cette révision exacte.
+- API et worker déployés avec l’image `unsaid-api:3fdee1b2a595d8510dc1aeec4068d5be48acb498` ; services déclarés sains.
+- Certificat TLS public vérifié pour `13.62.247.76` ; contrôle externe depuis le Mac le **2 novembre à 01:00:13.925 UTC** : liveness et readiness HTTP 200, `status=ok`, révision exacte `3fdee1b2a595d8510dc1aeec4068d5be48acb498`.
 
 Les sondes attestent l’état des processus et de leurs dépendances au moment du contrôle. Elles n’attestent pas la réception d’un e-mail ni la réussite d’un parcours utilisateur.
 
@@ -89,11 +93,11 @@ Une lecture SSH en rôle `unsaid_app`, base `unsaid_staging`, runtime `4e5c294`,
 
 La preuve de vérification est `consumedAt` non nul. Une vérification réussie passe `delivery` à `CLOSED` : exiger encore `ACCEPTED` produirait un faux négatif. L’expiration ultérieure d’un OTP n’invalide pas sa session. Le nettoyage ne remet pas `consumedAt` à null ; il supprime les challenges seulement après leur échéance augmentée de 24 heures, et les sessions après leur propre expiration.
 
-Les essais autonomes suivants pourront utiliser la capture opérateur temporaire explicitement autorisée, limitée aux comptes de test. Cette capture ne constitue pas une preuve supplémentaire de réception.
+Les essais autonomes suivants ont utilisé la capture opérateur temporaire explicitement autorisée, limitée aux comptes de test. Cette capture ne constitue pas une preuve supplémentaire de réception.
 
 La livraison SMTP reste « au moins une fois » : une panne après acceptation mais avant confirmation en base peut produire un doublon du même code. Un ancien message déjà en transit peut arriver après un renvoi ; son code est alors refusé. Ces limites sont décrites dans le contrat API.
 
-## Builds mobiles et vérifications restantes
+## Builds mobiles et premières validations
 
 Les deux tentatives ci-dessous ciblent `e321dfbb8bf5e20a4b3f275491b322ba16c6f5bd`, compte Expo `merh`, profil `preview`.
 
@@ -192,33 +196,89 @@ Ces essais utilisent le binaire `98aa25f`, le transport Gmail réel et, après l
 
 Au contrôle SQL après reconnexion : une session iOS active, état `READY`, même partenaire, un seul historique d’appartenance, couple version 4, utilisateur version 4, surnom donné version 1 et reçu version 2. La liaison et les attributions sont conservées.
 
+Le profil iOS a ensuite été revérifié : Amour reçu/Doudou donné, code absent, annulation du panneau de modification et retour à l’espace. `ios/reconnected-profile/result.xml` réussit en **11,632 secondes**. Les captures stables `profile-reconnected-stable.png` et `reconnected-profile/.../nickname-reconnected.png` ont été revues sans coupe ni chevauchement, avec icônes lisibles. La capture immédiate où la flèche SVG était encore en chargement est exclue au profit de celle prise deux secondes après la navigation.
+
 ### Android : police agrandie, Retour et demande hors réseau
 
 Sur `98aa25f`, `font_scale` est passé temporairement de **0,8 à 1,3**. Le profil conserve les identités ; Fermer et Valider restent accessibles avec le champ de surnom focalisé. Un appui sur Retour annule le brouillon Essai ; rouvrir le panneau retrouve Amour, sans enregistrement du brouillon. Retour mène ensuite à l’espace. Le réglage initial **0,8 est restauré et vérifié**, sans watchdog restant : `android/large-font/result-safe.json` et `metadata-safe.md`. Cette vérification structurelle ne valide pas toutes les tailles de police ou toutes les tailles d’écran.
 
-Après déconnexion, la demande d’OTP avec Wi-Fi et données mobiles coupés affiche l’erreur réseau, conserve l’adresse et n’ouvre pas l’écran OTP. Les radios sont restaurées en **7 secondes**. À **00:13:48.184 UTC**, la base confirme **zéro challenge depuis la déconnexion** et aucun changement du dernier challenge existant : `android/offline-email/result-safe.json` et lecture SQL. La demande connectée suivante crée un challenge à **00:14:21.498 UTC**, avec renvoi disponible à 00:15:21.495 UTC et expiration à 00:24:21.495 UTC ; son scénario d’expiration/reconnexion est encore en cours à ce point de contrôle.
+Après déconnexion, la demande d’OTP avec Wi-Fi et données mobiles coupés affiche l’erreur réseau, conserve l’adresse et n’ouvre pas l’écran OTP. Les radios sont restaurées en **7 secondes**. À **00:13:48.184 UTC**, la base confirme **zéro challenge depuis la déconnexion** et aucun changement du dernier challenge existant : `android/offline-email/result-safe.json` et lecture SQL.
 
-La revue passive iOS `4e5c294` a confirmé les marges de 24 points, les zones sûres et l’absence de chevauchement avec le clavier. Les captures stables du formulaire ont remplacé la capture initiale prise pendant une transition. Sur `98aa25f`, le formulaire OTP vide avec erreur a été contrôlé en clair et sombre après **3 secondes de stabilisation**, avec Retour visible et typographie/couleurs lisibles ; le thème clair a été restauré. La capture sombre après seulement 0,8 seconde de transition est exclue de la preuve ; retenir `otp-empty-error-dark-stable.png`. La validation visuelle complète des nouveaux binaires et de tous les états reste à consigner.
+### OTP Android : expiration, délai de renvoi et reconnexion
 
-### Corrections mobiles supplémentaires à valider nativement
+La demande connectée crée un challenge à **00:14:21.498 UTC** le 2 novembre, avec renvoi disponible à 00:15:21.495 UTC et expiration à **00:24:21.495 UTC**. Le scénario natif refuse un code synthétique incorrect, conserve Continuer actif tant que le délai n’est pas écoulé puis le désactive à l’expiration naturelle, avant d’effacer le champ. `android/otp-synthetic-expiry/result.xml` réussit en **440,919 secondes** ; l’horloge et l’échéance serveur n’ont pas été modifiées.
 
-La revue a reproduit deux courses après changement d’intention ou de session : une ancienne erreur de vérification OTP peut écraser un nouveau challenge après Retour, et la fin d’une ancienne déconnexion peut effacer une nouvelle connexion. Le commit préparé `5cb9ef6` protège les callbacks des écrans et du store, vérifie aussi la génération de session avant le nettoyage du provider et sérialise la sauvegarde des challenges.
+Le renvoi suivant crée un challenge à **00:25:29.996 UTC**. Sur champ vide, le bouton de renvoi reste désactivé puis se réactive à l’issue du délai serveur de 60 secondes. `android/otp-resend-wait/result.xml` réussit en **42,961 secondes** : cette durée est inférieure à 60 secondes parce que le scénario a commencé après une partie du délai.
 
-Les reproductions par promesses retardées utilisent les écrans, provider et store réels avec leurs services de test. **45 tests mobiles dans 9 suites**, lint et typecheck passent localement. Les 14 nouveaux cas vérifient également qu’une erreur OTP encore actuelle permet une nouvelle tentative, qu’une connexion réussie nettoie son challenge après démontage et qu’un nettoyage initial échoué est repris avant restauration. Les résultats des binaires `98aa25f` ne valident pas ce correctif : aucun nouveau build ni essai natif de `5cb9ef6` n’est encore attesté ici.
+La validation privée du nouveau code aboutit à **00:27:15.294 UTC**. À **00:28:12.870 UTC**, la lecture SQL confirme une session active, `READY`, le même partenaire, un seul historique d’appartenance, couple version 4, utilisateur version 5, surnom donné version 2 et reçu version 1, inchangés. Le challenge de 00:14:21 est expiré et non consommé. L’interface affiche ensuite directement l’espace et l’écran OTP est absent, sans nouvelle liaison. Aucun contrôle supplémentaire du profil n’a été exécuté après cette reconnexion : les identités étaient contrôlées en phase07 et leur persistance l’est ici par SQL.
 
-## Vérifications encore nécessaires avant fusion
+Preuves privées : `android/otp-private/metadata-safe.md` et les rapports ci-dessus. La capture opérateur, l’injection et les flows sont terminés avant le déploiement `5f521d2`. Ces essais historiques utilisent les binaires `98aa25f` et le serveur `4e5c294` alors en place ; ils ne sont pas présentés comme des tests natifs des derniers binaires `5f521d2`.
 
-| Contrôle restant | État |
+La revue passive iOS `4e5c294` a confirmé les marges de 24 points, les zones sûres et l’absence de chevauchement avec le clavier. Les captures stables du formulaire ont remplacé la capture initiale prise pendant une transition. Sur `98aa25f`, le formulaire OTP vide avec erreur a été contrôlé en clair et sombre après **3 secondes de stabilisation**, avec Retour visible et typographie/couleurs lisibles ; le thème clair a été restauré. La capture sombre après seulement 0,8 seconde de transition est exclue de la preuve ; retenir `otp-empty-error-dark-stable.png`. La portée de cette revue visuelle reste celle des écrans et configurations observés, sans prétendre couvrir toutes les tailles d’écran ou chaque image d’animation.
+
+### Corrections mobiles supplémentaires et tests déterministes
+
+La revue a reproduit deux courses après changement d’intention ou de session : une ancienne erreur de vérification OTP peut écraser un nouveau challenge après Retour, et la fin d’une ancienne déconnexion peut effacer une nouvelle connexion. Le commit `5cb9ef6`, inclus dans `5f521d2`, protège les callbacks des écrans et du store, vérifie aussi la génération de session avant le nettoyage du provider et sérialise la sauvegarde des challenges.
+
+Les reproductions par promesses retardées utilisent les écrans, provider et store réels avec leurs services de test. Les 14 cas ajoutés par `5cb9ef6` vérifient également qu’une erreur OTP encore actuelle permet une nouvelle tentative, qu’une connexion réussie nettoie son challenge après démontage et qu’un nettoyage initial échoué est repris avant restauration.
+
+Le complément `5f521d2` sérialise aussi la persistance de `EMAIL_REQUEST_KEY`, sans placer les requêtes réseau dans cette file. La reproduction sur le véritable écran e-mail montre qu’une ancienne écriture A ne peut plus écraser la clé B après une réponse perdue et la réouverture de B : la même clé B est conservée pour le retry, au lieu d’en créer une troisième. Le total mobile passe à **46 tests dans 9 suites** ; lint et typecheck passent également. Le check du checkout GitHub exact comprend ces 46 tests dans son total de 174.
+
+Ces courses sont reproduites de façon déterministe dans les vrais composants, le provider, le store et le Router avec des réponses différées contrôlées. Les essais natifs finaux ci-dessous vérifient leurs parcours usuels sur les binaires corrigés ; ils ne sont pas présentés comme une reproduction sur appareil de chaque entrelacement réseau.
+
+## Candidat final `5f521d2` : builds et essais natifs terminés
+
+Les deux archives ciblent exactement `5f521d2b8e899bfb4378ed89f4d3f76ea0787395`, compte `merh`, profil `preview`. Le rapport `.git/unsaid-builds/5f521d2b8e899bfb4378ed89f4d3f76ea0787395/candidate-builds.json` indique `finished`. Leurs manifestes et empreintes sont conservés sous `native-5f521d2/{android,ios}/artifact.json`, hors Git.
+
+| Plateforme | Build EAS final | Identité vérifiée |
+| --- | --- | --- |
+| Android | [3bfcd27b-3653-490b-aafd-f5eeb176e8a9](https://expo.dev/accounts/merh/projects/Unsaid/builds/3bfcd27b-3653-490b-aafd-f5eeb176e8a9), `FINISHED` | `com.merh.unsaid`, version 3.0.0, `versionCode=34`. APK SHA-256 `24ae89eb48b7eb897dadc16a8ebf0dabe70ddab778a7c608439988dc138cc03f`. |
+| iOS Simulator | [fcdf0ed7-14af-4f71-aef3-6b2c37dcbbdd](https://expo.dev/accounts/merh/projects/Unsaid/builds/fcdf0ed7-14af-4f71-aef3-6b2c37dcbbdd), `FINISHED` | `com.merh.unsaid`, version 3.0.0, numéro EAS 34, `CFBundleVersion=1`. Archive SHA-256 `f2f70ae0b26652c28b72799b55c7fd60f892a685502f6e0108d0270b41056ff7` ; ATS strict conservé. |
+
+Installation par mise à jour **sans réinitialiser les données**, sur le Samsung SM-A356B Android 16/API 36 et l’iPhone 17 Pro Simulator iOS 26.4.1. Le serveur était épinglé à `5f521d2` pendant ces essais ; `3fdee1b`, déployé ensuite, ne change que les assertions d’intégration. Les preuves privées ci-dessous sont relatives à `native-5f521d2/` ; les durées sont celles des **suites JUnit**, légèrement supérieures aux durées individuelles des cas dans le rapport Android.
+
+| Contrôle final | Android | iOS |
+| --- | --- | --- |
+| Reprise à froid avec session existante | `phase07-awake/result.xml` : **13,845 s**, espace direct puis Doudou reçu/Amour donné. | `phase07/result.xml` : **14,529 s**, espace direct et identités conservées. |
+| Modification et annulations | `phase08/result.xml` : **27,967 s**, Amour→Soleil ; `cancel-draft/result.xml` : **48,011 s**, Fermer puis Retour annulent sans modifier Soleil. | Profil resté ouvert pendant la modification : Soleil reçu et initiale S, Doudou donné inchangé, invitation absente à **00:46:19.914 UTC**, `peer-sync-safe.json`. |
+| Déconnexion et relance | `phase09/result.xml` : **13,611 s**, accueil après fermeture/réouverture. | `phase09/result.xml` : **10,265 s**, même résultat. |
+| Formulaire puis demande réelle | `final-email/result.xml` : **44,883 s**, champ OTP vide, Continuer inactif, décompte du renvoi puis champ focalisé avant saisie privée. | `email-prepare/result.xml` : **28,494 s**, invalidité, effacement et adresse valide ; demande et vérification réelles ensuite. |
+| Reconnexion et persistance | Code consommé, puis `post-login-restart/result.xml` : **15,142 s**, espace direct à froid, Doudou reçu/Soleil donné. | `reconnect-safe.json` : espace direct, OTP absent, aucune nouvelle liaison ; `reconnected-profile/result.xml` : **8,429 s**, identités persistées. |
+| Nouvelle reprise après synchronisation | Incluse dans la reprise après reconnexion ci-dessus. | `phase07-after-sync/result.xml` : **14,262 s**, Soleil reçu/Doudou donné conservés après fermeture/réouverture. |
+
+Toutes les suites réussies citées contiennent un cas et zéro échec. La première tentative Android `phase07` a échoué en **26,533 secondes**, téléphone endormi et écran éteint ; elle reste conservée comme échec de cette exécution. Après réveil explicite, `phase07-awake` passe. Aucune réinitialisation n’a été utilisée pour obtenir la réussite.
+
+Les lectures SQL restreintes après les reconnexions finales confirment les consommations, **une session active par compte, `READY`, le même partenaire et un unique historique d’appartenance**. Elles ne retournent ni code, ni jeton, ni identifiant privé. Dates du 2 novembre 2026 UTC :
+
+| Plateforme | Nouveau challenge créé / consommé | Ancienne session révoquée | Versions au contrôle |
+| --- | --- | --- | --- |
+| iOS, contrôle 00:38:44.708 | 00:37:48.222 / **00:38:10.755** | **00:35:19.675** | Couple 4 ; surnom donné 1, reçu 2, avant la modification Android suivante. |
+| Android, contrôle 00:52:00.932 | 00:50:17.714 / **00:51:37.099** | **00:48:18.188** | Couple 5 ; surnom donné **3**, reçu **1**, après Amour→Soleil et les annulations sans sauvegarde. |
+
+Le compte Android conserve donc Doudou reçu/Soleil donné ; iOS conserve Soleil reçu/Doudou donné, y compris après sa reprise à froid. Les processus de capture et de supervision sont terminés, sans code exposé dans cette fiche ; `android/closure-safe.json` confirme leurs compteurs à zéro et le téléphone laissé sur l’espace. Aucun nouveau test ni déconnexion n’a suivi avant le déploiement `3fdee1b`.
+
+## Matrice de couverture et limites
+
+Cette matrice distingue les preuves complémentaires. Une simulation contrôlée dans un test n’est pas présentée comme une livraison SMTP ou une manipulation native ; inversement, les essais natifs ne remplacent pas les contrôles de concurrence du serveur.
+
+| Domaine | Serveur AWS / tests des composants réels | Vérification native ou opérationnelle |
+| --- | --- | --- |
+| Connexion e-mail, OTP et sessions | Validation, tentatives concurrentes, expiration, idempotence, rotation/rejeu, révocation et erreurs publiques dans les 29 intégrations ; écrans et store dans les 46 tests mobiles. | Deux réceptions initiales confirmées par le propriétaire ; erreur OTP, expiration naturelle et renvoi sur les deux `98aa25f` ; déconnexion, nouveau code réel, reconnexion et reprise à froid sur les deux `5f521d2`. |
+| Invitation et liaison | Génération explicite, code absent/consommé, utilisateur déjà lié, auto-invitation, acceptations concurrentes et absence d’écriture après refus ; vrais tests Router pour la reprise d’une liaison incomplète. | Génération et acceptation entre les deux apps sur `4e5c294`, même couple et code consommé prouvés par SQL. **La reprise de liaison incomplète après le correctif Router n’a pas été rejouée nativement.** |
+| Surnoms croisés et accès à l’espace | Autorité limitée au partenaire, validation Unicode, versions, conflits, idempotence, deux attributions simultanées et barrière `READY`. | Annulation, saisie invalide, attente avec un seul surnom, deux attributions et espace sur `4e5c294` ; modification, Fermer/Retour et synchronisation observée sur `5f521d2`. |
+| Réseau, réponses perdues et changements d’intention | Reprises/idempotence dans PostgreSQL/Redis ; anciennes réponses OTP, logout tardif et persistance de clé reproduits avec promesses contrôlées dans les vrais écrans/provider/store. | Demande OTP hors réseau et brouillon de surnom hors réseau sur Android ; absence d’écriture puis unique incrément après retry et synchronisation iOS. **Les autres entrelacements déterministes ne sont pas revendiqués comme reproduits sur appareil.** |
+| Fréquence et sécurité des données | Quatre contrôles HTTP 429 sans écriture ; clés/chiffrement, nettoyage, rôles SQL, logs sûrs et capture opérateur limitée contrôlés par les suites API. | HTTPS public exact SHA, SMTP réel, révocations et rotations persistées contrôlées en lecture seule ; aucun endpoint de capture publique. |
+| Figma V3 et ergonomie mobile | Mesures, composants, textes et corrections visuelles documentés ; vrais tests de navigation et formulaires. | Captures stables des écrans observés, claviers et zones sûres ; Retour Android, police 1,3 restaurée à 0,8 ; clair/sombre OTP iOS stabilisé puis clair restauré. La revue n’est pas exhaustive pour toutes les tailles, animations et permutations d’erreur. |
+
+Les refus de codes inconnus/consommés et d’utilisateur déjà lié ont été renforcés dans `3fdee1b` et passent sur AWS. Les reproductions de courses restent intentionnellement contrôlées dans les tests ; elles ne nécessitent pas d’altérer les sessions natives pour prétendre rejouer chaque permutation.
+
+Une app iOS Simulator n’est pas un IPA installable sur iPhone physique. La valeur native `CFBundleVersion=1` reste une limite connue des archives Simulator ; les builds sont identifiés par leur révision, identifiant EAS et SHA-256. La livraison SMTP reste au moins une fois et les captures opérateur ne prouvent pas la réception. Les sauvegardes hors serveur et une restauration éprouvée restent des prérequis d’exploitation réelle, suivis dans le document d’exploitation ; leur absence n’est pas masquée par cette validation de staging.
+
+## Clôture et livraison restantes
+
+| Étape | État à ce point de contrôle |
 | --- | --- |
-| Build, installation et identité du candidat `98aa25f` sur les deux plateformes | **Réussis sur Android et iOS ; nouvelles corrections mobiles à construire et valider séparément** |
-| Premier OTP réel reçu et saisi par le propriétaire | **Réception des deux mails, consommation des deux codes et sessions actives confirmées** |
-| Connexion, invitation, liaison, deux surnoms, barrière d’attente et espace | **Métier confirmé sur `4e5c294`, reprises `READY` corrigées sur les deux `98aa25f` ; reprise de liaison incomplète du dernier candidat encore à attester nativement** |
-| Reprise à froid, déconnexion/révocation et reconnexion sans nouvelle liaison | **Reprise à froid et déconnexion/révocation réussies sur les deux `98aa25f` ; reconnexion iOS réussie, scénario Android en cours** |
-| OTP incorrect/expiré, renvoi, ancien code invalidé, erreurs SMTP et double appui dans les interfaces natives | **Erreur/expiration naturelle/renvoi/reconnexion iOS prouvés ; couverture Android et autres erreurs encore incomplète** |
-| Coupures pendant demande, vérification OTP, génération et acceptation ; réponses tardives et retour/arrière-plan | **Demande OTP et surnom hors réseau Android prouvés ; autres cas et corrections des réponses tardives encore à valider** |
-| Refresh expiré/révoqué, auto-invitation, code consommé et conflit d’édition entre sessions dans les interfaces natives | **Rotations réelles et révocations confirmées ; couverture serveur réussie, autres traitements natifs applicables encore à vérifier** |
-| Limites de débit `8398f3b` | **109 unités, lint et typecheck réussis ; quatre nouveaux cas HTTP AWS et déploiement non effectués** |
-| Figma V3, claviers/Retour Android, états alternatifs, petits écrans, police agrandie et thèmes | **Retour/police 1,3 Android et clair/sombre OTP iOS contrôlés ; revue complète des nouveaux binaires encore attendue** |
-| Fusion dans `v3/base`, vérification du SHA distant puis builds post-merge APK et Simulator | **En attente de toutes les validations précédentes** |
-
-Une app iOS Simulator ne constitue pas un IPA installable sur iPhone physique. Les résultats des builds et essais natifs devront être ajoutés avec leurs révisions exactes avant de déclarer ce parcours validé et de passer au suivant.
+| Implémentation produit, tests serveur et validations natives applicables | **Réussis**, selon la matrice et ses limites explicites ; code produit final `5f521d2`, assertions renforcées `3fdee1b`. |
+| Check complet de la révision GitHub finale incluant cette fiche | **À exécuter après son commit**. Le dernier check complet disponible cible exactement `5f521d2` : lint, typecheck et 174 tests réussis. Le check final ne sera pas déduit de ce résultat antérieur. |
+| PR #14, fusion dans `v3/base` et vérification du SHA distant | **En attente du check final**. |
+| Validation de l’intégration exacte et builds post-merge APK / iOS Simulator | **À exécuter et vérifier après fusion**, avant de créer la branche du parcours suivant. |

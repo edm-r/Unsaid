@@ -16,7 +16,7 @@ import { OutboxProvider } from '@/features/outbox/provider';
 export const transport = createTransport(process.env.EXPO_PUBLIC_API_URL ?? 'https://13.62.247.76');
 // Use the actual API, not Wi-Fi association or an unrelated Internet endpoint.
 NetInfo.configure({
-  reachabilityUrl: `${process.env.EXPO_PUBLIC_API_URL ?? 'https://13.62.247.76'}/v1/health/ready`,
+  reachabilityUrl: `${(process.env.EXPO_PUBLIC_API_URL ?? 'https://13.62.247.76').replace(/\/$/, '')}/health/ready`,
   reachabilityMethod: 'GET', useNativeReachability: false,
   reachabilityTest: async (response) => response.status === 200 && (await response.json())?.service === 'unsaid-api',
   reachabilityShortTimeout: 10_000, reachabilityLongTimeout: 60_000, reachabilityRequestTimeout: 5_000,

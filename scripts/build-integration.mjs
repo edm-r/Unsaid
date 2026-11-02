@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, openSync, closeSync, readFileSync, writeFileSync, renameSync, rmSync, existsSync, lstatSync, chmodSync, createReadStream, readdirSync, statfsSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -21,10 +21,14 @@ export function options(args) {
     mode: { type: 'string', default: 'local' },
     platform: { type: 'string', default: 'all' },
     candidate: { type: 'boolean', default: false },
+    'constrained-ios': { type: 'boolean', default: false },
     help: { type: 'boolean', default: false },
   } });
   if (!['local', 'cloud'].includes(values.mode)) throw Error('--mode doit être local ou cloud.');
   if (!['all', 'android', 'ios'].includes(values.platform)) throw Error('--platform doit être all, android ou ios.');
+  if (values['constrained-ios'] && (values.mode !== 'local' || values.platform !== 'ios' || values['check-only'])) {
+    throw Error('--constrained-ios exige --mode local --platform ios, sans --check-only.');
+  }
   if (!values['check-only'] && values.ref !== 'v3/base' && !values.candidate) throw Error('Une branche exige --candidate --ref BRANCHE --commit SHA.');
   if (values.candidate && (values.ref === 'v3/base' || !/^codex\/v3-[a-z0-9-]+$/.test(values.ref) || !values.commit)) throw Error('--candidate exige une branche codex/v3-* et --commit SHA.');
   if (values.commit && !/^[a-f0-9]{40}$/.test(values.commit)) throw Error('--commit exige un SHA complet (40 caractères).');
@@ -163,16 +167,16 @@ export function buildEnvironment(source, extra = {}) {
   return { ...env, ...extra };
 }
 
-export function checkFreeSpace(path, platform, stat = statfsSync) {
+export function checkFreeSpace(path, platform, stat = statfsSync, constrainedIos = false) {
   const disk = stat(path);
   const free = Number(disk.bavail) * Number(disk.bsize);
-  const required = (platform === 'android' ? 20 : 15) * 1024 ** 3;
+  const required = (platform === 'android' ? 20 : constrainedIos ? 12 : 15) * 1024 ** 3;
   if (free < required) throw Error(`${platform} : espace libre insuffisant (${(free / 1024 ** 3).toFixed(1)} Gio ; minimum ${required / 1024 ** 3} Gio).`);
   return { freeBytes: free, requiredBytes: required };
 }
 
 export async function localBuilds({ run, cwd, commit, platforms, retryFailed, report, persist, now,
-  directory, configurationHash, version, previous, inspect, prepare = async () => {} }) {
+  directory, configurationHash, version, previous, inspect, diskBudget, prepare = async () => {} }) {
   if (!directory || !configurationHash || !version || !inspect) throw Error('Contexte local incomplet.');
   if (previous && (previous.commit !== commit || previous.executor !== 'eas-local' ||
       previous.profile !== 'preview' || previous.configurationHash !== configurationHash)) {
@@ -222,6 +226,7 @@ export async function localBuilds({ run, cwd, commit, platforms, retryFailed, re
       const work = join(attempt, 'work');
       const artifact = join(attempt, platform === 'android' ? 'app.apk' : 'app.tar.gz');
       build = { executor: 'eas-local', platform, profile: 'preview', commit, attemptId, artifact, toolchain,
+        constrainedIos: Boolean(diskBudget?.constrainedIos), diskBudget,
         status: 'RUNNING', startedAt: new Date(now()).toISOString() };
       report.builds[platform] = build; persist();
       console.log(`${platform} : compilation locale, tentative ${attemptId}.`);
@@ -284,11 +289,12 @@ export async function pipeline({ run, cwd, commit, checkOnly, retryFailed, save,
   const report = { integrationBranch: 'v3/base', ref, candidate, executor: mode === 'local' ? 'eas-local' : 'eas-cloud',
     requestedPlatforms: platforms, commit, profile: 'preview', startedAt: new Date(now()).toISOString(), validation: [],
     builds: structuredClone(previous?.builds ?? {}), attempts: structuredClone(previous?.attempts ?? []), errors: [],
-    ...(mode === 'local' && local ? { configurationHash: local.configurationHash } : {}) };
+    ...(mode === 'local' && local ? { configurationHash: local.configurationHash, diskBudget: local.diskBudget } : {}) };
   const persist = () => save(report);
   const mobile = join(cwd, 'apps/mobile');
   const eas = async (...args) => JSON.parse(await run('npx', [...EAS, ...args, '--json'], { cwd: mobile, capture: true }));
   try {
+    persist();
     if (mode === 'local' && !checkOnly) await local?.preflight?.();
     await run('corepack', ['pnpm', 'install', '--frozen-lockfile'], { cwd });
     for (const script of ['lint', 'typecheck', 'test']) {
@@ -348,11 +354,24 @@ export async function pipeline({ run, cwd, commit, checkOnly, retryFailed, save,
   }
 }
 
-export function createRunner({ repo, abort, sourceEnv = process.env, diskStat = statfsSync, diskInterval = 5_000 }) {
+export function createRunner({ repo, abort, sourceEnv = process.env, diskStat = statfsSync, diskInterval = 5_000,
+  diskPaths = () => [], onDiskSample = () => {} }) {
   return (command, commandArgs, { cwd = repo, capture = false, cleanup = false, quiet = false,
     env: additions = {}, localProgress } = {}) => new Promise((res, rej) => {
     if (!capture && !quiet) console.log(`> ${command} ${commandArgs.join(' ')}`);
     if (!cleanup && abort.signal.aborted) { rej(Error('Exécution interrompue.')); return; }
+    const watched = cleanup ? [] : [...new Set([...diskPaths(), ...(localProgress ? [cwd, additions.EAS_LOCAL_BUILD_ARTIFACTS_DIR] : [])])];
+    const sampleDisks = () => {
+      for (const path of watched) {
+        const disk = diskStat(path);
+        const free = Number(disk.bavail) * Number(disk.bsize);
+        if (!Number.isFinite(free)) throw Error('Contrôle disque impossible.');
+        onDiskSample(path, free);
+        if (free < 4 * 1024 ** 3) throw Error('Espace libre sous 4 Gio.');
+      }
+    };
+    try { sampleDisks(); }
+    catch { rej(Error('Exécution arrêtée : espace libre sous 4 Gio ou contrôle disque impossible.')); return; }
     const child = spawn(command, commandArgs, { cwd, env: buildEnvironment(sourceEnv, additions),
       detached: true, stdio: ['ignore', capture || quiet ? 'pipe' : 'inherit', quiet ? 'pipe' : 'inherit'] });
     let output = '', phase = 'PREPARATION', interrupted = false, force, diskFailure = false;
@@ -367,11 +386,9 @@ export function createRunner({ repo, abort, sourceEnv = process.env, diskStat = 
     if (capture) child.stdout.on('data', data => { output += data; });
     else if (quiet) child.stdout.on('data', consume);
     if (quiet) child.stderr.on('data', consume);
-    const diskGuard = localProgress && setInterval(() => {
-      try {
-        const disk = diskStat(additions.EAS_LOCAL_BUILD_ARTIFACTS_DIR);
-        if (Number(disk.bavail) * Number(disk.bsize) < 4 * 1024 ** 3 && !interrupted) { diskFailure = true; terminate(); }
-      } catch { if (!interrupted) { diskFailure = true; terminate(); } }
+    const diskGuard = watched.length && setInterval(() => {
+      try { sampleDisks(); }
+      catch { if (!interrupted) { diskFailure = true; terminate(); } }
     }, diskInterval);
     const progress = localProgress && setInterval(() => console.log(`${localProgress} : compilation locale en cours (${phase}).`), 30_000);
     const finish = () => {
@@ -392,7 +409,7 @@ export function createRunner({ repo, abort, sourceEnv = process.env, diskStat = 
 export async function main(args = process.argv.slice(2)) {
   const opts = options(args);
   if (opts.help) {
-    console.log('node scripts/build-integration.mjs [--mode local|cloud] [--platform all|android|ios] [--commit SHA] [--retry-failed]\nnode scripts/build-integration.mjs --candidate --ref codex/v3-PARCOURS --commit SHA [--platform ios]\nnode scripts/build-integration.mjs --check-only [--ref BRANCHE] [--commit SHA]\nValide le SHA GitHub exact puis compile localement par défaut, Android puis iOS.');
+    console.log('node scripts/build-integration.mjs [--mode local|cloud] [--platform all|android|ios] [--commit SHA] [--retry-failed]\nnode scripts/build-integration.mjs --candidate --ref codex/v3-PARCOURS --commit SHA [--platform ios --constrained-ios]\nnode scripts/build-integration.mjs --check-only [--ref BRANCHE] [--commit SHA]\nValide le SHA GitHub exact puis compile localement par défaut, Android puis iOS.');
     return;
   }
   if (Number(process.versions.node.split('.')[0]) !== 22) throw Error('Utiliser Node.js 22, comme .nvmrc.');
@@ -401,7 +418,15 @@ export async function main(args = process.argv.slice(2)) {
   process.once('SIGINT', interrupt); process.once('SIGTERM', interrupt);
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   process.umask(0o077);
-  const run = createRunner({ repo, abort });
+  let watchedPaths = [], diskBudget, currentReport, saveReport;
+  const recordDiskSample = (path, freeBytes) => {
+    if (!diskBudget) return;
+    const previous = diskBudget.minimumObservedFreeBytesByPath[path];
+    diskBudget.minimumObservedFreeBytesByPath[path] = Math.min(previous ?? Infinity, freeBytes);
+    diskBudget.lastSampleAt = new Date().toISOString();
+    if (currentReport && saveReport) saveReport(currentReport);
+  };
+  const run = createRunner({ repo, abort, diskPaths: () => watchedPaths, onDiskSample: recordDiskSample });
   let temp, lock, acquired = false;
   try {
     const remote = await run('git', ['remote', 'get-url', 'origin'], { capture: true });
@@ -425,24 +450,42 @@ export async function main(args = process.argv.slice(2)) {
     const eas = JSON.parse(readFileSync(join(checkout, 'apps/mobile/eas.json')));
     checkConfiguration(app, eas);
     const directory = join(reports, 'local');
+    if (opts.mode === 'local' && !opts['check-only']) {
+      // Watch source/install, artifact/native work, temporary and user cache
+      // locations even when an operator places them on separate volumes.
+      watchedPaths = [...new Set([checkout, reports, tmpdir(), homedir(),
+        ...['GRADLE_USER_HOME', 'CP_HOME_DIR', 'PNPM_HOME'].map(key => process.env[key]).filter(path => path && existsSync(path))])];
+      diskBudget = {
+        constrainedIos: opts['constrained-ios'],
+        initialRequiredFreeBytes: { android: 20 * 1024 ** 3, ios: (opts['constrained-ios'] ? 12 : 15) * 1024 ** 3 },
+        stopBelowFreeBytes: 4 * 1024 ** 3, sampleIntervalMs: 5_000,
+        minimumObservedFreeBytesByPath: {},
+      };
+    }
     let tools;
     const local = {
-      directory, version: app.expo.version,
+      directory, version: app.expo.version, diskBudget,
       configurationHash: createHash('sha256').update(JSON.stringify({ app, eas })).digest('hex'),
       previous: opts.mode === 'local' && !opts['check-only'] && existsSync(reportFile) ? JSON.parse(readFileSync(reportFile)) : undefined,
       preflight: async () => {
         // Avoid spending disk on installation when a new build cannot fit.
         // Reused artifacts still undergo every source check and native inspection.
         for (const platform of opts.platform === 'all' ? ['android', 'ios'] : [opts.platform]) {
-          if (local.previous?.builds?.[platform]?.status !== 'FINISHED') {
-            checkFreeSpace(reports, platform); checkFreeSpace(checkout, platform);
+          if (opts['constrained-ios'] || local.previous?.builds?.[platform]?.status !== 'FINISHED') {
+            for (const path of watchedPaths) {
+              const disk = statfsSync(path);
+              recordDiskSample(path, Number(disk.bavail) * Number(disk.bsize));
+              checkFreeSpace(path, platform, () => disk, opts['constrained-ios']);
+            }
           }
         }
       },
       inspect: (artifact, platform) => inspectArtifact({ run, artifact, platform, version: app.expo.version,
         tools: platform === 'android' ? tools ??= androidTools() : undefined, inspector: join(repo, 'scripts/inspect-ios-artifact.py') }),
       prepare: async platform => {
-        checkFreeSpace(reports, platform); checkFreeSpace(checkout, platform);
+        // The constrained budget already includes installation; do not demand
+        // the initial 12 GiB again after consuming it. The 4 GiB guard stays on.
+        if (!opts['constrained-ios']) for (const path of watchedPaths) checkFreeSpace(path, platform);
         const easVersion = await run('npx', [...EAS, '--version'], { cwd: join(checkout, 'apps/mobile'), capture: true, quiet: true });
         const cliVersion = /eas-cli\/([\d.]+)/.exec(easVersion)?.[1];
         if (!cliVersion) throw Error('Impossible de vérifier la version EAS CLI.');
@@ -458,9 +501,14 @@ export async function main(args = process.argv.slice(2)) {
         }
       },
     };
+    saveReport = report => {
+      currentReport = report;
+      writeFileSync(`${reportFile}.tmp`, JSON.stringify(report, null, 2), { mode: 0o600 });
+      renameSync(`${reportFile}.tmp`, reportFile);
+    };
     await pipeline({ run, cwd: checkout, commit, checkOnly: opts['check-only'], retryFailed: opts['retry-failed'],
       mode: opts.mode, platform: opts.platform, ref: opts.ref, candidate: opts.candidate, local,
-      save: report => { writeFileSync(`${reportFile}.tmp`, JSON.stringify(report, null, 2), { mode: 0o600 }); renameSync(`${reportFile}.tmp`, reportFile); },
+      save: saveReport,
       pause: () => sleep(30_000, undefined, { signal: abort.signal }),
     });
     console.log(`Terminé. Rapport : ${reportFile}`);

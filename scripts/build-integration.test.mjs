@@ -49,6 +49,19 @@ test('local is default; a candidate requires an explicit published V3 branch and
   assert.throws(() => options(['--skip-tests']), /Unknown option/);
 });
 
+test('constrained iOS is an explicit local single-platform attempt, never a global or check-only waiver', () => {
+  assert.equal(options(['--platform', 'ios', '--constrained-ios'])['constrained-ios'], true);
+  assert.equal(options(['--platform', 'ios'])['constrained-ios'], false);
+  for (const args of [[], ['--platform', 'android'], ['--platform', 'all'],
+    ['--mode', 'cloud', '--platform', 'ios'], ['--check-only', '--platform', 'ios']]) {
+    assert.throws(() => options([...args, '--constrained-ios']), /constrained-ios exige/);
+  }
+  const disk = () => ({ bavail: 13, bsize: 1024 ** 3 });
+  assert.throws(() => checkFreeSpace('/unused', 'ios', disk), /minimum 15 Gio/);
+  assert.equal(checkFreeSpace('/unused', 'ios', disk, true).requiredBytes, 12 * 1024 ** 3);
+  assert.throws(() => checkFreeSpace('/unused', 'android', disk, true), /minimum 20 Gio/);
+});
+
 test('the target is always the existing merh project, APK and simulator', () => {
   const app = { expo: { owner: 'merh', slug: 'Unsaid', android: { package: 'com.merh.unsaid' }, ios: { bundleIdentifier: 'com.merh.unsaid' }, extra: { eas: { projectId: '7fcb10f9-54c9-4551-9f77-5f3d1f7d3d2b' } } } };
   const eas = { build: { preview: { android: { buildType: 'apk' }, ios: { simulator: true }, distribution: 'internal', credentialsSource: 'remote', env: { EXPO_PUBLIC_API_URL: 'https://13.62.247.76' } } } };
@@ -261,6 +274,17 @@ test('selected-platform runs remain partial until both artifacts have been verif
   assert.equal(h.calls.filter(c => c.command === 'npx').length, 1);
 });
 
+test('the selected local attempt records constrained mode and the unchanged disk floor', async t => {
+  const h = localHarness(t);
+  h.local.diskBudget = { constrainedIos: true, initialRequiredFreeBytes: { ios: 12 * 1024 ** 3 },
+    stopBelowFreeBytes: 4 * 1024 ** 3, minimumObservedFreeBytesByPath: { '/observed': 8 * 1024 ** 3 } };
+  const report = await h.run({ platform: 'ios' });
+  assert.equal(report.status, 'partial');
+  assert.equal(report.builds.ios.constrainedIos, true);
+  assert.deepEqual(report.diskBudget, report.builds.ios.diskBudget);
+  assert.equal(report.diskBudget.stopBelowFreeBytes, 4 * 1024 ** 3);
+});
+
 test('caller environment cannot redirect EAS, replace sources/config or skip native compilation', () => {
   const env = buildEnvironment({ EXPO_TOKEN: 'test-only-token', ANDROID_HOME: '/sdk',
     EAS_NO_VCS: '1', EAS_LOCAL_BUILD_SKIP_NATIVE_BUILD: '1', EAS_LOCAL_BUILD_SKIP_CLEANUP: '1',
@@ -310,11 +334,35 @@ test('disk guard stops before compilation without pretending Expo guarantees the
 });
 
 test('the running build is terminated when disk drops below the safety floor', async () => {
+  let samples = 0;
   const run = createRunner({ repo: tmpdir(), abort: new AbortController(), diskInterval: 20,
-    diskStat: () => ({ bavail: 3, bsize: 1024 ** 3 }) });
+    diskStat: () => ({ bavail: ++samples > 2 ? 3 : 10, bsize: 1024 ** 3 }) });
   await assert.rejects(run(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
     quiet: true, localProgress: 'ios', env: { EAS_LOCAL_BUILD_ARTIFACTS_DIR: tmpdir() },
   }), /espace libre sous 4 Gio/);
+});
+
+test('the disk guard also interrupts dependency installation on a second volume before any checks or EAS', async () => {
+  const calls = [], reports = [];
+  const diskBudget = { constrainedIos: true, stopBelowFreeBytes: 4 * 1024 ** 3, minimumObservedFreeBytesByPath: {} };
+  let artifactSamples = 0;
+  const guarded = createRunner({ repo: tmpdir(), abort: new AbortController(), diskInterval: 20,
+    diskPaths: () => ['/source-volume', '/artifact-volume'],
+    diskStat: path => ({ bavail: path === '/artifact-volume' && ++artifactSamples > 1 ? 3 : 13, bsize: 1024 ** 3 }),
+    onDiskSample: (path, free) => { diskBudget.minimumObservedFreeBytesByPath[path] = Math.min(diskBudget.minimumObservedFreeBytesByPath[path] ?? Infinity, free); },
+  });
+  const run = (command, args) => {
+    calls.push([command, ...args]);
+    assert.deepEqual([command, ...args], ['corepack', 'pnpm', 'install', '--frozen-lockfile']);
+    return guarded(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { quiet: true });
+  };
+  await assert.rejects(pipeline({ run, cwd: tmpdir(), commit, platform: 'ios',
+    local: { diskBudget }, save: value => reports.push(structuredClone(value)) }), /espace libre sous 4 Gio/);
+  assert.equal(calls.length, 1);
+  assert.equal(reports.at(-1).status, 'failed');
+  assert.deepEqual(reports.at(-1).validation, []);
+  assert.equal(reports.at(-1).diskBudget.minimumObservedFreeBytesByPath['/artifact-volume'], 3 * 1024 ** 3);
+  assert.equal(reports.at(-1).diskBudget.minimumObservedFreeBytesByPath['/source-volume'], 13 * 1024 ** 3);
 });
 
 test('operator interruption cannot be reported as a successful local build', async () => {

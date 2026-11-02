@@ -107,7 +107,7 @@ class AndroidRunnerTest(unittest.TestCase):
             executable.chmod(0o700)
             result = subprocess.run(['bash', str(root / 'ninja'), '-j8', '-j', '16', '--jobs=6', '-C', 'build', 'target'],
                                     check=True, capture_output=True, text=True)
-            self.assertEqual(json.loads(result.stdout), ['-C', 'build', 'target', '-j1'])
+            self.assertEqual(json.loads(result.stdout), ['-j1', '-C', 'build', 'target'])
 
     def test_preflight_recovers_memory_consuming_orphan_before_reserve_check(self):
         with tempfile.TemporaryDirectory() as directory:

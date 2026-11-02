@@ -5,12 +5,14 @@ import { ApiFailure } from '../src/api/client';
 import { author, coupleId, noteId, now, partner } from './notes-fixtures';
 
 test('an author sees the excerpt and opens editing without a personal initial or a fake sharing action', async () => {
-  await render(<NoteCard note={author().note} coupleId={coupleId} partnerName="Soleil" requestShare={jest.fn()} />);
+  const rendered = await render(<NoteCard note={author().note} coupleId={coupleId} partnerName="Soleil" requestShare={jest.fn()} />);
   expect(screen.getByText('Ces mots restent privés.')).toBeVisible();
   expect(screen.queryByText('D')).not.toBeOnTheScreen();
   expect(screen.queryByText('Partager')).not.toBeOnTheScreen();
   await userEvent.setup().press(screen.getByRole('button', { name: 'Modifier ta note : Ces mots restent privés.' }));
   expect(router.push).toHaveBeenCalledWith({ pathname: '/note', params: { coupleId, noteId } });
+  await rendered.rerender(<NoteCard note={{ ...author().note, shareRequest: { status: 'PENDING', requestedAt: now } }} coupleId={coupleId} partnerName="Soleil" requestShare={jest.fn()} />);
+  expect(screen.getByRole('button', { name: 'Modifier ta note : Ces mots restent privés., Soleil demande le partage' })).toBeVisible();
 });
 test('a partner sees only its nickname/signal and retries the same request after network loss', async () => {
   const request = jest.fn().mockRejectedValueOnce(new ApiFailure('NETWORK_UNAVAILABLE')).mockResolvedValueOnce(undefined);

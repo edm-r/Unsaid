@@ -23,7 +23,7 @@ export function NoteCard({ note, coupleId, partnerName, requestShare }: { note: 
   </View>;
   return <View testID={`note-card-${note.id}`} style={{ borderBottomWidth: 1, borderColor: colors.border, paddingVertical: 8 }}>
     <View style={styles.row}>
-      {own ? <Pressable testID={`note-open-${note.id}`} accessibilityRole="button" accessibilityLabel={`Modifier ta note : ${note.excerpt}`} onPress={() => router.push({ pathname: '/note', params: { coupleId, noteId: note.id } })} style={styles.body}>{identity}{details}</Pressable> : <View style={styles.body}>{identity}{details}</View>}
+      {own ? <Pressable testID={`note-open-${note.id}`} accessibilityRole="button" accessibilityLabel={`Modifier ta note : ${note.excerpt}${pending ? `, ${partnerName} demande le partage` : ''}`} onPress={() => router.push({ pathname: '/note', params: { coupleId, noteId: note.id } })} style={styles.body}>{identity}{details}</Pressable> : <View style={styles.body}>{identity}{details}</View>}
       <View style={styles.action}>
         {!own && (pending ? <Copy testID={`note-pending-${note.id}`} variant="caption" style={{ color: colors.primary, textAlign: 'center' }}>Envoyée</Copy> : <Pressable testID={`note-request-${note.id}`} accessibilityRole="button" accessibilityLabel={`Demander le partage de la note de ${partnerName}`} accessibilityState={{ disabled: action.busy, busy: action.busy }} disabled={action.busy} onPress={() => { void action.run(note.id, (key) => requestShare(note.id, key)); }} style={styles.request}>
           {action.busy ? <ActivityIndicator color={colors.primary} /> : <Icon name="noteLock" slot={20} />}

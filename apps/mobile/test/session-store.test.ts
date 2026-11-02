@@ -100,3 +100,14 @@ test('a refresh outside its replay window can be revoked before reconnecting', a
   expect(send).toHaveBeenLastCalledWith('/auth/session/revoke', expect.objectContaining({ body: { refreshToken: tokens.refreshToken } }));
   expect(store.snapshot().status).toBe('signedOut'); expect(value()).toBeNull();
 });
+test('a late logout cannot clear the session opened after another logout already completed', async () => {
+  const firstLogout = deferred<void>();
+  const send = jest.fn().mockReturnValueOnce(firstLogout.promise).mockResolvedValueOnce(undefined);
+  const { store, value } = setup(send); await store.accept(tokens);
+  const pending = store.logout();
+  await store.logout();
+  await store.accept({ ...tokens, refreshToken: 'N'.repeat(43) });
+  firstLogout.resolve(); await pending;
+  expect(store.snapshot().status).toBe('signedIn');
+  expect(JSON.parse(value()!)).toEqual({ refreshToken: 'N'.repeat(43) });
+});

@@ -118,7 +118,11 @@ export class SessionStore {
     }
   }
   async logout() {
+    const generation = this.current.generation;
     if (this.vault) await this.transport('/auth/session/revoke', { method: 'POST', body: { refreshToken: this.vault.refreshToken }, key: this.uuid() });
+    // A second logout may already have finished and a newer session may exist.
+    // Refresh rotation within this generation still belongs to the revoked family.
+    if (this.current.generation !== generation) return;
     await this.forget();
   }
   async forget() {

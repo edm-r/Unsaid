@@ -3,7 +3,7 @@ import type { Bootstrap, ChallengeResponse } from '@unsaid/contracts';
 import { randomUUID } from 'expo-crypto';
 import * as Network from 'expo-network';
 import * as SecureStore from 'expo-secure-store';
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type PropsWithChildren } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PropsWithChildren } from 'react';
 import { AppState } from 'react-native';
 import { ApiFailure, createTransport } from '@/api/client';
 import { SessionStore } from './session-store';
@@ -37,13 +37,28 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [initialError, setInitialError] = useState<ApiFailure | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [cleanupPending, setCleanupPending] = useState(false);
+  const challengeWrites = useRef<Promise<void>>(Promise.resolve());
+  const challengeVersion = useRef(0);
+  const saveChallenge = useCallback(async (next: PendingChallenge | null) => {
+    const version = ++challengeVersion.current;
+    const write = challengeWrites.current.then(async () => {
+      try {
+        if (next) await SecureStore.setItemAsync(CHALLENGE_KEY, JSON.stringify(next), secureOptions);
+        else await SecureStore.deleteItemAsync(CHALLENGE_KEY);
+      } catch { throw new ApiFailure('SECURE_STORAGE_UNAVAILABLE'); }
+      // An older native write must not republish a challenge replaced by a newer call.
+      if (challengeVersion.current === version) setChallenge(next);
+    });
+    challengeWrites.current = write.catch(() => undefined);
+    await write;
+  }, []);
   useEffect(() => {
     let active = true;
     setInitialError(null);
     void (async () => {
       try {
         if (cleanupPending) {
-          await SecureStore.deleteItemAsync(CHALLENGE_KEY);
+          await saveChallenge(null);
           await SecureStore.deleteItemAsync(EMAIL_REQUEST_KEY);
           if (active) setCleanupPending(false);
         }
@@ -61,7 +76,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     return () => { active = false; };
   // A failed logout cleanup is retried explicitly, without restoring the old challenge.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt]);
+  }, [attempt, saveChallenge]);
   useEffect(() => {
     const unsubscribe = session.subscribe(() => {
       if (session.snapshot().status !== 'signedIn') client.clear();
@@ -82,23 +97,24 @@ export function AppProvider({ children }: PropsWithChildren) {
     session, challenge, initialReady, initialError,
     retryInitialization: () => { setInitialReady(false); setAttempt((value) => value + 1); },
     logout: async () => {
+      const generation = session.snapshot().generation;
       setChallenge(null);
       let cleanupError: ApiFailure | null = null;
-      try { await SecureStore.deleteItemAsync(CHALLENGE_KEY); await SecureStore.deleteItemAsync(EMAIL_REQUEST_KEY); }
+      try {
+        await saveChallenge(null);
+        if (session.snapshot().generation !== generation) return;
+        await SecureStore.deleteItemAsync(EMAIL_REQUEST_KEY);
+      }
       catch { cleanupError = new ApiFailure('SECURE_STORAGE_UNAVAILABLE'); }
+      if (session.snapshot().generation !== generation) return;
       await session.logout();
+      if (session.snapshot().generation !== generation + 1 || session.snapshot().status !== 'signedOut') return;
       if (cleanupError) { setCleanupPending(true); setInitialError(cleanupError); throw cleanupError; }
       setCleanupPending(false);
       setInitialError(null);
     },
-    saveChallenge: async (next) => {
-      try {
-        if (next) await SecureStore.setItemAsync(CHALLENGE_KEY, JSON.stringify(next), secureOptions);
-        else await SecureStore.deleteItemAsync(CHALLENGE_KEY);
-        setChallenge(next);
-      } catch { throw new ApiFailure('SECURE_STORAGE_UNAVAILABLE'); }
-    },
-  }), [challenge, initialReady, initialError]);
+    saveChallenge,
+  }), [challenge, initialReady, initialError, saveChallenge]);
   return <QueryClientProvider client={client}><AuthContext.Provider value={value}>{children}</AuthContext.Provider></QueryClientProvider>;
 }
 

@@ -30,28 +30,35 @@ export default function OtpScreen() {
   const busy = verify.busy || resend.busy;
   const submit = form.handleSubmit(({ code }) => { void verify.run('verify', async (_key, isCurrent) => {
     const generation = auth.snapshot.generation;
+    const currentAttempt = () => isCurrent() && auth.session.snapshot().generation === generation;
     try {
       const result = await transport<VerifyResponse>(`/auth/otp/challenges/${challenge.challengeId}/verify`, { method: 'POST', body: { code }, key: challenge.verifyKey });
-      if (!isCurrent()) return;
+      if (!currentAttempt()) return;
       await auth.session.accept(result, generation);
       await auth.saveChallenge(null);
     } catch (error) {
-      if (error instanceof ApiFailure && error.status >= 400 && error.status < 500) await auth.saveChallenge({ ...challenge, verifyKey: randomUUID() });
+      if (currentAttempt() && error instanceof ApiFailure && error.status >= 400 && error.status < 500) await auth.saveChallenge({ ...challenge, verifyKey: randomUUID() });
       throw error;
     }
   }); });
   const sendAgain = () => { void resend.run('resend', async (key, isCurrent) => {
+    const generation = auth.snapshot.generation;
+    const currentAttempt = () => isCurrent() && auth.session.snapshot().generation === generation;
     const saved = { ...challenge, resendKey: challenge.resendKey ?? key };
     await auth.saveChallenge(saved);
+    if (!currentAttempt()) return;
     try {
       const result = await transport<ChallengeResponse>(`/auth/otp/challenges/${challenge.challengeId}/resend`, { method: 'POST', body: {}, key: saved.resendKey });
-      if (!isCurrent()) return;
+      if (!currentAttempt()) return;
       await auth.saveChallenge({ ...result, email: challenge.email, verifyKey: randomUUID() });
     } catch (error) {
-      if (isCurrent() && error instanceof ApiFailure && error.status >= 400 && error.status < 500) await auth.saveChallenge({ ...challenge, resendKey: undefined });
+      if (currentAttempt() && error instanceof ApiFailure && error.status >= 400 && error.status < 500) await auth.saveChallenge({ ...challenge, resendKey: undefined });
       throw error;
     }
-  }, () => { form.reset({ code: '' }); setResent(true); verify.clearError(); }); };
+  }, () => {
+    if (auth.session.snapshot().generation !== auth.snapshot.generation) return;
+    form.reset({ code: '' }); setResent(true); verify.clearError();
+  }); };
   return <Screen top={56} header={<Header back={() => router.replace('/email')} />} footer={<Button label={verifyCooldown ? `Réessayer dans ${verifyCooldown} s` : 'Continuer'} onPress={() => { void submit(); }} busy={verify.busy} disabled={resend.busy || form.watch('code').length !== 6 || expiry === 0 || verifyCooldown > 0} />}>
     <View style={{ gap: 24 }}><View style={{ gap: 16 }}><Copy variant="h1">Entre le code.</Copy><Copy variant="small" muted>{delivery === 'ACCEPTED' ? `Envoyé à ${challenge.email}.` : `Ton code de connexion pour ${challenge.email}.`}</Copy></View>
       <Controller control={form.control} name="code" render={({ field }) => <OtpField value={field.value} onChange={field.onChange} editable={!busy} />} />

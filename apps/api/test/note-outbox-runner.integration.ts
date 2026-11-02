@@ -76,9 +76,11 @@ describe('durable note outbox through actual PostgreSQL, BullMQ and Redis public
         nicknames: { create: [{ authorUserId: a.id, targetUserId: b.id, value: 'Soleil' }, { authorUserId: b.id, targetUserId: a.id, value: 'Lune' }] } } });
       couples.push(couple.id);
       const time = await now(tx); const due = new Date(time.getTime() + delayMs);
-      const note = await tx.note.create({ data: { coupleId: couple.id, authorUserId: a.id, content: 'PRIVATE_RUNNER_SENTINEL', visibility: 'SCHEDULED',
+      const record = await tx.note.create({ data: { coupleId: couple.id, authorUserId: a.id, content: 'PRIVATE_RUNNER_SENTINEL', visibility: 'SCHEDULED',
         revealAt: due, scheduledLocalDateTime: due.toISOString().slice(0, 16), scheduledTimeZone: 'UTC', scheduledOffsetMinutes: 0,
-        sharingKey: randomUUID(), sharingRequestDigest: '0'.repeat(64), discussion: { create: { coupleId: couple.id, openedAt: due } } }, include: { discussion: true } });
+        sharingKey: randomUUID(), sharingRequestDigest: '0'.repeat(64) } });
+      const discussion = await tx.discussion.create({ data: { noteId: record.id, coupleId: couple.id, openedAt: due } });
+      const note = { ...record, discussion };
       const event = await tx.noteOutbox.create({ data: { noteId: note.id, coupleId: couple.id, discussionId: note.discussion!.id, kind: 'REVEAL', dueAt: due } });
       return { couple, note, event };
     });

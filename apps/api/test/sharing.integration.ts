@@ -113,11 +113,12 @@ describe('immediate and scheduled sharing with authoritative PostgreSQL time', (
       const rows = await tx.$queryRaw<{ instant: Date }[]>`SELECT clock_timestamp() AS instant`;
       const instant = rows[0]!.instant;
       const due = new Date(instant!.getTime() + milliseconds); const operationId = randomUUID();
-      const note = await tx.note.create({ data: { coupleId: pairing.coupleId, authorUserId: pairing.a.userId,
+      const record = await tx.note.create({ data: { coupleId: pairing.coupleId, authorUserId: pairing.a.userId,
         content: 'DUE_PRIVATE_SENTINEL', visibility: 'SCHEDULED', revealAt: due, scheduledLocalDateTime: due.toISOString().slice(0, 16),
         scheduledTimeZone: 'UTC', scheduledOffsetMinutes: 0, sharingKey: randomUUID(), sharingRequestDigest: '0'.repeat(64),
-        discussion: { create: { coupleId: pairing.coupleId, openedAt: due } },
-      }, include: { discussion: true } });
+      } });
+      const discussion = await tx.discussion.create({ data: { noteId: record.id, coupleId: pairing.coupleId, openedAt: due } });
+      const note = { ...record, discussion };
       await tx.noteCreationReceipt.create({ data: { authorUserId: pairing.a.userId, key: operationId, noteId: note.id, requestDigest: '0'.repeat(64) } });
       const event = await tx.noteOutbox.create({ data: { noteId: note.id, coupleId: pairing.coupleId,
         discussionId: note.discussion!.id, kind: 'REVEAL', dueAt: due } });

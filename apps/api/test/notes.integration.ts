@@ -35,7 +35,12 @@ describe('private notes through authenticated HTTP and real PostgreSQL/Redis', (
     const appUrl = new URL(runtime.databaseUrl);
     appUrl.username = 'unsaid_app'; appUrl.password = password;
     const previous = process.env.DATABASE_URL;
-    try { process.env.DATABASE_URL = appUrl.toString(); app = await createApp(); await app.init(); }
+    try {
+      process.env.DATABASE_URL = appUrl.toString(); app = await createApp();
+      // Own one loopback listener for the suite. Supertest otherwise closes its
+      // per-request listener while preconstructed requests still refer to it.
+      await app.listen(0, '127.0.0.1');
+    }
     finally { if (previous === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = previous; }
     // Only fixtures use the administrator; every HTTP/service path is executed
     // with the restricted role, including the new tables and trigger.

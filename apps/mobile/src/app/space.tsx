@@ -3,6 +3,7 @@ import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
 import { useAuth, useBootstrap } from '@/auth/provider';
+import { errorMessage } from '@/api/client';
 import { Button, Copy, ErrorNotice } from '@/components/unsaid/ui';
 import { initialOf } from '@/features/onboarding/identity';
 import { NotesFrame, NoteFab } from '@/features/notes/chrome';
@@ -18,7 +19,12 @@ function NotesSpace({ coupleId, givenName, receivedName }: { coupleId: string; g
   const { colors } = useUnsaidTheme();
   const cards = noteCards(query.data);
   const [refreshing, setRefreshing] = useState(false);
-  const refresh = async () => { setRefreshing(true); try { await query.refetch(); } finally { setRefreshing(false); } };
+  const errors = [...new Map([bootstrap.error, query.error].filter(Boolean).map(error => [errorMessage(error), error])).values()];
+  const refresh = async () => {
+    setRefreshing(true);
+    try { await Promise.allSettled([bootstrap.refetch({ cancelRefetch: false }), query.refetch({ cancelRefetch: false })]); }
+    finally { setRefreshing(false); }
+  };
   return <NotesFrame>
     <View style={{ height: 64, paddingHorizontal: 24, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
       <View accessibilityLabel="Unsaid, votre espace" style={{ flexDirection: 'row', gap: 6.222, alignItems: 'center' }}><Image source={require('../../assets/brand/space-monogram.svg')} contentFit="contain" style={{ width: 33.1852, height: 33.1852 }} /><Copy style={{ fontFamily: fontFamily.bold, fontSize: 24.888889, lineHeight: 29.037037, letterSpacing: -1.037037, width: 100.59259 }}>unsaid</Copy></View>
@@ -26,10 +32,10 @@ function NotesSpace({ coupleId, givenName, receivedName }: { coupleId: string; g
         {[receivedName, givenName].map((name, index) => <View key={index} style={{ width: 36, height: 36, marginLeft: index ? -12 : 0, borderRadius: 18, backgroundColor: index ? colors.surface : colors.blush, alignItems: 'center', justifyContent: 'center' }}><Copy variant="h3" style={{ color: colors.primary }}>{initialOf(name)}</Copy></View>)}
       </Pressable>
     </View>
-    <FlatList data={cards} keyExtractor={(note) => note.id} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: 12, paddingBottom: 112 }}
+    <FlatList testID="notes-list" data={cards} keyExtractor={(note) => note.id} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: 12, paddingBottom: 112 }}
       refreshing={refreshing} onRefresh={() => { void refresh(); }}
       onEndReached={() => { if (query.hasNextPage && !query.isFetching) void query.fetchNextPage({ cancelRefetch: false }); }} onEndReachedThreshold={0.3}
-      ListHeaderComponent={<View style={{ gap: 20, marginBottom: 20 }}><View style={{ gap: 8 }}><Copy variant="h1">{'Des mots\npour vous deux.'}</Copy><Copy variant="small" muted>Tout ne se dit pas tout de suite.</Copy></View><ErrorNotice error={bootstrap.error} />{query.error && <View style={{ gap: 8 }}><ErrorNotice error={query.error} /><Button label="Actualiser les notes" compact plain onPress={() => { void query.refetch(); }} busy={query.isFetching} /></View>}</View>}
+      ListHeaderComponent={<View style={{ gap: 20, marginBottom: 20 }}><View style={{ gap: 8 }}><Copy variant="h1">{'Des mots\npour vous deux.'}</Copy><Copy variant="small" muted>Tout ne se dit pas tout de suite.</Copy></View>{errors.length > 0 && <View style={{ gap: 8 }}>{errors.map(error => <ErrorNotice key={errorMessage(error)} error={error} />)}<Button label="Actualiser l’espace" compact plain onPress={() => { void refresh(); }} busy={refreshing} /></View>}</View>}
       ListEmptyComponent={query.isPending ? <ActivityIndicator accessibilityLabel="Chargement des notes" color={colors.primary} /> : undefined}
       ListFooterComponent={query.hasNextPage ? <Button label="Afficher les notes précédentes" compact plain busy={query.isFetchingNextPage} disabled={query.isFetching && !query.isFetchingNextPage} onPress={() => { void query.fetchNextPage({ cancelRefetch: false }); }} /> : undefined}
       renderItem={({ item }) => <NoteCard note={item} coupleId={coupleId} partnerName={givenName} requestShare={service.requestShare} />}

@@ -1,5 +1,7 @@
 appId: com.merh.unsaid
 name: V3 03 — Sélection bornée dans une colonne horaire observée
+# TEMPLATE ONLY — coordinates must be rendered before Maestro parses commands.
+# @render-time-value-parameters
 ---
 - evalScript: ${output.timeValueFound = false; output.timeValueSwipes = 0}
 - runFlow:
@@ -12,8 +14,8 @@ name: V3 03 — Sélection bornée dans une colonne horaire observée
       true: ${!output.timeValueFound && output.timeValueSwipes < 24}
     commands:
       - swipe:
-          start: ${TIME_SWIPE_START}
-          end: ${TIME_SWIPE_END}
+          start: "__OBSERVED_START__"
+          end: "__OBSERVED_END__"
           duration: 500
       - evalScript: ${output.timeValueSwipes += 1}
       - runFlow:

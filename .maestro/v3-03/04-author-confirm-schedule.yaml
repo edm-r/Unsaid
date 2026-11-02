@@ -1,20 +1,12 @@
 appId: com.merh.unsaid
 name: V3 03 — Heure explicite, confirmation et note figée
+# TEMPLATE ONLY — render with scripts/render-schedule-flow.mjs; never run directly.
+# @render-schedule-parameters
 ---
 # Supply swipe points only after observing both native column bounds in flow03.
 - assertVisible: "Choisir l’heure"
-- runFlow:
-    file: helpers/select-time-value.yaml
-    env:
-      TIME_VALUE_LABEL: "${HOUR} heures"
-      TIME_SWIPE_START: ${HOUR_SWIPE_START}
-      TIME_SWIPE_END: ${HOUR_SWIPE_END}
-- runFlow:
-    file: helpers/select-time-value.yaml
-    env:
-      TIME_VALUE_LABEL: "${MINUTE} minutes"
-      TIME_SWIPE_START: ${MINUTE_SWIPE_START}
-      TIME_SWIPE_END: ${MINUTE_SWIPE_END}
+- runFlow: "__RENDER_HOUR_SELECTION__"
+- runFlow: "__RENDER_MINUTE_SELECTION__"
 - tapOn: "Choisir cette heure"
 - assertVisible: "Choisir le moment"
 - assertVisible: "Heure, ${HOUR}:${MINUTE}"

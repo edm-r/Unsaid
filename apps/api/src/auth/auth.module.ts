@@ -14,6 +14,6 @@ import { AuthGuard } from './auth.guard.js';
   imports: [FoundationModule],
   controllers: [AuthController, CouplesController],
   providers: [AuthConfig, AuthService, IdempotencyService, BootstrapService, CouplesService, RateLimitService, AuthGuard],
-  exports: [AuthConfig, AuthService, BootstrapService, CouplesService, FoundationModule],
+  exports: [AuthConfig, AuthService, AuthGuard, IdempotencyService, RateLimitService, BootstrapService, CouplesService, FoundationModule],
 })
 export class AuthModule {}

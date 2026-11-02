@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { countGraphemes, splitGraphemes } from 'unicode-segmenter/grapheme';
+export * from './notes.js';
 
 export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email());
 export const otpCodeSchema = z.string().regex(/^\d{6}$/);
@@ -66,6 +67,7 @@ export type ApiErrorCode =
   | 'REFRESH_ALREADY_ROTATED' | 'IDEMPOTENCY_CONFLICT' | 'IDEMPOTENCY_KEY_EXPIRED'
   | 'NICKNAME_VERSION_CONFLICT' | 'ALREADY_LINKED' | 'SELF_INVITATION'
   | 'INVITATION_UNAVAILABLE' | 'COUPLE_NOT_READY' | 'COUPLE_ACCESS_REVOKED'
+  | 'NOTE_UNAVAILABLE' | 'NOTE_ACTION_FORBIDDEN' | 'NOTE_VERSION_CONFLICT' | 'NOTE_NOT_EDITABLE'
   | 'RATE_LIMITED' | 'SERVICE_UNAVAILABLE' | 'NOT_FOUND' | 'REQUEST_FAILED';
 export interface ApiError {
   error: { code: ApiErrorCode; fields?: { field: string; rule: string }[]; retryAt?: string };

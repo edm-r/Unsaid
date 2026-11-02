@@ -21,6 +21,10 @@ enum CoupleStatus {
   ENDED
 }
 
+enum NoteVisibility {
+  PRIVATE
+}
+
 model User {
   id          String       @id @default(uuid()) @db.Uuid
   email       String       @unique @db.VarChar(254)
@@ -29,6 +33,7 @@ model User {
   sessions    Session[]
   invitations Invitation[]
   memberships Membership[]
+  noteCreationReceipts NoteCreationReceipt[]
 }
 
 model EmailAuthState {
@@ -138,10 +143,12 @@ model Couple {
   id          String             @id @default(uuid()) @db.Uuid
   status      CoupleStatus       @default(PENDING_NICKNAMES)
   version     Int                @default(1)
+  notesVersion Int               @default(0)
   createdAt   DateTime           @default(now()) @db.Timestamptz(3)
   endedAt     DateTime?          @db.Timestamptz(3)
   memberships Membership[]
   nicknames   NicknameAssignment[]
+  notes       Note[]
 }
 
 model Membership {
@@ -167,4 +174,43 @@ model NicknameAssignment {
 
   @@id([coupleId, authorUserId])
   @@unique([coupleId, targetUserId])
+}
+
+model Note {
+  id           String         @id @default(uuid()) @db.Uuid
+  coupleId     String         @db.Uuid
+  couple       Couple         @relation(fields: [coupleId], references: [id], onDelete: Cascade)
+  authorUserId String         @db.Uuid
+  content      String         @db.Text
+  visibility   NoteVisibility @default(PRIVATE)
+  version      Int            @default(1)
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @db.Timestamptz(3)
+  shareRequest NoteShareRequest?
+
+  @@unique([id, coupleId])
+  @@index([coupleId, createdAt, id])
+}
+
+model NoteShareRequest {
+  noteId          String   @id @db.Uuid
+  coupleId        String   @db.Uuid
+  note            Note     @relation(fields: [noteId, coupleId], references: [id, coupleId], onDelete: Cascade)
+  requesterUserId String   @db.Uuid
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([noteId, coupleId])
+}
+
+// Content-free receipt survives deletion of the note. A very late network retry
+// must never recreate deleted content after the general idempotency cache expires.
+model NoteCreationReceipt {
+  authorUserId  String   @db.Uuid
+  author        User     @relation(fields: [authorUserId], references: [id], onDelete: Cascade)
+  key           String   @db.Uuid
+  noteId        String   @unique @db.Uuid
+  requestDigest String   @db.Char(64)
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([authorUserId, key])
 }

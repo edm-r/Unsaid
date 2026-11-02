@@ -71,7 +71,7 @@ export function failureClassifier() {
             const position = base + match.index;
             const inFailure = finalStart >= 0 && position >= finalStart && position < finalEnd;
             if (!contextOnly || inFailure) found.add(code);
-            if (inFailure) { finalFound.add(code); if (!contextOnly) hasFinalCause = true; }
+            if (inFailure) { finalFound.add(code); if (!contextOnly && code !== 'FILESYSTEM_PERMISSION') hasFinalCause = true; }
           }
         }
         tail = window.slice(-512);

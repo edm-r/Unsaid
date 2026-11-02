@@ -17,7 +17,7 @@ import urllib.request
 
 ROOT = Path('/opt/unsaid/mobile-builds')
 GIB = 1024 ** 3
-FILES = ('Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'ninja-single.sh')
+FILES = ('Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'gradle-failure.mjs', 'ninja-single.sh')
 BLOCKED = ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '100.64.0.0/10')
 PHASES = {'PREPARE_WORKINGDIR', 'READ_PACKAGE_JSON', 'READ_APP_CONFIG', 'INSTALL_DEPENDENCIES',
           'EAS_BUILD_POST_INSTALL_HOOK', 'EXPO_DOCTOR', 'PREBUILD', 'PREPARE_CREDENTIALS', 'INJECT_SIGNING_CONFIG',
@@ -35,6 +35,49 @@ DIAGNOSTICS = {'SDK_MISSING', 'BUILD_TOOLS_MISSING', 'NDK_MISSING', 'CMAKE_MISSI
                'GRADLE_EXEC_NODE', 'GRADLE_EXEC_JAVA', 'GRADLE_EXEC_CMAKE', 'GRADLE_EXEC_NINJA',
                'GRADLE_EXEC_AAPT2', 'GRADLE_EXEC_CLANG', 'GRADLE_EXEC_HERMESC'}
 FAILURE_DIAGNOSTICS = set()
+GRADLE_FAILURES = []
+
+
+def safe_gradle_failure(value):
+    """Project every field again; never forward arbitrary container JSON."""
+    if not isinstance(value, dict) or value.get('version') != 1:
+        return None
+    def items(name, allowed, limit=12):
+        values = value.get(name, [])
+        if not isinstance(values, list): return []
+        result = []
+        for item in values:
+            if allowed(item) and item not in result: result.append(item)
+            if len(result) == limit: break
+        return result
+    tasks = {'configureCMake', 'compileKotlin', 'compileJava', 'compileNative', 'package', 'mergeResources', 'sign', 'other'}
+    operations = {'process_start', 'write', 'read', 'native_load', 'create_directory', 'create_service', 'delete', 'change_mode'}
+    exception = r'(?:java\.(?:io|lang|nio\.file)|org\.gradle(?:\.[A-Za-z_$][\w$]*)*|com\.android(?:\.[A-Za-z_$][\w$]*)*)\.[A-Za-z_$][\w$]*(?:Exception|Error)'
+    result = {'version': 1, 'sectionSeen': value.get('sectionSeen') is True, 'truncated': value.get('truncated') is True,
+              'tasks': items('tasks', lambda item: isinstance(item, str) and item in tasks),
+              'projects': items('projects', lambda item: isinstance(item, str) and item in {'app', 'react-native-screens', 'react-native-worklets', 'react-native-reanimated', 'expo', 'expo-modules-core', 'other'}),
+              'unknownAbsolutePaths': max(0, min(32, value.get('unknownAbsolutePaths', 0))) if type(value.get('unknownAbsolutePaths', 0)) is int else 0,
+              'exceptions': items('exceptions', lambda item: isinstance(item, str) and len(item) <= 160 and re.fullmatch(exception, item)),
+              'operations': items('operations', lambda item: isinstance(item, str) and item in operations),
+              'errno': items('errno', lambda item: type(item) is int and item in (1, 2, 13, 30)),
+              'paths': [], 'gradleEnvironment': None}
+    environment = value.get('gradleEnvironment')
+    if isinstance(environment, dict) and all(type(environment.get(key)) is bool for key in ('javaTmp', 'gradleHome', 'javaOptions')):
+        result['gradleEnvironment'] = {key: environment[key] for key in ('javaTmp', 'gradleHome', 'javaOptions')}
+    basenames = {'gradlew', 'gradle.properties', 'build.gradle', 'settings.gradle', 'CMakeLists.txt', 'node', 'java',
+                 'ninja', 'ninja.real', 'cmake', 'aapt2', 'clang', 'clang++', 'hermesc', 'libnative-platform.so',
+                 'libjnidispatch.so', 'libjvm.so', 'android.jar', 'zipalign', 'apksigner'}
+    paths = value.get('paths', [])
+    for path in paths[:8] if isinstance(paths, list) else []:
+        if not isinstance(path, dict) or path.get('root') not in ('/opt/android', '/home/node', '/work', '/tmp', '/usr/local/bin', '/usr/lib/jvm', '/opt/corepack', '/root/.gradle', '/root') or not re.fullmatch('[a-f0-9]{64}', str(path.get('pathHash', ''))): continue
+        item = {'root': path['root'], 'pathHash': path['pathHash']}
+        if isinstance(path.get('basename'), str) and path['basename'] in basenames: item['basename'] = path['basename']
+        if path.get('error') in ('EACCES', 'EPERM', 'EROFS', 'ENOENT', 'OTHER'): item['error'] = path['error']
+        stat = path.get('stat')
+        if isinstance(stat, dict) and all(type(stat.get(key)) is int and 0 <= stat[key] < 2 ** 32 for key in ('uid', 'gid')) and re.fullmatch('[0-7]{4}', str(stat.get('mode', ''))) and stat.get('type') in ('file', 'directory', 'symlink', 'other') and all(type(stat.get(key)) is bool for key in ('read', 'write', 'execute')):
+            item['stat'] = {key: stat[key] for key in ('uid', 'gid', 'mode', 'type', 'read', 'write', 'execute')}
+        result['paths'].append(item)
+    return result
 
 
 def fail(code):
@@ -188,6 +231,9 @@ def bounded_container(image, mode, attempt, revision, auth=None):
                             java_temporary_execution_verified = True
                         if event.get('phase') in PHASES:
                             emit({'phase': event['phase']})
+                        if mode == 'build' and len(GRADLE_FAILURES) < 2:
+                            report = safe_gradle_failure(event.get('gradleFailure'))
+                            if report: GRADLE_FAILURES.append(report)
                         if event.get('diagnostic') in DIAGNOSTICS:
                             FAILURE_DIAGNOSTICS.add(event['diagnostic'])
                     except (ValueError, TypeError):
@@ -380,5 +426,5 @@ if __name__ == '__main__':
         allowed = {'API_UNHEALTHY', 'API_REVISION_CHANGED', 'DISK_RESERVE', 'MEMORY_RESERVE', 'CONTAINER_OOM',
                    'CONTAINER_FAILED', 'INTERRUPTED_OR_DEADLINE', 'IMAGE_NOT_PREPARED', 'HOST_TOOL_MISSING'}
         emit({'error': str(error) if str(error) in allowed else 'REMOTE_BUILD_FAILED',
-              'diagnostics': sorted(FAILURE_DIAGNOSTICS)})
+              'diagnostics': sorted(FAILURE_DIAGNOSTICS), 'gradleFailures': GRADLE_FAILURES})
         sys.exit(1)

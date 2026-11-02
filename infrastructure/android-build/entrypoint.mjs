@@ -4,8 +4,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { homedir } from 'node:os';
 import { lookup } from 'node:dns/promises';
 import { failureClassifier } from './diagnostics.mjs';
-import { gradleProperties, JAVA_TOOL_OPTIONS } from './build-settings.mjs';
+import { gradleProperties, JAVA_TOOL_OPTIONS, gradleDiagnosticInit } from './build-settings.mjs';
 import { verifyJavaTemporaryExecution } from './java-preflight.mjs';
+import { gradleFailureCollector } from './gradle-failure.mjs';
 
 // The host installs the namespace firewall before this gate opens. No downloads,
 // project scripts or Expo authentication may run before that point.
@@ -23,11 +24,13 @@ async function run(command, args, options = {}) {
     const timeout = options.timeoutMs ? setTimeout(() => child.kill('SIGKILL'), options.timeoutMs) : null;
     let captured = '';
     const classifiers = [failureClassifier(), failureClassifier()];
+    const failures = options.gradleDiagnostics ? [gradleFailureCollector(), gradleFailureCollector()] : [];
     [child.stdout, child.stderr].forEach((stream, index) => stream.on('data', bytes => {
       const text = bytes.toString();
       if (options.capture) { if (captured.length < 65536) captured += text; }
       else {
         classifiers[index].consume(text);
+        failures[index]?.consume(text);
         for (const [, phase] of text.matchAll(/\[([A-Z_]+)\]/g)) {
           if (phases.has(phase)) process.stdout.write(JSON.stringify({ phase }) + '\n');
         }
@@ -37,8 +40,12 @@ async function run(command, args, options = {}) {
     child.on('close', code => {
       clearTimeout(timeout);
       const diagnostics = [...new Set(classifiers.flatMap(classifier => classifier.finish()))];
+      const reports = failures.map(collector => collector.finish());
       if (code === 0) resolve(captured.trim());
       else {
+        for (const report of reports) {
+          if (report.sectionSeen || report.gradleEnvironment) process.stdout.write(JSON.stringify({ gradleFailure: report }) + '\n');
+        }
         const known = diagnostics.filter(value => value !== 'UNKNOWN_COMMAND_FAILURE');
         for (const diagnostic of known.length ? known : ['UNKNOWN_COMMAND_FAILURE']) {
           process.stdout.write(JSON.stringify({ diagnostic }) + '\n');
@@ -86,11 +93,13 @@ try {
     await run('git', ['remote', 'remove', 'origin'], { cwd: '/work/source', env });
     mkdirSync(env.GRADLE_USER_HOME, { recursive: true });
     writeFileSync('/work/gradle/gradle.properties', gradleProperties());
+    mkdirSync('/work/gradle/init.d', { mode: 0o700 });
+    writeFileSync('/work/gradle/init.d/unsaid-diagnostics.gradle', gradleDiagnosticInit(), { mode: 0o600 });
     await run('corepack', ['pnpm', 'install', '--frozen-lockfile'], { cwd: '/work/source', env });
     const clean = await run('git', ['status', '--porcelain', '--untracked-files=normal'], { cwd: '/work/source', env, capture: true });
     if (clean) throw Error('SOURCE_CHANGED');
     await run('eas', ['build', '--local', '--platform', 'android', '--profile', 'preview', '--non-interactive',
-      '--freeze-credentials', '--output', '/work/output/app.apk'], { cwd: '/work/source/apps/mobile', env });
+      '--freeze-credentials', '--output', '/work/output/app.apk'], { cwd: '/work/source/apps/mobile', env, gradleDiagnostics: true });
   } else throw Error('MODE_INVALID');
   process.stdout.write(JSON.stringify({ complete: true }) + '\n');
 } catch {

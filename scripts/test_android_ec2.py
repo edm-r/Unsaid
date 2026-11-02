@@ -75,6 +75,24 @@ class AndroidRunnerTest(unittest.TestCase):
                 finally:
                     Exited.stdout.close()
 
+    def test_failure_projection_reconstructs_only_safe_metadata(self):
+        value = {'version': 1, 'sectionSeen': True, 'tasks': ['compileKotlin', 'private-task'],
+                 'exceptions': ['java.io.IOException', 'private.SecretException'], 'operations': ['write', 'private-command'],
+                 'errno': [13, 999], 'paths': [{'root': '/work', 'pathHash': 'a' * 64, 'basename': 'private-keystore',
+                                             'rawPath': '/work/private', 'content': 'secret',
+                                             'stat': {'uid': 1000, 'gid': 1000, 'mode': '0600', 'type': 'file',
+                                                      'read': True, 'write': True, 'execute': False, 'private': 'secret'}}],
+                 'gradleEnvironment': {'javaTmp': True, 'gradleHome': False, 'javaOptions': True, 'raw': 'secret'}, 'job': 'secret'}
+        result = runner.safe_gradle_failure(value)
+        self.assertEqual(result['tasks'], ['compileKotlin'])
+        self.assertEqual(result['exceptions'], ['java.io.IOException'])
+        self.assertEqual(result['errno'], [13])
+        self.assertEqual(result['paths'][0]['stat']['execute'], False)
+        self.assertNotIn('basename', result['paths'][0])
+        self.assertNotIn('private', json.dumps(result))
+        self.assertNotIn('secret', json.dumps(result))
+        self.assertIsNone(runner.safe_gradle_failure({'version': 99}))
+
     def test_ninja_cannot_restore_parallel_jobs_through_agp_arguments(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

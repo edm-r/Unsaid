@@ -6,9 +6,10 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { pipeline } from 'node:stream/promises';
 import { stagingSshConfig } from './ssh-staging.mjs';
+import { safeGradleFailure } from '../infrastructure/android-build/gradle-failure.mjs';
 import { DIAGNOSTICS } from '../infrastructure/android-build/diagnostics.mjs';
 
-const FILES = ['Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'ninja-single.sh'];
+const FILES = ['Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'gradle-failure.mjs', 'ninja-single.sh'];
 export const ANDROID_SIGNER = '56241e908758432ee13d954a7a34bd69980b0047079a96e8c80b4fa66d1ac628';
 const REMOTE_ROOT = '/opt/unsaid/mobile-builds';
 const SHA = /^[a-f0-9]{40}$/;
@@ -131,7 +132,9 @@ export function remoteAndroid({ cwd, commit, run, signal, onPhase = () => {}, en
       const reason = ['API_UNHEALTHY', 'API_REVISION_CHANGED', 'DISK_RESERVE', 'MEMORY_RESERVE', 'CONTAINER_OOM',
         'CONTAINER_FAILED', 'INTERRUPTED_OR_DEADLINE', 'IMAGE_NOT_PREPARED', 'HOST_TOOL_MISSING'].includes(final?.error) ? ` (${final.error})` : '';
       const diagnostics = safeFailureDiagnostics(final?.diagnostics);
-      throw Error(`Exécution Android AWS incomplète${reason}${diagnostics.length ? ' [' + diagnostics.join(', ') + ']' : ''} ; nettoyage requis si SSH a été interrompu.`);
+      const error = Error(`Exécution Android AWS incomplète${reason}${diagnostics.length ? ' [' + diagnostics.join(', ') + ']' : ''} ; nettoyage requis si SSH a été interrompu.`);
+      error.gradleFailures = safeGradleFailures(final?.gradleFailures);
+      throw error;
     }
   }
 
@@ -184,4 +187,8 @@ export function remoteAndroid({ cwd, commit, run, signal, onPhase = () => {}, en
 export function safeFailureDiagnostics(value) {
   if (!Array.isArray(value)) return [];
   return [...new Set(value.filter(code => DIAGNOSTICS.includes(code)))].sort();
+}
+
+export function safeGradleFailures(value) {
+  return Array.isArray(value) ? value.slice(0, 2).map(safeGradleFailure).filter(Boolean) : [];
 }

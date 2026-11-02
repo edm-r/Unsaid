@@ -315,6 +315,24 @@ test('remote interruption cannot claim cleanup or become a finished build', asyn
   assert.equal(h.calls.some(call => call.command === 'npx'), false);
 });
 
+test('a failed remote build keeps only the redacted Gradle projection in the common manifest', async t => {
+  const h = localHarness(t);
+  h.local.remoteBuild = async () => {
+    const error = Error('CONTAINER_FAILED');
+    error.gradleFailures = [{ version: 1, sectionSeen: true, tasks: ['configureCMake'],
+      operations: ['process_start'], exceptions: ['java.io.IOException'], errno: [13],
+      paths: [{ root: '/work', basename: 'gradlew', pathHash: 'a'.repeat(64), rawPath: '/work/private-secret' }],
+      rawLog: 'private-secret', signing: 'private-secret' }];
+    throw error;
+  };
+  await assert.rejects(h.run({ platform: 'android' }), /CONTAINER_FAILED/);
+  const attempt = h.reports.at(-1).builds.android;
+  assert.equal(attempt.status, 'ERRORED');
+  assert.deepEqual(attempt.gradleFailures[0].tasks, ['configureCMake']);
+  assert.equal(attempt.gradleFailures[0].paths[0].basename, 'gradlew');
+  assert.ok(!JSON.stringify(attempt).includes('private-secret'));
+});
+
 test('the selected local attempt records constrained mode and the unchanged disk floor', async t => {
   const h = localHarness(t);
   h.local.diskBudget = { constrainedIos: true, initialRequiredFreeBytes: { ios: 12 * 1024 ** 3 },

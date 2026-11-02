@@ -49,7 +49,7 @@ test('toolchain identity covers all installer and entrypoint bytes', () => {
   const root = mkdtempSync(join(tmpdir(), 'unsaid-toolchain-test-'));
   try {
     const directory = join(root, 'infrastructure/android-build'); mkdirSync(directory, { recursive: true });
-    for (const file of ['Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'ninja-single.sh']) writeFileSync(join(directory, file), file);
+    for (const file of ['Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'gradle-failure.mjs', 'ninja-single.sh']) writeFileSync(join(directory, file), file);
     const before = toolchainFiles(root);
     writeFileSync(join(directory, 'ninja-single.sh'), 'changed');
     assert.notEqual(toolchainFiles(root).configurationHash, before.configurationHash);
@@ -161,4 +161,11 @@ test('known Gradle tasks and executables are emitted only inside the failure sec
     'A problem occurred starting process command "/work/private/cmake".\n* Try:\n';
   for (let offset = 0; offset < failure.length; offset += 11) parser.consume(failure.slice(offset, offset + 11));
   assert.deepEqual(parser.finish(), ['FINAL_CAUSE_UNKNOWN', 'GRADLE_EXEC_CMAKE', 'GRADLE_TASK_CONFIGURE_CMAKE']);
+});
+
+
+test('a generic permission in the final Gradle section is still not a located root cause', () => {
+  const parser = failureClassifier();
+  parser.consume('FAILURE: Build failed with an exception.\n* What went wrong:\nPermission denied\n* Try:\n');
+  assert.deepEqual(parser.finish(), ['FILESYSTEM_PERMISSION', 'FINAL_CAUSE_UNKNOWN']);
 });

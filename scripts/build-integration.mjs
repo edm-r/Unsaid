@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { remoteAndroid, ANDROID_SIGNER } from './build-android-ec2.mjs';
+import { safeGradleFailures, remoteAndroid, ANDROID_SIGNER } from './build-android-ec2.mjs';
 
 const PROJECT_ID = '7fcb10f9-54c9-4551-9f77-5f3d1f7d3d2b';
 const ACTIVE = new Set(['NEW', 'IN_QUEUE', 'IN_PROGRESS', 'PENDING_CANCEL']);
@@ -274,7 +274,9 @@ export async function localBuilds({ run, cwd, commit, platforms, retryFailed, re
         Object.assign(build, await inspect(artifact, platform), { status: 'FINISHED', verifiedAt: new Date(now()).toISOString() });
         verified.add(platform); persist();
       } catch (error) {
-        build.status = 'ERRORED'; build.error = error.message; persist(); throw error;
+        build.status = 'ERRORED'; build.error = error.message;
+        if (build.executorHost === 'ec2') build.gradleFailures = safeGradleFailures(error.gradleFailures);
+        persist(); throw error;
       } finally {
         // EAS normally removes this directory; also clean on failure/interruption.
         // It may temporarily contain signing credentials, so never retain it as logs.

@@ -1,7 +1,8 @@
 import { QueryClient, useQueryClient } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
-import { Text } from 'react-native';
+import { router } from 'expo-router';
+import { Dimensions, Text } from 'react-native';
 import { AppProvider, useAuth, useBootstrap } from '../src/auth/provider';
 import { ApiFailure } from '../src/api/client';
 import SpaceScreen from '../src/app/space';
@@ -17,6 +18,7 @@ let notesError: ApiFailure | undefined;
 let view: Awaited<ReturnType<typeof render>>;
 const values = new Map<string, string>();
 const notesPath = `/couples/${coupleId}/notes?limit=20`;
+const originalWindow = Dimensions.get('window');
 function ReadySpace() {
   client = useQueryClient(); auth = useAuth();
   // The real provider defaults to five-minute inactive-cache retention. Do not
@@ -43,7 +45,7 @@ beforeEach(() => {
     throw Error('Unexpected test transport path');
   });
 });
-afterEach(async () => { await act(async () => auth?.session.forget()); await view?.unmount(); client?.clear(); jest.restoreAllMocks(); });
+afterEach(async () => { await act(async () => auth?.session.forget()); await view?.unmount(); client?.clear(); await act(async () => Dimensions.set({ window: originalWindow })); jest.restoreAllMocks(); });
 async function openSpace() {
   view = await render(<AppProvider><ReadySpace /></AppProvider>);
   await screen.findByText('Ces mots restent privés.');
@@ -72,4 +74,18 @@ test('distinct failures stay visible and pull-to-refresh recovers bootstrap and 
   await fireEvent(screen.getByTestId('notes-list'), 'refresh');
   await waitFor(() => expect(screen.queryAllByRole('alert')).toHaveLength(0));
   expect(mockTransport.mock.calls.map(([path]) => path)).toEqual(expect.arrayContaining(['/me/bootstrap', notesPath]));
+});
+
+test('large text keeps the brand graphic intact while the space content continues scaling', async () => {
+  await act(async () => Dimensions.set({ window: { ...originalWindow, fontScale: 2 } }));
+  await openSpace();
+  expect(screen.getByRole('image', { name: 'Unsaid, votre espace' })).toBeVisible();
+  expect(screen.getByText('unsaid')).toHaveProp('allowFontScaling', false);
+  expect(screen.getByText('D')).toHaveProp('maxFontSizeMultiplier', 1.5);
+  expect(screen.getByText('S')).toHaveProp('maxFontSizeMultiplier', 1.5);
+  const title = screen.getByText('Des mots\npour vous deux.');
+  expect(title.props.allowFontScaling).not.toBe(false);
+  expect(title.props.maxFontSizeMultiplier).toBeUndefined();
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Notre espace, ouvrir le profil' }));
+  expect(router.push).toHaveBeenCalledWith('/profile');
 });

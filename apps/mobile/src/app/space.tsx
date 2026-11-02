@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, useWindowDimensions, View } from 'react-native';
 import { useAuth, useBootstrap } from '@/auth/provider';
 import { errorMessage } from '@/api/client';
 import { Button, Copy, ErrorNotice } from '@/components/unsaid/ui';
@@ -17,6 +17,11 @@ function NotesSpace({ coupleId, givenName, receivedName }: { coupleId: string; g
   const service = useNoteService(coupleId);
   const bootstrap = useBootstrap();
   const { colors } = useUnsaidTheme();
+  const { fontScale } = useWindowDimensions();
+  // Initials are profile symbols; their full names remain available in the
+  // profile. Grow the circles with the text instead of clipping fixed badges.
+  const avatarScale = Math.max(1, Math.min(fontScale, 1.5));
+  const avatarSize = 36 * avatarScale;
   const cards = noteCards(query.data);
   const [refreshing, setRefreshing] = useState(false);
   const errors = [...new Map([bootstrap.error, query.error].filter(Boolean).map(error => [errorMessage(error), error])).values()];
@@ -26,10 +31,10 @@ function NotesSpace({ coupleId, givenName, receivedName }: { coupleId: string; g
     finally { setRefreshing(false); }
   };
   return <NotesFrame>
-    <View style={{ height: 64, paddingHorizontal: 24, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-      <View accessibilityLabel="Unsaid, votre espace" style={{ flexDirection: 'row', gap: 6.222, alignItems: 'center' }}><Image source={require('../../assets/brand/space-monogram.svg')} contentFit="contain" style={{ width: 33.1852, height: 33.1852 }} /><Copy style={{ fontFamily: fontFamily.bold, fontSize: 24.888889, lineHeight: 29.037037, letterSpacing: -1.037037, width: 100.59259 }}>unsaid</Copy></View>
+    <View style={{ height: Math.max(64, avatarSize + 16), paddingHorizontal: 24, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+      <View accessible accessibilityRole="image" accessibilityLabel="Unsaid, votre espace" style={{ flexDirection: 'row', gap: 6.222, alignItems: 'center' }}><Image source={require('../../assets/brand/space-monogram.svg')} contentFit="contain" style={{ width: 33.1852, height: 33.1852 }} /><Copy allowFontScaling={false} style={{ fontFamily: fontFamily.bold, fontSize: 24.888889, lineHeight: 29.037037, letterSpacing: -1.037037, width: 100.59259 }}>unsaid</Copy></View>
       <Pressable accessibilityRole="button" accessibilityLabel="Notre espace, ouvrir le profil" onPress={() => router.push('/profile')} style={{ minWidth: 64, minHeight: 48, flexDirection: 'row', alignItems: 'center' }}>
-        {[receivedName, givenName].map((name, index) => <View key={index} style={{ width: 36, height: 36, marginLeft: index ? -12 : 0, borderRadius: 18, backgroundColor: index ? colors.surface : colors.blush, alignItems: 'center', justifyContent: 'center' }}><Copy variant="h3" style={{ color: colors.primary }}>{initialOf(name)}</Copy></View>)}
+        {[receivedName, givenName].map((name, index) => <View key={index} style={{ width: avatarSize, height: avatarSize, marginLeft: index ? -12 * avatarScale : 0, borderRadius: avatarSize / 2, backgroundColor: index ? colors.surface : colors.blush, alignItems: 'center', justifyContent: 'center' }}><Copy variant="h3" maxFontSizeMultiplier={1.5} style={{ color: colors.primary }}>{initialOf(name)}</Copy></View>)}
       </Pressable>
     </View>
     <FlatList testID="notes-list" data={cards} keyExtractor={(note) => note.id} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: 12, paddingBottom: 112 }}

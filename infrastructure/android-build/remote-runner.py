@@ -17,7 +17,7 @@ import urllib.request
 
 ROOT = Path('/opt/unsaid/mobile-builds')
 GIB = 1024 ** 3
-FILES = ('Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'ninja-single.sh')
+FILES = ('Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'ninja-single.sh')
 BLOCKED = ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '100.64.0.0/10')
 PHASES = {'PREPARE_WORKINGDIR', 'READ_PACKAGE_JSON', 'READ_APP_CONFIG', 'INSTALL_DEPENDENCIES',
           'EAS_BUILD_POST_INSTALL_HOOK', 'EXPO_DOCTOR', 'PREBUILD', 'PREPARE_CREDENTIALS', 'INJECT_SIGNING_CONFIG',
@@ -28,7 +28,12 @@ ABORTED = False
 DIAGNOSTICS = {'SDK_MISSING', 'BUILD_TOOLS_MISSING', 'NDK_MISSING', 'CMAKE_MISSING',
                'FILESYSTEM_PERMISSION', 'READ_ONLY_FILESYSTEM', 'NETWORK_DNS', 'NETWORK_DOWNLOAD',
                'JAVA_HEAP_OOM', 'JAVA_METASPACE_OOM', 'GRADLE_DAEMON_DISAPPEARED',
-               'COMPILATION_FAILED', 'UNKNOWN_COMMAND_FAILURE'}
+               'COMPILATION_FAILED', 'UNKNOWN_COMMAND_FAILURE', 'FINAL_CAUSE_UNKNOWN', 'JAVA_PREFLIGHT_FAILED',
+               'TMP_EXEC_PERMISSION', 'WORK_EXEC_PERMISSION', 'SDK_WRITE_PERMISSION',
+               'TMP_NATIVE_LOAD_PERMISSION', 'WORK_NATIVE_LOAD_PERMISSION',
+               'GRADLE_TASK_CONFIGURE_CMAKE', 'GRADLE_TASK_COMPILE_KOTLIN', 'GRADLE_TASK_COMPILE_NATIVE', 'GRADLE_TASK_PACKAGE',
+               'GRADLE_EXEC_NODE', 'GRADLE_EXEC_JAVA', 'GRADLE_EXEC_CMAKE', 'GRADLE_EXEC_NINJA',
+               'GRADLE_EXEC_AAPT2', 'GRADLE_EXEC_CLANG', 'GRADLE_EXEC_HERMESC'}
 FAILURE_DIAGNOSTICS = set()
 
 
@@ -152,6 +157,7 @@ def bounded_container(image, mode, attempt, revision, auth=None):
         selector = selectors.DefaultSelector()
         selector.register(child.stdout, selectors.EVENT_READ)
         pending = b''
+        java_temporary_execution_verified = False
         started = time.monotonic()
         checked = 0
         deadline = 45 * 60 if mode == 'provision' else 3 * 60 * 60
@@ -178,6 +184,8 @@ def bounded_container(image, mode, attempt, revision, auth=None):
                     line, pending = pending.split(b'\n', 1)
                     try:
                         event = json.loads(line)
+                        if mode == 'build' and event.get('check') == 'JAVA_TEMP_EXECUTION':
+                            java_temporary_execution_verified = True
                         if event.get('phase') in PHASES:
                             emit({'phase': event['phase']})
                         if event.get('diagnostic') in DIAGNOSTICS:
@@ -187,9 +195,11 @@ def bounded_container(image, mode, attempt, revision, auth=None):
         state = json.loads(run(['docker', 'inspect', '--format', '{{json .State}}', CONTAINER]))
         if child.returncode or state['ExitCode'] or state['OOMKilled']:
             fail('CONTAINER_OOM' if state['OOMKilled'] else 'CONTAINER_FAILED')
+        if mode == 'build' and not java_temporary_execution_verified:
+            fail('JAVA_PREFLIGHT_UNCONFIRMED')
         if health() != revision:
             fail('API_REVISION_CHANGED')
-        return {'exitCode': 0, 'oomKilled': False, 'cpuLimit': 1, 'memoryBytes': 4 * GIB,
+        return {'javaTemporaryExecutionVerified': java_temporary_execution_verified, 'exitCode': 0, 'oomKilled': False, 'cpuLimit': 1, 'memoryBytes': 4 * GIB,
                 'swapBytes': 0, 'firewallVerified': True, 'apiRevision': revision}
     finally:
         if selector:

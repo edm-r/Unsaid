@@ -4,7 +4,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { homedir } from 'node:os';
 import { lookup } from 'node:dns/promises';
 import { failureClassifier } from './diagnostics.mjs';
-import { gradleProperties } from './build-settings.mjs';
+import { gradleProperties, JAVA_TOOL_OPTIONS } from './build-settings.mjs';
+import { verifyJavaTemporaryExecution } from './java-preflight.mjs';
 
 // The host installs the namespace firewall before this gate opens. No downloads,
 // project scripts or Expo authentication may run before that point.
@@ -19,6 +20,7 @@ const phases = new Set(['PREPARE_WORKINGDIR', 'READ_PACKAGE_JSON', 'READ_APP_CON
 async function run(command, args, options = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
+    const timeout = options.timeoutMs ? setTimeout(() => child.kill('SIGKILL'), options.timeoutMs) : null;
     let captured = '';
     const classifiers = [failureClassifier(), failureClassifier()];
     [child.stdout, child.stderr].forEach((stream, index) => stream.on('data', bytes => {
@@ -31,8 +33,9 @@ async function run(command, args, options = {}) {
         }
       }
     }));
-    child.on('error', () => reject(Error('COMMAND_FAILED')));
+    child.on('error', () => { clearTimeout(timeout); reject(Error('COMMAND_FAILED')); });
     child.on('close', code => {
+      clearTimeout(timeout);
       const diagnostics = [...new Set(classifiers.flatMap(classifier => classifier.finish()))];
       if (code === 0) resolve(captured.trim());
       else {
@@ -52,18 +55,24 @@ try {
     await run('bash', ['/opt/unsaid-builder/provision.sh']);
   } else if (mode === 'build') {
     if (process.getuid() !== 1000 || homedir() !== '/home/node') throw Error('USER_INVALID');
-    let raw = '';
-    for await (const chunk of process.stdin) { raw += chunk; if (raw.length > 32768) throw Error('AUTH_INVALID'); }
-    const input = JSON.parse(raw); raw = '';
-    if (!/^[a-f0-9]{40}$/.test(input.commit) || !['token', 'session'].includes(input.auth?.kind) ||
-        typeof input.auth.value !== 'string' || input.auth.value.length < 8 || input.auth.value.length > 16384) throw Error('AUTH_INVALID');
     const env = { ...process.env, CI: '1', EXPO_NO_TELEMETRY: '1', EXPO_NO_DOTENV: '1',
       EAS_LOCAL_BUILD_WORKINGDIR: '/work/eas', EAS_LOCAL_BUILD_ARTIFACTS_DIR: '/work/output',
       NODE_OPTIONS: '--max-old-space-size=1536', CMAKE_BUILD_PARALLEL_LEVEL: '1',
       GRADLE_USER_HOME: '/work/gradle', npm_config_cache: '/work/npm-cache',
       npm_config_store_dir: '/work/pnpm-store', XDG_DATA_HOME: '/work/data', XDG_CACHE_HOME: '/work/cache',
-      PNPM_HOME: '/work/pnpm-home', TMPDIR: '/work/tmp' };
+      PNPM_HOME: '/work/pnpm-home', TMPDIR: '/work/tmp', JAVA_TOOL_OPTIONS };
     mkdirSync(env.TMPDIR, { recursive: true });
+    try { await verifyJavaTemporaryExecution({ run, env }); }
+    catch {
+      process.stdout.write(JSON.stringify({ diagnostic: 'JAVA_PREFLIGHT_FAILED' }) + '\n');
+      throw Error('JAVA_PREFLIGHT_FAILED');
+    }
+    process.stdout.write(JSON.stringify({ check: 'JAVA_TEMP_EXECUTION' }) + '\n');
+    let raw = '';
+    for await (const chunk of process.stdin) { raw += chunk; if (raw.length > 32768) throw Error('AUTH_INVALID'); }
+    const input = JSON.parse(raw); raw = '';
+    if (!/^[a-f0-9]{40}$/.test(input.commit) || !['token', 'session'].includes(input.auth?.kind) ||
+        typeof input.auth.value !== 'string' || input.auth.value.length < 8 || input.auth.value.length > 16384) throw Error('AUTH_INVALID');
     if (input.auth.kind === 'token') env.EXPO_TOKEN = input.auth.value;
     else {
       mkdirSync('/home/node/.expo', { recursive: true, mode: 0o700 });

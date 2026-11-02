@@ -43,6 +43,38 @@ class AndroidRunnerTest(unittest.TestCase):
             finally:
                 Exited.stdout.close()
 
+    def test_app_success_requires_java_preflight_acknowledgement(self):
+        for confirmed in (False, True):
+            with self.subTest(confirmed=confirmed), tempfile.TemporaryDirectory() as directory:
+                read_fd, write_fd = os.pipe()
+                if confirmed:
+                    os.write(write_fd, b'{"check":"JAVA_TEMP_EXECUTION"}\n')
+                os.close(write_fd)
+                class Exited:
+                    returncode = 0
+                    stdin = io.BytesIO()
+                    stdout = os.fdopen(read_fd, 'rb', buffering=0)
+                    def poll(self): return self.returncode
+                    def wait(self, **_): return self.returncode
+                def command(args, **_):
+                    if '{{.State.Pid}}' in args: return '123'
+                    if '{{json .State}}' in args: return '{"ExitCode":0,"OOMKilled":false}'
+                    return ''
+                try:
+                    with patch.object(runner, 'run', side_effect=command), patch.object(runner.subprocess, 'Popen', return_value=Exited()), \
+                            patch.object(runner, 'firewall'), patch.object(runner, 'resources', return_value={}), \
+                            patch.object(runner, 'health', return_value='a' * 40), patch.object(runner, 'emit'), \
+                            patch.object(runner, 'CONTAINER', None), patch.object(runner, 'NETWORK', None), \
+                            patch.object(runner, 'REQUEST', {'commit': 'a' * 40}, create=True):
+                        if confirmed:
+                            result = runner.bounded_container('test-image', 'build', Path(directory), 'a' * 40)
+                            self.assertTrue(result['javaTemporaryExecutionVerified'])
+                        else:
+                            with self.assertRaisesRegex(RuntimeError, 'JAVA_PREFLIGHT_UNCONFIRMED'):
+                                runner.bounded_container('test-image', 'build', Path(directory), 'a' * 40)
+                finally:
+                    Exited.stdout.close()
+
     def test_ninja_cannot_restore_parallel_jobs_through_agp_arguments(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

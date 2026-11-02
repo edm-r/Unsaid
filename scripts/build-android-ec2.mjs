@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { stagingSshConfig } from './ssh-staging.mjs';
 import { DIAGNOSTICS } from '../infrastructure/android-build/diagnostics.mjs';
 
-const FILES = ['Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'ninja-single.sh'];
+const FILES = ['Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'ninja-single.sh'];
 export const ANDROID_SIGNER = '56241e908758432ee13d954a7a34bd69980b0047079a96e8c80b4fa66d1ac628';
 const REMOTE_ROOT = '/opt/unsaid/mobile-builds';
 const SHA = /^[a-f0-9]{40}$/;
@@ -63,7 +63,7 @@ export function validateRemoteResult(message, { commit, attemptId, mode }) {
     if (mode === 'build' && (result.commit !== commit || result.artifact !== `${REMOTE_ROOT}/${attemptId}.apk` ||
         !/^[a-f0-9]{64}$/.test(result.bundleSha256) ||
         !/^[a-f0-9]{64}$/.test(result.sha256) || !Number.isSafeInteger(result.bytes) || result.bytes <= 0 || result.bytes > 1024 ** 3 ||
-        result.execution?.exitCode !== 0 || result.execution.oomKilled !== false || result.execution.firewallVerified !== true ||
+        result.execution?.javaTemporaryExecutionVerified !== true || result.execution?.exitCode !== 0 || result.execution.oomKilled !== false || result.execution.firewallVerified !== true ||
         result.execution.cpuLimit !== 1 || result.execution.memoryBytes !== 4 * 1024 ** 3 || result.execution.swapBytes !== 0 ||
         !SHA.test(result.execution.apiRevision))) {
       throw Error('Résultat du build distant invalide.');

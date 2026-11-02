@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expoAuthentication, validateRemoteResult, toolchainFiles, safeFailureDiagnostics } from './build-android-ec2.mjs';
 import { failureClassifier } from '../infrastructure/android-build/diagnostics.mjs';
-import { gradleProperties } from '../infrastructure/android-build/build-settings.mjs';
+import { gradleProperties, JAVA_TOOL_OPTIONS } from '../infrastructure/android-build/build-settings.mjs';
+import { verifyJavaTemporaryExecution } from '../infrastructure/android-build/java-preflight.mjs';
 
 test('existing Expo auth is minimal, owner-only, and a token takes precedence without copying other state', () => {
   const home = mkdtempSync(join(tmpdir(), 'unsaid-auth-test-'));
@@ -30,14 +31,14 @@ const message = () => ({ temporaryCredentialsRemoved: true, result: {
   imageId: 'sha256:' + 'b'.repeat(64), configurationHash: 'c'.repeat(64), commit,
   toolchain: { pnpm: '10.34.9', easCli: '27.2.0', buildTools: '37.0.0' },
   artifact: '/opt/unsaid/mobile-builds/' + attemptId + '.apk', sha256: 'd'.repeat(64), bundleSha256: 'e'.repeat(64), bytes: 128,
-  execution: { exitCode: 0, oomKilled: false, firewallVerified: true, cpuLimit: 1, memoryBytes: 4 * 1024 ** 3, swapBytes: 0, apiRevision: commit },
+  execution: { javaTemporaryExecutionVerified: true, exitCode: 0, oomKilled: false, firewallVerified: true, cpuLimit: 1, memoryBytes: 4 * 1024 ** 3, swapBytes: 0, apiRevision: commit },
 } });
 test('remote success requires matching source, bounded execution, cleanup, and a fixed artifact location', () => {
   const context = { commit, attemptId, mode: 'build' };
   assert.equal(validateRemoteResult(message(), context).commit, commit);
   for (const change of [m => { m.temporaryCredentialsRemoved = false; },
     m => { m.result.commit = 'e'.repeat(40); }, m => { m.result.artifact = '/etc/passwd'; },
-    m => { m.result.execution.oomKilled = true; }, m => { m.result.execution.exitCode = 1; },
+    m => { m.result.execution.oomKilled = true; }, m => { delete m.result.execution.javaTemporaryExecutionVerified; }, m => { m.result.execution.exitCode = 1; },
     m => { m.result.execution.firewallVerified = false; }, m => { m.result.imageId = 'mutable-tag'; },
     m => { delete m.result.bundleSha256; }, m => { m.result.execution.cpuLimit = 2; }]) {
     const changed = message(); change(changed);
@@ -48,7 +49,7 @@ test('toolchain identity covers all installer and entrypoint bytes', () => {
   const root = mkdtempSync(join(tmpdir(), 'unsaid-toolchain-test-'));
   try {
     const directory = join(root, 'infrastructure/android-build'); mkdirSync(directory, { recursive: true });
-    for (const file of ['Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'ninja-single.sh']) writeFileSync(join(directory, file), file);
+    for (const file of ['Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'ninja-single.sh']) writeFileSync(join(directory, file), file);
     const before = toolchainFiles(root);
     writeFileSync(join(directory, 'ninja-single.sh'), 'changed');
     assert.notEqual(toolchainFiles(root).configurationHash, before.configurationHash);
@@ -98,5 +99,66 @@ test('the actual Gradle user properties select installed CMake for all Expo modu
   assert.equal(properties['org.gradle.workers.max'], '1');
   assert.equal(properties['org.gradle.parallel'], 'false');
   assert.equal(properties['kotlin.compiler.execution.strategy'], 'in-process');
-  assert.equal(properties['org.gradle.jvmargs'], '-Xmx2048m -XX:MaxMetaspaceSize=512m -XX:+ExitOnOutOfMemoryError');
+  assert.equal(properties['org.gradle.jvmargs'], '-Xmx2048m -XX:MaxMetaspaceSize=512m -XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/work/tmp');
+});
+
+
+test('Java preflight uses a fixed secret-free environment, a deadline and removes its source after either outcome', async () => {
+  for (const fail of [false, true]) {
+    const calls = [];
+    const env = { TMPDIR: '/work/tmp', JAVA_TOOL_OPTIONS };
+    const operation = verifyJavaTemporaryExecution({ env,
+      write: (...args) => calls.push(['write', ...args]), remove: (...args) => calls.push(['remove', ...args]),
+      run: async (command, args, options) => {
+        calls.push(['run', command, args, options]);
+        if (fail) throw Error('SYNTHETIC_PREFLIGHT_FAILED');
+      },
+    });
+    if (fail) await assert.rejects(operation, /SYNTHETIC_PREFLIGHT_FAILED/); else await operation;
+    assert.equal(calls[0][0], 'write');
+    assert.equal(calls[1][1], 'java');
+    assert.equal(calls[1][3].timeoutMs, 30000);
+    assert.equal(calls[1][3].env.EXPO_TOKEN, undefined);
+    assert.equal(calls[2][0], 'remove');
+    assert.equal(calls[2][1], calls[0][1]);
+  }
+  for (const env of [{ TMPDIR: '/work/tmp' }, { TMPDIR: '/work/tmp', JAVA_TOOL_OPTIONS, EXPO_TOKEN: 'synthetic-only' }]) {
+    await assert.rejects(verifyJavaTemporaryExecution({ env, run: () => assert.fail('must not run'),
+      write: () => assert.fail('must not write') }), /JAVA_PREFLIGHT_ENV_INVALID/);
+  }
+});
+
+test('permission diagnostics use fixed operations and paths and distinguish final Gradle failures from earlier warnings', () => {
+  const cases = [
+    ['Cannot run program "/tmp/private-file": error=13, Permission denied', 'TMP_EXEC_PERMISSION'],
+    ['Cannot run program "/work/private-file": error=13, Permission denied', 'WORK_EXEC_PERMISSION'],
+    ['Failed to write /opt/android/private-file: Permission denied', 'SDK_WRITE_PERMISSION'],
+    ['/tmp/private-library.so: failed to map segment from shared object', 'TMP_NATIVE_LOAD_PERMISSION'],
+    ['/work/private-library.so: failed to map segment from shared object', 'WORK_NATIVE_LOAD_PERMISSION'],
+  ];
+  for (const [line, expected] of cases) {
+    const parser = failureClassifier();
+    for (const part of ['warning: Permission denied in unrelated place\nFAILURE: Build failed with an exception.\n* What went wrong:\n', line, '\n* Try:\nBUILD FAILED\n']) parser.consume(part);
+    const result = parser.finish();
+    assert.ok(result.includes(expected));
+    assert.ok(!result.includes('FINAL_CAUSE_UNKNOWN'));
+    assert.ok(!JSON.stringify(result).includes('private-'));
+  }
+  const parser = failureClassifier();
+  parser.consume('warning: Permission denied in unrelated place\n');
+  parser.consume('FAILURE: Build failed with an exception.\n* What went wrong:\nUnrecognized fatal error\n* Try:\n');
+  assert.deepEqual(parser.finish(), ['FILESYSTEM_PERMISSION', 'FINAL_CAUSE_UNKNOWN']);
+  parser.consume('FAILURE: Build failed with an exception.\n* What went wrong:\njava.lang.OutOfMemoryError: Java heap space\n* Try:\n');
+  assert.deepEqual(parser.finish(), ['JAVA_HEAP_OOM']);
+});
+
+test('known Gradle tasks and executables are emitted only inside the failure section and never treated as the cause alone', () => {
+  const parser = failureClassifier();
+  parser.consume('An earlier warning: Cannot run program "/work/private/cmake"\n');
+  assert.ok(!parser.finish().includes('GRADLE_EXEC_CMAKE'));
+  const failure = 'FAILURE: Build failed with an exception.\n* What went wrong:\n' +
+    'Execution failed for task ":private:configureCMakeDebug[arm64-v8a]".\n' +
+    'A problem occurred starting process command "/work/private/cmake".\n* Try:\n';
+  for (let offset = 0; offset < failure.length; offset += 11) parser.consume(failure.slice(offset, offset + 11));
+  assert.deepEqual(parser.finish(), ['FINAL_CAUSE_UNKNOWN', 'GRADLE_EXEC_CMAKE', 'GRADLE_TASK_CONFIGURE_CMAKE']);
 });

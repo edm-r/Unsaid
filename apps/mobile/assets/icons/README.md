@@ -27,3 +27,5 @@ Exportés le 2 novembre 2026 depuis les instances du parcours et les variantes d
 | `icon-note-shared.svg` | `291:721`, discussion ouverte | 13,75 × 13,75 | 20 |
 
 Exports originaux du 2 novembre 2026, centrés par `Icon` dans leurs slots et sans redimensionnement du dessin. Les icônes existantes Retour, Fermer, message et cadenas sont réutilisées dans leurs slots identiques.
+
+Dans le panneau de partage sombre, les exports monochromes reçoivent une teinte de rendu issue des rôles existants : `text` pour envoi, calendrier, navigation et fermeture ; `primary` pour l’horloge ; `muted` pour la petite flèche horaire. Le mode clair garde les couleurs Figma, et les boutons blancs `IconButton` gardent leurs icônes non teintées. Les fichiers SVG, leurs tracés et leurs dimensions restent inchangés. Ces exports contenant des couleurs fixes, sans `var()`, `svgVariables` ne peut pas les adapter : `expo-image` applique `tintColor` (rendu rasterisé sur iOS, aux dimensions d’origine), conformément à la [documentation Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/image/#svgvariables).

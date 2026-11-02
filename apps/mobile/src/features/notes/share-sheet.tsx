@@ -87,16 +87,16 @@ function ShareSheetContent({ onClose, onShare, onSchedule, serverNow, timeZone =
           <View style={{ height: 8, alignItems: 'center' }}><View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border }} /></View>
           <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
             <Copy variant="h2" accessibilityRole="header" style={{ flex: 1 }}>{title}</Copy>
-            <Pressable accessibilityRole="button" accessibilityLabel="Fermer" accessibilityState={{ disabled: busy }} disabled={busy} onPress={close} style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name="close" /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Fermer" accessibilityState={{ disabled: busy }} disabled={busy} onPress={close} style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name="close" darkTone="text" /></Pressable>
           </View>
           {step === 'choice' && <>
             <Copy variant="small" muted>Avec ton partenaire, quand tu le choisis.</Copy>
             <Pressable accessibilityRole="button" accessibilityLabel="Partager maintenant" accessibilityHint="Le chat s’ouvre pour vous deux." accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => { void run(onShare, onClose); }} style={{ flexDirection: 'row', gap: 12, alignItems: 'center', padding: 16, minHeight: 88, borderRadius: 20 }}>
-              {busy ? <ActivityIndicator color={colors.primary} /> : <Icon name="shareSend" slot={24} />}
+              {busy ? <ActivityIndicator color={colors.primary} /> : <Icon name="shareSend" darkTone="text" slot={24} />}
               <View style={{ flex: 1, gap: 4 }}><Copy variant="h3">Partager maintenant</Copy><Copy variant="small" muted>Le chat s’ouvre pour vous deux.</Copy></View>
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="Programmer le partage" accessibilityHint="Choisis la date et l’heure." accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => { setError(undefined); setStep('calendar'); }} style={{ flexDirection: 'row', gap: 12, alignItems: 'center', padding: 16, minHeight: 88, borderRadius: 20 }}>
-              <Icon name="shareCalendar" slot={24} /><View style={{ flex: 1, gap: 4 }}><Copy variant="h3">Programmer le partage</Copy><Copy variant="small" muted>Choisis la date et l’heure.</Copy></View>
+              <Icon name="shareCalendar" darkTone="text" slot={24} /><View style={{ flex: 1, gap: 4 }}><Copy variant="h3">Programmer le partage</Copy><Copy variant="small" muted>Choisis la date et l’heure.</Copy></View>
             </Pressable>
           </>}
           {step === 'calendar' && <>
@@ -104,9 +104,9 @@ function ShareSheetContent({ onClose, onShare, onSchedule, serverNow, timeZone =
               <Copy variant="h3" style={{ color: colors.primary }}>{dateLabel(date)}</Copy>
               <View style={{ gap: 4 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Mois précédent" disabled={previousDisabled || busy} accessibilityState={{ disabled: previousDisabled || busy }} onPress={() => setMonth(previous)} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center', opacity: previousDisabled ? 0.3 : 1 }}><Icon name="back" /></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Mois précédent" disabled={previousDisabled || busy} accessibilityState={{ disabled: previousDisabled || busy }} onPress={() => setMonth(previous)} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center', opacity: previousDisabled ? 0.3 : 1 }}><Icon name="back" darkTone="text" /></Pressable>
                   <Copy variant="h3" style={{ flex: 1, textAlign: 'center' }}>{monthLabel(month)}</Copy>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Mois suivant" disabled={busy || (month.year === 9999 && month.month === 12)} onPress={() => setMonth(moveMonth(month, 1))} style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.soft }}><Icon name="shareNext" /></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Mois suivant" disabled={busy || (month.year === 9999 && month.month === 12)} onPress={() => setMonth(moveMonth(month, 1))} style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.soft }}><Icon name="shareNext" darkTone="text" /></Pressable>
                 </View>
                 <View style={{ flexDirection: 'row' }}>{['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((label, index) => <Copy key={index} variant="small" muted accessible={false} style={{ flex: 1, textAlign: 'center' }}>{label}</Copy>)}</View>
                 <View>{Array.from({ length: 6 }, (_, row) => <View key={row} style={{ flexDirection: 'row' }}>{calendarDays(month).slice(row * 7, row * 7 + 7).map((day, column) => {
@@ -115,7 +115,7 @@ function ShareSheetContent({ onClose, onShare, onSchedule, serverNow, timeZone =
                 })}</View>)}</View>
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel={`Heure, ${time}`} accessibilityHint="Choisir les heures et les minutes" disabled={busy} onPress={() => { setDraftTime(time); setStep('time'); }} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center', minHeight: 56, padding: 12, borderRadius: 20, backgroundColor: colors.soft }}>
-                <Icon name="shareClock" /><Copy variant="small" muted style={{ flex: 1 }}>Heure</Copy><Copy variant="h3">{time}</Copy><Icon name="shareTimeNext" slot={18} />
+                <Icon name="shareClock" darkTone="primary" /><Copy variant="small" muted style={{ flex: 1 }}>Heure</Copy><Copy variant="h3">{time}</Copy><Icon name="shareTimeNext" darkTone="muted" slot={18} />
               </Pressable>
               {choices.length > 1 && <View style={{ gap: 8 }}><Copy variant="small">Cette heure a lieu deux fois dans {timeZone}. Choisis le passage souhaité.</Copy>{choices.map((choice, index) => <Pressable key={choice.offsetMinutes} accessibilityRole="radio" accessibilityLabel={`${index === 0 ? 'Premier' : 'Deuxième'} passage, ${offsetLabel(choice.offsetMinutes)}`} accessibilityState={{ checked: offset === choice.offsetMinutes, disabled: busy }} disabled={busy} onPress={() => { setOffset(choice.offsetMinutes); setError(undefined); }} style={{ padding: 12, minHeight: 48, borderRadius: 12, backgroundColor: offset === choice.offsetMinutes ? colors.blush : colors.soft }}><Copy variant="small">{index === 0 ? 'Premier' : 'Deuxième'} passage · {offsetLabel(choice.offsetMinutes)}</Copy></Pressable>)}</View>}
             </>}

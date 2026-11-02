@@ -1,5 +1,5 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, ScrollView, View } from 'react-native';
+import { ActivityIndicator, ScrollView, View, useWindowDimensions } from 'react-native';
 import { z } from 'zod';
 import { ApiFailure, isTemporaryFailure } from '@/api/client';
 import { useAuth, useBootstrap } from '@/auth/provider';
@@ -12,14 +12,16 @@ import { useUnsaidTheme } from '@/theme';
 export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: string; discussionId: string; partnerName: string }) {
   const query = useDiscussion(coupleId, discussionId);
   const { colors } = useUnsaidTheme();
+  const { fontScale } = useWindowDimensions();
+  const avatarSize = 36 * Math.max(1, Math.min(fontScale, 1.5));
   const leave = () => { if (router.canGoBack()) router.back(); else router.replace('/space'); };
   const unavailable = query.error instanceof ApiFailure && ['DISCUSSION_UNAVAILABLE', 'COUPLE_ACCESS_REVOKED', 'COUPLE_NOT_READY', 'SESSION_REVOKED'].includes(query.error.code);
   const discussion = unavailable ? undefined : query.data?.discussion;
   const sent = discussion?.note.ownership === 'AUTHOR';
   return <NotesFrame>
-    <View style={{ minHeight: 64, paddingHorizontal: 24, gap: 12, flexDirection: 'row', alignItems: 'center' }}>
+    <View style={{ minHeight: Math.max(64, avatarSize + 16), paddingHorizontal: 24, gap: 12, flexDirection: 'row', alignItems: 'center' }}>
       <IconButton name="back" label="Retour" onPress={leave} />
-      <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' }}><Copy variant="h3" maxFontSizeMultiplier={1.5} style={{ color: colors.primary }}>{initialOf(partnerName)}</Copy></View>
+      <View style={{ width: avatarSize, height: avatarSize, borderRadius: avatarSize / 2, backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' }}><Copy variant="h3" maxFontSizeMultiplier={1.5} style={{ color: colors.primary }}>{initialOf(partnerName)}</Copy></View>
       <Copy variant="h3" style={{ flex: 1 }}>{partnerName}</Copy>
     </View>
     <ScrollView testID="discussion-content" contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 12, paddingBottom: 24, gap: 20 }}>

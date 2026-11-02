@@ -46,6 +46,16 @@ test('a revealed partner card exposes its excerpt and opens the real discussion 
   await userEvent.setup().press(screen.getByRole('button', { name: 'Ouvrir la discussion' }));
   expect(router.push).toHaveBeenCalledWith({ pathname: '/discussion', params: { coupleId, discussionId } });
 });
+
+test('a request overtaken by the deadline does not leave an obsolete error on the revealed card', async () => {
+  const request = jest.fn().mockRejectedValue(new ApiFailure('NOTE_NOT_EDITABLE', 409));
+  const rendered = await render(<NoteCard online note={{ ...partner, visibility: 'SCHEDULED', revealAt: now }} coupleId={coupleId} partnerName="Soleil" requestShare={request} />);
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Demander le partage de la note de Soleil' }));
+  await screen.findByRole('alert');
+  await rendered.rerender(<NoteCard online note={{ ...partner, visibility: 'SHARED', excerpt: 'Révélé', discussionId: '7c6373b3-4aa4-4d4c-91a3-b97aff41a629' }} coupleId={coupleId} partnerName="Soleil" requestShare={request} />);
+  expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Ouvrir la discussion' })).toBeVisible();
+});
 test('a partner sees only its nickname/signal and retries the same request after network loss', async () => {
   const request = jest.fn().mockRejectedValueOnce(new ApiFailure('NETWORK_UNAVAILABLE')).mockResolvedValueOnce(undefined);
   const rendered = await render(<NoteCard online note={partner} coupleId={coupleId} partnerName="Soleil" requestShare={request} />);

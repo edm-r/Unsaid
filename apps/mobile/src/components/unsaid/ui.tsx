@@ -30,9 +30,10 @@ const icons = {
   noteShared: { source: require('../../../assets/icons/icon-note-shared.svg'), width: 13.75, height: 13.75 },
   noteShare: { source: require('../../../assets/icons/icon-note-share.svg'), width: 15.5556, height: 15.5556 },
 } as const;
-export function Icon({ name, slot = 22 }: { name: keyof typeof icons; slot?: number }) {
+export function Icon({ name, slot = 22, darkTone }: { name: keyof typeof icons; slot?: number; darkTone?: 'text' | 'primary' | 'muted' }) {
+  const { colors, scheme } = useUnsaidTheme();
   const icon = icons[name];
-  return <View accessible={false} style={{ width: slot, height: slot, alignItems: 'center', justifyContent: 'center' }}><Image source={icon.source} style={{ width: icon.width, height: icon.height }} contentFit="contain" /></View>;
+  return <View accessible={false} style={{ width: slot, height: slot, alignItems: 'center', justifyContent: 'center' }}><Image source={icon.source} style={{ width: icon.width, height: icon.height }} contentFit="contain" tintColor={scheme === 'dark' && darkTone ? colors[darkTone] : null} /></View>;
 }
 export function Copy({ variant = 'body', muted, style, ...props }: TextProps & { variant?: TypeVariant; muted?: boolean }) {
   const { colors } = useUnsaidTheme();

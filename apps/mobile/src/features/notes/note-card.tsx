@@ -47,7 +47,7 @@ export function NoteCard({ note, coupleId, partnerName, requestShare, online, on
       </View>
     </View>
     {!online && (own || !pending) && <Copy variant="caption" muted style={{ paddingLeft: 56 }}>{own && !scheduled && !shared ? 'Modification disponible en ligne' : 'Disponible en ligne'}</Copy>}
-    <ErrorNotice error={pending || isTemporaryFailure(action.error) ? null : action.error} />
+    <ErrorNotice error={shared || pending || isTemporaryFailure(action.error) ? null : action.error} />
   </View>;
 }
 /** A durable local deposit is not a server note and has no editing/sharing route. */

@@ -1,6 +1,6 @@
 # Validation V3 — parcours 02 : dépôt privé et demande de partage
 
-État : **backend déployé et contrôle du candidat GitHub réussi ; build Android en cours, build iOS refusé pour quota EAS épuisé. Validation native non exécutée et parcours non fusionné.** Branche `codex/v3-02-notes-privees`, créée depuis `v3/base` à `e7b64e9a478c94a705ca880be201e91ea27e7b0a` après réussite du déploiement, des contrôles et des deux builds post-fusion du parcours 01. [PR #15 en brouillon](https://github.com/edm-r/Unsaid/pull/15).
+État au 2 novembre 2026 : **backend déployé et premiers essais natifs réussis sur Samsung et iPhone Simulator. Trois correctifs mobiles issus des essais attendent leur validation native. Les quotas Expo sont épuisés ; le propriétaire a autorisé les builds mobiles locaux. Le lanceur est implémenté et testé, mais aucune compilation native locale complète n’est encore attestée. Parcours non fusionné.** Branche `codex/v3-02-notes-privees`, créée depuis `v3/base` à `e7b64e9a478c94a705ca880be201e91ea27e7b0a` après réussite du déploiement, des contrôles et des deux builds post-fusion du parcours 01. [PR #15 en brouillon](https://github.com/edm-r/Unsaid/pull/15).
 
 ## Périmètre
 
@@ -54,18 +54,101 @@ Preuves opérateur privées : `journey02-deploy-c4d300d.log` et `journey02-deplo
 
 ## Contrôles mobiles locaux exécutés
 
-Lint et typecheck passent. **65 tests mobiles dans 14 suites** passent, dont 19 nouveaux cas couvrant cartes, cache paginé, services, éditeur et vrai navigateur Expo. Les tests avec réponses différées contrôlent le changement de session/couple et le démontage avant réponse ; le dépôt ambigu conserve son corps et sa clé ; les conflits gardent la saisie jusqu’à un rechargement explicite. Le Router réel confirme l’abandon et laisse une révocation fermer l’éditeur sans réintroduire son texte.
+Les contrôles initiaux réussissent **65 tests mobiles dans 14 suites**, dont 19 nouveaux cas couvrant cartes, cache paginé, services, éditeur et vrai navigateur Expo. Les tests avec réponses différées contrôlent le changement de session/couple et le démontage avant réponse ; le dépôt ambigu conserve son corps et sa clé ; les conflits gardent la saisie jusqu’à un rechargement explicite. Le Router réel confirme l’abandon et laisse une révocation fermer l’éditeur sans réintroduire son texte.
+
+Après les correctifs natifs et les nouveaux outils, lint et typecheck passent à nouveau ; **67 tests mobiles dans 15 suites**, **34 tests Node** (29 lanceur/déploiement, 5 transport SSH) et **15 tests Python** (8 inspecteur iOS, 7 Gmail) réussissent. Les deux nouveaux tests de reprise de l’espace utilisent les véritables providers et queries : doublon d’alerte reproduit avant correction, puis actualisation des notes et du bootstrap, conservation des cartes et distinction des erreurs vérifiées. La syntaxe des dix flows Maestro passe ; cela ne vaut pas réussite native des dix flows.
 
 Les exports Metro Android et iOS réussissent après la correction des contrats, produisant leurs bundles Hermes. Ils ne sont pas des APK ou applications Simulator installables. Le dernier contrôle ciblé de carte masque une ancienne erreur réseau quand le polling a confirmé la demande ; ses deux tests passent.
 
-Les SVG originaux ont des fichiers locaux non vides, des dimensions racine conservées et des slots explicitement raccordés dans les composants. La géométrie rendue, les gestes, le clavier et les reprises sur appareils restent à valider nativement. Les fichiers `.maestro/v3-02/` décrivent ces étapes ; leur présence ne vaut pas exécution réussie.
+Les SVG originaux ont des fichiers locaux non vides, des dimensions racine conservées et des slots explicitement raccordés dans les composants. Les premières vérifications iOS sont détaillées ci-dessous ; la couverture visuelle et native complète reste à terminer. Les fichiers `.maestro/v3-02/` décrivent ces étapes ; leur présence et leur syntaxe valide ne valent pas exécution réussie.
 
-## Candidat exact et blocage iOS
+## Premier candidat exact et quotas cloud
 
 Le checkout isolé de la révision GitHub **`072be5a27d7dfe474864fa4e380e6933365830a1`** a réussi lint, typecheck et **202 tests** : 118 API, 65 mobiles, 13 du lanceur et 6 du configurateur Gmail. Le rapport privé `.git/unsaid-builds/072be5a27d7dfe474864fa4e380e6933365830a1/validation.json` indique `validated`, sans erreur.
 
 Cette même révision est déployée sur EC2. Les **48 intégrations sur AWS ont été réexécutées avec succès**, en 9,147 secondes ; les couches de compilation et tests unitaires backend ont été réutilisées depuis `c4d300d`, sans les présenter comme une nouvelle exécution. Migration déjà appliquée, rôle applicatif vérifié, API et worker sains ; HTTPS liveness/readiness 200 et révision exacte constatés à **04:08:28 UTC le 2 novembre 2026**. Le relevé de départ des deux comptes natifs confirme leur même couple `READY`, zéro note et zéro demande, `notesVersion=0`. Il ne contient aucun texte privé.
 
-EAS a créé le [build Android `173058a6-8e3a-4df8-b440-872cfdeef2bf`](https://expo.dev/accounts/merh/projects/Unsaid/builds/173058a6-8e3a-4df8-b440-872cfdeef2bf), encore en cours au dernier relevé. La soumission iOS a été refusée : quota mensuel Free du compte `merh` épuisé, renouvellement annoncé le **1er décembre 2026**. Aucun build iOS de ce candidat n’a été créé, aucun abonnement modifié. Le rapport candidat indique `blocked_ios_quota` ; ne pas relancer les deux plateformes et créer un doublon Android pour retenter iOS.
+Le [build Android `173058a6-8e3a-4df8-b440-872cfdeef2bf`](https://expo.dev/accounts/merh/projects/Unsaid/builds/173058a6-8e3a-4df8-b440-872cfdeef2bf) est **`FINISHED`** pour le commit exact `072be5a27d7dfe474864fa4e380e6933365830a1`. L’[APK téléchargé](https://expo.dev/artifacts/eas/D7qAa8djauI42zykBBJwPjpAWhPNlXtuot2dtzZ-Nz8.apk) mesure **109 440 894 octets**, avec SHA-256 **`c7bf13a69b4760a2803cc90c266df8347c0d9473cc8615b6fe093b130dfd96d4`**. Son manifeste indique `com.merh.unsaid`, version `3.0.0`, `versionCode=36`, minimum API 24 et cible API 36, sans option de debug ou HTTP clair permissive. Preuve privée : `native-072be5a/android/artifact.json`. L’APK a ensuite été installé en mise à jour sans effacer la session sur le Samsung SM-A356B, Android 16 ; les résultats sont consignés ci-dessous.
 
-La PR reste en brouillon jusqu’à résolution du build iOS et validation native complète. Aucune fusion ni ouverture du parcours suivant n’est autorisée par la seule réussite des tests automatiques.
+La soumission iOS a été refusée : quota mensuel Free du compte `merh` épuisé, renouvellement annoncé le **1er décembre 2026**. Aucun build EAS iOS de ce candidat n’a été créé, aucun abonnement modifié. Le rapport historique indique `blocked_ios_quota`. Le propriétaire a depuis confirmé l’épuisement des quotas Expo et autorisé les compilations mobiles locales, y compris un conteneur si nécessaire pour le mobile ; le backend reste sur AWS. La barrière de livraison exige désormais les deux compilations locales complètes et leurs artefacts vérifiés, conformément à [la procédure de builds](../operations/v3-mobile-builds.md).
+
+## Artefact iOS de test et résultats partiels
+
+Un **repack Simulator de test** a été préparé avec l’outil officiel `@expo/repack-app@0.10.4`, puis installé sans réinitialiser la session sur l’iPhone 17 Pro Simulator iOS 26.4.1. Il combine le JavaScript exact du candidat `072be5a` avec le natif du build EAS post-fusion `ac800f39-6b38-4caa-85fa-4d9b8925f910`, révision `e7b64e9a478c94a705ca880be201e91ea27e7b0a`. Les fingerprints iOS source et candidat sont identiques : `d1c083b548c00a4c64f1b316331dacbe88822c33`. Les 154 fichiers natifs comparés, dont l’exécutable, les frameworks et le plist, sont inchangés ; le nouveau bundle et les quatre SVG des notes constituent les changements de contenu.
+
+L’installation à **04:25:01 UTC** confirme `sessionReset=false` et le SHA-256 du bundle installé **`ed52a23426c33330783bf982f51a95372ba3d46a301050c6e797ea9851361802`**. L’app conserve `com.merh.unsaid`, version 3.0.0 et `CFBundleVersion=1` ; ces valeurs seules ne prouvent pas la révision JavaScript. La provenance complète est conservée dans `repack-ios-072be5a/README.md` et `provenance.json`, l’installation dans `native-072be5a/ios-repack/installation.json`. Le README de préparation décrit l’état antérieur à cette installation ; les résultats ci-dessous attestent l’exécution ultérieure.
+
+Cet artefact permet des essais internes compatibles avec le [mécanisme Expo Repack](https://docs.expo.dev/build-reference/repack/). **Il ne constitue ni un EAS `FINISHED` du candidat iOS, ni un IPA pour iPhone physique, ni le build post-fusion requis.** Le blocage de quota et la barrière de livraison restent distincts de ces essais.
+
+Les cinq rapports JUnit suivants comportent chacun un scénario réussi, zéro échec. Ils utilisent uniquement des textes synthétiques. Les chemins de preuve sont relatifs à `native-072be5a/ios-repack/`, hors Git.
+
+| Contrôle iOS repack | Résultat constaté | Preuve et durée |
+| --- | --- | --- |
+| Brouillon après arrêt du processus — flow 08 | Saisie non déposée, arrêt/réouverture, nouvel éditeur sans ancien brouillon. Aucun dépôt en base. | `draft-process-retry/result.xml` — **19,426 s**. |
+| Abandon puis dépôt — flow 01 | Confirmation d’abandon, reprise vide, dépôt réel puis retour à la carte auteur. | `compose-deposit/result.xml` — **25,133 s**. |
+| Édition auteur — flow 02 | Modification de la note existante et retour à sa carte, sans nouveau dépôt. | `author-edit-bounded/result.xml` — **113,769 s**. |
+| Note après redémarrage — flow 05 | Retour à l’espace et présence de la carte persistée après arrêt/réouverture. | `cold-restart/result.xml` — **8,260 s**. |
+| Demande sur la note Android — flow 03 | Carte partenaire sans texte avant/après, un appui contrôlé, état « Envoyée » et retrait de l’action. | `partner-request/result.xml` — **9,950 s**. |
+
+Les ajustements des sélecteurs iOS utilisent le label accessible de la carte auteur et le placeholder du champ vide. Ils concernent les tests, pas le produit `072be5a`. L’essai initial du flow 08 reste un **échec de sélecteur** (`Texte de ta note` introuvable), conservé dans `draft-process/result.xml` avec 21,886 secondes ; seul son retry corrigé est compté réussi. Pour l’édition, la première tentative avec `eraseText:10000` a été interrompue avant sauvegarde ; une expression de remplacement non prise en charge a ensuite échoué au parsing. Ces tentatives ne sont pas des réussites natives ni des défauts produit masqués. Le contrôle SQL effectué après interruption confirmait encore la note initiale en version 1.
+
+## Persistance constatée après les essais iOS
+
+Les checkpoints SSH lisent les seules métadonnées autorisées des deux comptes, sous le rôle `unsaid_app`, en transaction de lecture seule. Ils vérifient HTTPS et la révision serveur `072be5a` avant et après la lecture. Ils ne retournent ni texte, ni OTP, ni jeton. Tous les horaires suivants sont en **UTC, le 2 novembre 2026**.
+
+| Checkpoint privé sous `native-072be5a/server-checkpoints/` | Heure du relevé | Résultat |
+| --- | --- | --- |
+| `ios-repack-after-draft-restart.json` | 04:30:21,095 | Même couple `READY`, **zéro note, zéro demande, `notesVersion=0`**. |
+| `ios-repack-after-deposit.json` | 04:31:15,413 | **Une note iOS `PRIVATE`, version 1, `notesVersion=1`**, aucune demande. Création et mise à jour à 04:30:44,721. |
+| `ios-repack-interrupted-edit.json` | 04:34:00,857 | Toujours une note version 1 ; aucun enregistrement provoqué par l’interruption du harnais. |
+| `ios-repack-after-edit.json` | 04:38:17,581 | **La même note `PRIVATE`, version 2, `notesVersion=2`**, création inchangée et mise à jour à 04:37:42,209 ; aucune seconde note ni demande. |
+
+Ces premiers relevés prouvent la persistance et l’absence de nouveau dépôt lors de l’édition. Le checkpoint ultérieur `both-notes-and-requests-ssm.json`, à **08:41:14,783 UTC**, confirme deux notes `PRIVATE` en version 2, une demande chacune, `notesVersion=6` et les deux comptes `READY`. La demande iOS sur la note Android est créée à 08:38:54,480, pendant l’essai contrôlé. La demande Android sur la note iOS existait déjà à 08:16:39, avant le flow03 de 08:22:35 : ne pas attribuer sa création à ce flow, qui a échoué car l’action était déjà remplacée par « Envoyée ».
+
+## Android physique : résultats du candidat `072be5a`
+
+L’APK est installé en mise à jour sans reset sur le Samsung SM-A356B sous Android16. Les chemins suivants sont relatifs à `native-072be5a/android/`, hors Git ; chaque succès comporte un rapport JUnit réel.
+
+| Contrôle | Résultat | Preuve et durée |
+| --- | --- | --- |
+| Brouillon, abandon puis dépôt — 01 | Nouveau champ vide, dépôt réel Alpha avec clavier ouvert. | `phase01/result.xml` — **53,745 s**. |
+| Édition — 02, reprise corrigée | Même note enregistrée Beta ; aucun nouveau dépôt. | `phase02-recovery/result.xml` — **20,964 s**. |
+| Demande déjà envoyée — constat séparé | « Envoyée », action retirée et aucun texte iOS révélé ; ne prouve pas le déclenchement. | `phase03-confirmation-rerun/result.xml` — **4,961 s**. |
+| Réception de la demande iOS — 04 | « Soleil demande le partage », Beta conservé et aucun bouton Partager. | `phase04/result.xml` — **3,356 s**. |
+| Redémarrage — 05 | Espace et notes persistées retrouvés, textes partenaire absents. | `phase05/result.xml` — **8,029 s**. |
+| Dépôt hors réseau — 06 | Erreur réseau, texte conservé, aucune mutation métier sur AWS. | `phase06/result.xml` — **22,050 s**. |
+| Reprise — 07 | Un seul appui Réessayer, un seul nouveau dépôt. | `phase07/result.xml` — **5,714 s**. |
+| Brouillon après arrêt — 08 | Saisie non déposée perdue, nouvel éditeur vide. | `phase08/result.xml` — **30,801 s**. |
+| Retour système — 09 | Clavier masqué, confirmation ; continuer garde la saisie, abandonner la perd. | `phase09/result.xml` — **34,023 s**. |
+
+Le watchdog de la coupure06 était borné à 120 secondes. Le téléphone est resté hors réseau **45,43 secondes** ; son état initial exact a été restauré (**Wi-Fi0, données mobiles1, avion0**) et le réseau mobile était `VALIDATED` avant07. Les relevés AWS avant et pendant la coupure ont exactement les mêmes notes, demandes, appartenances et versions. Le checkpoint `android-after-offline-retry.json`, à **08:51:42,041 UTC**, relève exactement une nouvelle note Android `PRIVATE` version1, aucune demande et `notesVersion` **6 → 7**. Les deux anciennes notes et demandes restent identiques. Le nouvel identifiant serveur correspond à celui de l’UI ; `phase07/uniqueness-safe.json` conserve ce rapprochement.
+
+La première édition Android échoue avant sauvegarde : le tap centré plaçait le curseur au milieu, l’effacement laissait un suffixe. La reprise réussit après placement en fin de texte. Le nouveau sélecteur `95%, 90%` a ensuite vidé le champ sans correction ADB ; son abandon final retrouve Beta sans écriture. Le flow03 initial reste un échec, sa demande existant avant le test. Une capture au chemin absolu a aussi échoué dans un contrôle d’état ; la reprise au chemin relatif passe sans nouvel appui. Ces échecs sont conservés dans `validation-summary.md` et leurs dossiers de preuve.
+
+## Outils et candidat corrigé
+
+`12765410de0ee4622fb3a3c66efb66a4c6f8dc35` contient les trois corrections mobiles, le lanceur local et le transport SSM. Son checkout GitHub isolé réussit lint, typecheck et **234 tests** (118 API, 67 mobiles, 34 Node, 15 Python), avec un arbre final propre. Rapport privé `.git/unsaid-builds/12765410de0ee4622fb3a3c66efb66a4c6f8dc35/validation.json` : `validated`, aucune compilation demandée.
+
+Le même candidat a été déployé via SSM : **48 intégrations AWS réussies en 10,078 secondes**, volumes conservés, migration déjà appliquée et cinq conteneurs sains. La compilation et les unités backend utilisent leurs couches inchangées en cache ; elles ne sont pas présentées comme réexécutées sur le serveur. Le contrôle HTTPS indépendant confirme liveness/readiness HTTP 200 et la révision exacte. Preuve opérateur : `journey02-deploy-ssm.log`.
+
+L’accès SSM conserve clé SSH et vérification stricte d’hôte, fonctionne avec SCP et permet désormais ces déploiements sans liste d’IP du Mac. La seule ancienne règle entrante TCP22 a été supprimée après validation. IAM et ports 80/443 sont inchangés. [Procédure et limites d’authentification](../operations/v3-ssm-access.md).
+
+Le Mac disposait d’environ 13 Gio libres au précontrôle, puis 15 Gio après réduction automatique du swap, sans SDK Android complet installé. Le simulateur et son runner ont été arrêtés en conservant leurs données. Le propriétaire ne peut pas libérer davantage d’espace actuellement : une tentative iOS bornée et un exécuteur Android sur l’EC2 existant sont préparés. Ces préparations ne constituent pas des builds réussis et aucune dépense d’abonnement n’est engagée.
+
+## Défauts constatés et correctifs à revalider nativement
+
+- Le contrôle iOS du texte long a échoué après 39,088 secondes : le masquage du clavier n’était pas fiable et la capture montrait une ligne recouverte par le bouton de sauvegarde. `7355d46` réserve désormais l’espace du bouton en réduisant la zone défilante. Le long brouillon a été abandonné ; le texte enregistré Beta est conservé. Le flow10 corrigé doit être rejoué sur le nouvel artefact.
+- Le label accessible de la carte auteur iOS ne comprenait pas l’arrivée d’une demande. `41a98a6` ajoute cette information à l’annonce ; le test de composant passe. La réception visuelle sur Android ne vaut pas validation de cette annonce iOS.
+- Après une perte réseau prolongée, l’espace pouvait afficher deux alertes identiques. `a1c1670` les déduplique et propose « Actualiser l’espace », qui recharge aussi le bootstrap. Le redémarrage de l’ancienne app iOS a rétabli réseau et session ; il ne prouve ni le nouveau réessai, ni une réception en direct pendant cette panne.
+
+Les captures `editor-long-keyboard.png` et `list-author-request.png` restent des preuves de défauts du candidat `072be5a`, pas des captures du produit corrigé. Les trois correctifs ne sont présents ni dans son APK, ni dans son repack iOS.
+
+## Validations encore nécessaires
+
+La capture stable `ios-repack/editor-empty.png` a été comparée à Figma sans écart bloquant sur l’éditeur vide. La couverture complète des cartes, états de demande, clavier, texte long, thèmes et police agrandie reste à effectuer. Les premiers essais ne suffisent pas à déclarer la fidélité visuelle complète.
+
+- Produire les deux artefacts complets du nouveau candidat par le lanceur local, puis installer et revalider les comportements corrigés et le parcours sur cette révision.
+- Exécuter une nouvelle demande Android contrôlée sur une note sans demande préalable, puis sa réception iOS ; les états déjà observés ne remplacent pas ce déclenchement.
+- Compléter pagination réelle, synchronisation et contrôles visuels applicables, dont texte long, geste de retour iOS, thèmes et police agrandie ; conserver les preuves serveur/RNTL séparées des essais natifs.
+
+La PR reste en brouillon jusqu’aux deux builds et à la validation native complète. Aucune fusion ni ouverture du parcours suivant n’est autorisée par la seule réussite des tests automatiques.

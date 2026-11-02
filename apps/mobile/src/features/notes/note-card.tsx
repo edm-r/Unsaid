@@ -1,5 +1,8 @@
 import type { NoteCard as CardData } from '@unsaid/contracts';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
+import { isTemporaryFailure } from '@/api/client';
+import type { PendingNote } from '@/features/outbox/types';
 import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Copy, ErrorNotice, Icon } from '@/components/unsaid/ui';
 import { initialOf } from '@/features/onboarding/identity';
@@ -7,7 +10,7 @@ import { useAction } from '@/features/onboarding/use-action';
 import { fontFamily, useUnsaidTheme } from '@/theme';
 import { noteDate } from './data';
 
-export function NoteCard({ note, coupleId, partnerName, requestShare }: { note: CardData; coupleId: string; partnerName: string; requestShare: (noteId: string, key: string) => Promise<unknown> }) {
+export function NoteCard({ note, coupleId, partnerName, requestShare, online }: { note: CardData; coupleId: string; partnerName: string; online: boolean; requestShare: (noteId: string, key: string) => Promise<unknown> }) {
   const { colors } = useUnsaidTheme();
   const { fontScale } = useWindowDimensions();
   // The Figma action column is 68pt wide. At larger text sizes, move it below
@@ -28,15 +31,33 @@ export function NoteCard({ note, coupleId, partnerName, requestShare }: { note: 
   </View>;
   return <View testID={`note-card-${note.id}`} style={{ borderBottomWidth: 1, borderColor: colors.border, paddingVertical: 8 }}>
     <View style={[styles.row, expanded && styles.expandedRow]}>
-      {own ? <Pressable testID={`note-open-${note.id}`} accessibilityRole="button" accessibilityLabel={`Modifier ta note : ${note.excerpt}${pending ? `, ${partnerName} demande le partage` : ''}`} onPress={() => router.push({ pathname: '/note', params: { coupleId, noteId: note.id } })} style={[styles.body, expanded && styles.expandedBody]}>{identity}{details}</Pressable> : <View style={[styles.body, expanded && styles.expandedBody]}>{identity}{details}</View>}
+      {own ? <Pressable testID={`note-open-${note.id}`} accessibilityRole="button" accessibilityLabel={`Modifier ta note : ${note.excerpt}${pending ? `, ${partnerName} demande le partage` : ''}`} disabled={!online} accessibilityState={{ disabled: !online }} accessibilityHint={online ? undefined : 'Modification disponible en ligne'} onPress={() => router.push({ pathname: '/note', params: { coupleId, noteId: note.id } })} style={[styles.body, expanded && styles.expandedBody]}>{identity}{details}</Pressable> : <View style={[styles.body, expanded && styles.expandedBody]}>{identity}{details}</View>}
       {(!own || !expanded) && <View style={[styles.action, expanded && styles.expandedAction]}>
-        {!own && (pending ? <Copy testID={`note-pending-${note.id}`} variant="caption" style={{ color: colors.primary, textAlign: 'center' }}>Envoyée</Copy> : <Pressable testID={`note-request-${note.id}`} accessibilityRole="button" accessibilityLabel={`Demander le partage de la note de ${partnerName}`} accessibilityState={{ disabled: action.busy, busy: action.busy }} disabled={action.busy} onPress={() => { void action.run(note.id, (key) => requestShare(note.id, key)); }} style={[styles.request, expanded && styles.expandedRequest]}>
+        {!own && (pending ? <Copy testID={`note-pending-${note.id}`} variant="caption" style={{ color: colors.primary, textAlign: 'center' }}>Envoyée</Copy> : <Pressable testID={`note-request-${note.id}`} accessibilityRole="button" accessibilityLabel={`Demander le partage de la note de ${partnerName}`} accessibilityState={{ disabled: action.busy || !online, busy: action.busy }} disabled={action.busy || !online} accessibilityHint={online ? undefined : 'Disponible en ligne'} onPress={() => { if (!online) return; void action.run(note.id, (key) => requestShare(note.id, key)); }} style={[styles.request, expanded && styles.expandedRequest]}>
           {action.busy ? <ActivityIndicator color={colors.primary} /> : <Icon name="noteLock" slot={20} />}
-          <Copy variant="caption" style={{ color: colors.primary }}>Demander</Copy>
+          <Copy variant="caption" style={{ color: online ? colors.primary : colors.muted }}>Demander</Copy>
         </Pressable>)}
       </View>}
     </View>
-    <ErrorNotice error={pending ? null : action.error} />
+    {!online && (own || !pending) && <Copy variant="caption" muted style={{ paddingLeft: 56 }}>{own ? 'Modification disponible en ligne' : 'Disponible en ligne'}</Copy>}
+    <ErrorNotice error={pending || isTemporaryFailure(action.error) ? null : action.error} />
+  </View>;
+}
+/** A durable local deposit is not a server note and has no editing/sharing route. */
+export function PendingNoteCard({ note }: { note: PendingNote }) {
+  const { colors } = useUnsaidTheme();
+  const { fontScale } = useWindowDimensions();
+  return <View testID={`pending-note-${note.operationId}`} style={{ borderBottomWidth: 1, borderColor: colors.border, paddingVertical: 8 }}>
+    <View style={styles.body}>
+      <View style={styles.identity}><View style={[styles.message, { top: 16, backgroundColor: colors.blush }]}><Icon name="noteMessage" slot={18} /></View></View>
+      <View style={styles.details}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Copy numberOfLines={fontScale > 1.2 ? undefined : 1} style={[styles.title, { flexShrink: 1 }]}>{note.excerpt}</Copy>
+          <Image source={require('../../../assets/icons/lucide/rotate-cw-fading-clock.svg')} contentFit="contain" tintColor={colors.muted} accessible accessibilityRole="image" accessibilityLabel="En attente de connexion" style={{ width: 16, height: 16, flexShrink: 0 }} />
+        </View>
+        <Copy variant="caption" muted>{noteDate(note.createdAt)}</Copy>
+      </View>
+    </View>
   </View>;
 }
 const styles = StyleSheet.create({

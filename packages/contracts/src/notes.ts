@@ -30,7 +30,9 @@ const common = {
   id: z.uuid(), visibility: z.literal('PRIVATE'), version: z.number().int().min(1),
   createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(), shareRequest: shareRequestSchema.nullable(),
 };
-export const authorNoteCardSchema = z.object({ ...common, ownership: z.literal('AUTHOR'), excerpt: z.string() }).strict();
+// Author-only correlation with the durable mobile outbox. This is the original
+// deposit Idempotency-Key, never a key for a subsequent edit or share request.
+export const authorNoteCardSchema = z.object({ ...common, ownership: z.literal('AUTHOR'), operationId: z.uuid(), excerpt: z.string() }).strict();
 export const partnerNoteCardSchema = z.object({ ...common, ownership: z.literal('PARTNER') }).strict();
 export const noteCardSchema = z.discriminatedUnion('ownership', [authorNoteCardSchema, partnerNoteCardSchema]);
 export const authorPrivateNoteSchema = authorNoteCardSchema.extend({ content: noteContentSchema }).strict();

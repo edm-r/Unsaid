@@ -1,7 +1,7 @@
 # UNSAID — Stack technique et architecture du périmètre UX
 
-**Version :** 2.1  
-**Date :** 1 novembre 2026  
+**Version :** 2.3  
+**Date :** 2 novembre 2026  
 **Statut :** référence technique alignée sur le périmètre UX inspecté, complétée par les décisions du propriétaire du projet ; propositions techniques explicites en section 16  
 **Cible :** application mobile iOS et Android, backend auto-hébergé sur un serveur avec Docker Compose  
 **Décision :** aucun service Firebase dans le projet, y compris Firebase Authentication, Firestore, Cloud Functions, Cloud Storage et Firebase Analytics.
@@ -24,6 +24,7 @@ Les règles produit explicites sont distinguées des propositions techniques et 
 - Accès aux notes uniquement après finalisation de la liaison et des deux surnoms.
 - Liste de notes et discussions, rédaction plein écran et dépôt d’une note privée.
 - Signal au partenaire sans extrait du contenu ; demande de partage.
+- Dépôt de notes et envoi de messages texte/vocaux hors connexion : file locale persistante, icône `rotate-cw-fading-clock` en attente et envoi automatique au retour du réseau.
 - Partage immédiat ou programmé par l’auteur, puis ouverture d’une discussion pour les deux partenaires.
 - Messages texte et vocaux : maintien pour enregistrer, relâchement pour envoyer sans préécoute.
 - Proposition de clôture, second accord et suppression définitive de la discussion et de son historique pour les deux.
@@ -57,6 +58,9 @@ Le journal personnel, les réactions emoji, les photos, les vidéos, les appels,
 | Navigation | Expo Router | Connexion, liaison, notes, discussions, profil et verrouillage |
 | Données serveur côté mobile | TanStack Query | Requêtes, mutations, cache et resynchronisation |
 | État d’interface | Zustand, seulement si nécessaire | États transverses légers ; pas de duplication des données serveur |
+| File d’envoi locale | expo-sqlite avec SQLCipher, clé dans SecureStore | Outbox chiffrée persistante des notes et messages explicitement envoyés |
+| État du réseau | @react-native-community/netinfo + vérification API | Détection des changements de connexion et reprise contrôlée des envois |
+| Fichiers locaux | expo-file-system + chiffrement applicatif des vocaux en attente | Conservation durable et privée des fichiers jusqu’à confirmation ou purge |
 | Formulaires et validation | React Hook Form + Zod | E-mail, codes, surnoms et entrées métier |
 | Secrets locaux | Expo SecureStore | Jetons et secrets de session selon la stratégie mobile |
 | Authentification locale | expo-local-authentication | Biométrie et repli natif vers le code de l’appareil |
@@ -157,7 +161,7 @@ Les codes sont générés côté serveur, protégés contre l’énumération, v
 
 - L’utilisateur ouvre une page de rédaction plein écran avec date et heure.
 - Le bouton de dépôt apparaît à partir de la saisie ; une note vide ne peut pas être déposée.
-- Le dépôt crée la note privée et le signal partenaire, sans révéler d’extrait.
+- Le dépôt connecté crée la note privée et le signal partenaire, sans révéler d’extrait. Hors connexion, il enregistre d’abord une intention locale persistante ; le signal n’est créé qu’après acceptation du dépôt par le serveur (section 8.1).
 - Le destinataire peut demander le partage ; la demande ne déverrouille rien.
 - L’auteur peut partager spontanément ou après demande.
 - Seul l’auteur choisit le partage immédiat ou sa programmation.
@@ -171,7 +175,7 @@ Séparer l’état de visibilité de la note de l’état de la demande :
 - Demande de partage : aucune demande ou `PENDING`, avec résolution lorsque le partage intervient.
 - Programmation : `revealAt` en UTC, date de validation et informations de fuseau nécessaires à l’affichage.
 
-Aucun brouillon n’est sauvegardé, localement ou côté serveur, avant dépôt. La saisie reste en mémoire ; sortir d’une rédaction non validée demande confirmation de l’abandon. Après dépôt, la note privée peut être modifiée tant qu’elle n’est ni partagée ni programmée. La programmation fige son texte, conformément à son caractère irrévocable. Une modification ne produit pas une nouvelle note ni un nouveau signal de dépôt. L’UX ne définit pas de refus explicite d’une demande : ne pas ajouter cette action ou un état de refus sans décision produit.
+Aucun brouillon n’est sauvegardé, localement ou côté serveur, avant dépôt. Une note explicitement déposée hors connexion est en revanche conservée dans l’outbox locale chiffrée jusqu’à sa synchronisation : ce n’est plus un brouillon. La saisie reste en mémoire ; sortir d’une rédaction non validée demande confirmation de l’abandon. Après dépôt, la note privée peut être modifiée tant qu’elle n’est ni partagée ni programmée. La programmation fige son texte, conformément à son caractère irrévocable. Une modification ne produit pas une nouvelle note ni un nouveau signal de dépôt. L’UX ne définit pas de refus explicite d’une demande : ne pas ajouter cette action ou un état de refus sans décision produit.
 
 Les réponses destinataire avant révélation ne contiennent jamais le texte, même dans des champs cachés, aperçus, événements Socket.IO ou métadonnées de notification. Les contrôles s’appliquent également à la lecture directe par identifiant.
 
@@ -209,7 +213,7 @@ Exigence produit : aucune marge de retard volontaire et aucune révélation anti
 
 - Historique persistant tant que la discussion est accessible.
 - Envoi depuis la flèche affichée après saisie.
-- Persistance avant confirmation de l’envoi.
+- Persistance locale avant affichage de l’envoi en attente, puis persistance serveur avant affichage de la confirmation d’envoi.
 - Identifiant client d’idempotence pour les répétitions réseau.
 - Pagination de l’historique et récupération des messages manqués après reconnexion.
 - Ordre de référence défini par le serveur, indépendant de l’heure du téléphone.
@@ -236,6 +240,51 @@ Nettoyer les enregistrements locaux temporaires, transferts abandonnés et objet
 ### Temps réel
 
 Socket.IO synchronise aussi les états de liaison, demandes, révélations, clôture et séparation. Il ne remplace ni la persistance ni la resynchronisation REST. Chaque commande et accès à une room est autorisé selon l’état courant, et pas seulement au moment de la connexion initiale.
+
+## 8.1 Mode hors connexion et file d’envoi mobile
+
+### Comportement produit
+
+Un utilisateur déjà connecté, dont la liaison a été confirmée active et les surnoms finalisés, peut continuer à rédiger et déposer une note ou envoyer un message dans une discussion connue lorsque le réseau est coupé. Une première connexion, une nouvelle liaison ou l’ouverture d’une discussion jamais chargée requiert le serveur. Aucune donnée privée non révélée n’est téléchargée à l’avance pour le mode hors ligne.
+
+- Avant l’action de dépôt/envoi, la saisie reste en mémoire, sans sauvegarde automatique de brouillon.
+- Après dépôt/envoi explicite, conserver l’élément localement et l’afficher immédiatement à son auteur. Présenter uniquement une petite icône discrète `rotate-cw-fading-clock`, à proximité de l’aperçu dans la liste ou de l’heure du message dans le chat, sur le principe de la petite horloge des captures WhatsApp fournies. Le libellé « En attente de connexion » est réservé à l’accessibilité, pas affiché sous forme de texte. L’icône n’implique aucun envoi réussi.
+- Une note hors ligne reste privée. Son signal, son activité et son éventuel push partenaire attendent l’acceptation serveur ; le téléphone ne fabrique ni n’envoie directement la notification partenaire.
+- Les textes et vocaux du chat suivent le même principe. Un vocal reste disponible localement jusqu’à l’acceptation du fichier et du message serveur ; ses morceaux déjà transférés peuvent être repris.
+- Dès qu’Internet et l’API sont accessibles, relancer automatiquement les éléments admissibles, sans nouvel appui sur Envoyer. Un Wi-Fi connecté sans Internet ou une API indisponible laisse les éléments en attente.
+- Conserver la même indication discrète pendant la tentative, sans texte « Envoi en cours », puis retirer l’icône uniquement après confirmation de persistance serveur. Cela signifie « envoyé au serveur », jamais « reçu » ou « lu » par le partenaire.
+- Conserver la file après fermeture et redémarrage de l’application, sans demander une nouvelle validation d’envoi.
+- Une coupure réseau, un délai de connexion dépassé ou une indisponibilité temporaire de l’API reste un état d’attente avec reprise automatique et temporisation progressive : aucune popup, bannière, alerte, toast ni texte d’erreur ou bouton de réessai. Seule la petite icône est visible. Les erreurs temporaires restent techniques et ne sont pas présentées comme un échec à l’utilisateur. Une impossibilité définitive sans rapport avec la connexion (discussion supprimée, liaison terminée, stockage local plein) suit son traitement spécifique ci-dessous ; elle ne doit pas être déguisée en attente réseau perpétuelle.
+
+La référence WhatsApp porte sur une petite horloge grise intégrée à la ligne ou au message, sans encadré ni état d’erreur : conserver le symbole demandé `rotate-cw-fading-clock` dans cette présentation compacte. L’icône doit rester discrète et lisible ; une animation éventuelle respecte la préférence de réduction des animations. Utiliser l’asset du système d’icônes du projet ou un vecteur approuvé portant ce nom. Ne pas ajouter une bibliothèque d’icônes complète pour ce seul symbole.
+
+### Persistance et synchronisation
+
+Implémenter une outbox mobile dans `expo-sqlite` chiffré avec SQLCipher, avec migrations locales ; sa clé est stockée dans SecureStore. Valider cette configuration dans les builds natifs. Le cache TanStack Query présente les éléments et se réconcilie avec les réponses ; il n’est pas à lui seul la file durable. Ne pas utiliser un simple tableau Zustand, AsyncStorage en clair ou la seule file Socket.IO comme stockage des envois.
+
+Chaque entrée conserve : `operationId` UUID stable, compte, identifiant immuable de liaison, discussion éventuelle, type d’opération, contenu chiffré ou référence de fichier chiffré, ordre local, dates de création, état, essais et dernière erreur technique sans contenu. États proposés : `PENDING`, `SENDING`, `ACKNOWLEDGED`, `FAILED`. Après un arrêt pendant `SENDING`, vérifier le résultat avec le serveur ou reprendre avec le même identifiant, sans générer un nouvel envoi.
+
+Écrire l’entrée et son ordre local dans une transaction avant de présenter l’élément comme durable. Remplacer ensuite l’élément optimiste par l’identifiant serveur, y compris si l’événement Socket.IO arrive avant la réponse HTTP. Une contrainte serveur sur utilisateur et `operationId`, avec comparaison de l’empreinte du payload, empêche de créer deux notes/messages ou d’accepter un contenu différent sous une même clé. L’état d’idempotence doit survivre suffisamment aux retries et à la suppression sans conserver le texte privé ; un retry ne recrée jamais une ressource purgée.
+
+Un seul coordinateur mobile vide la file. Préserver l’ordre local par discussion ; ne pas faire doubler un vocal en attente par un texte plus récent de cette même discussion. Des discussions différentes peuvent avancer indépendamment. L’ordre serveur reste l’ordre officiel et aucune date locale ne permet de réinsérer rétroactivement un message avant des messages déjà acceptés. Déclencher la reprise au changement réseau, au retour au premier plan et au démarrage, avec retries limités en fréquence et sans boucle de polling agressive.
+
+### Sécurité et conflits au retour du réseau
+
+Avant de rejouer les éléments, renouveler la session si nécessaire et resynchroniser l’état de la liaison, les suppressions et les discussions concernées. Le serveur revérifie encore ces conditions au moment de chaque écriture : une vérification préalable ne protège pas d’une clôture simultanée.
+
+- Discussion clôturée ou liaison terminée : refuser les opérations, retirer les entrées et vocaux correspondants, purger les copies privées et afficher une indication générique d’impossibilité d’envoi. Ne jamais déplacer un ancien envoi vers une nouvelle liaison ni ressusciter le fil.
+- Session expirée : suspendre jusqu’au renouvellement ou à la reconnexion au même compte ; ne rien envoyer sous un autre compte. Une déconnexion explicite purge la file et les fichiers du compte, avec avertissement si des éléments restent non envoyés.
+- Suppression reçue pendant un upload : interrompre le transfert, empêcher la finalisation et supprimer les fragments.
+- Stockage local plein ou erreur d’écriture : ne pas afficher un élément comme durablement mis en attente ; conserver la saisie en mémoire et expliquer l’échec de sauvegarde locale.
+- Réponse ou événement tardif : vérifier compte, liaison et état de purge avant toute réinsertion dans le cache.
+
+Conserver seulement un cache chiffré et minimal des discussions consultées nécessaire pour y écrire hors ligne ; ne pas télécharger automatiquement tout l’historique. Exclure l’outbox et les vocaux privés des sauvegardes mobiles non maîtrisées. Les fichiers vocaux en attente sont chiffrés dans un emplacement durable de l’application, pas uniquement dans un répertoire temporaire susceptible d’être nettoyé. Les supprimer après confirmation serveur et selon la politique de lecture locale. SQLCipher ne chiffre pas les fichiers audio externes : leur protection est distincte.
+
+### Limites explicites
+
+Cette file concerne le dépôt initial de notes et les messages texte/vocaux. Les partages immédiats ou programmés, modifications d’une note déjà serveur, clôtures, séparations et changements de liaison restent des opérations à confirmer en ligne ; ils ne sont pas exécutés silencieusement plus tard. Une programmation existante continue côté serveur même si l’auteur est hors ligne.
+
+Sur iOS/Android, l’envoi automatique est garanti lorsque l’application peut s’exécuter et joindre l’API. Si le système la suspend ou si elle est arrêtée de force, aucun envoi immédiat en arrière-plan n’est garanti ; la file reprend au prochain réveil autorisé ou à l’ouverture. Le verrouillage local masque les contenus ; après un redémarrage, la reprise attend le déverrouillage lorsque celui-ci est nécessaire pour accéder aux secrets locaux. Une révocation survenue pendant la coupure ne peut être connue qu’à la reconnexion.
 
 ## 9. Clôture à deux et suppression silencieuse
 
@@ -382,7 +431,7 @@ La clôture appartient au domaine discussions ; la séparation au domaine couple
 - Chiffrement du stockage et des sauvegardes selon l’hébergement ; gestion explicite des clés et accès opérateur.
 - Aucun engagement de chiffrement de bout en bout : TLS et chiffrement au repos ne sont pas de l’E2EE.
 - Aucun contenu privé, code e-mail, jeton ou URL signée dans les logs, traces, outils d’erreurs ou payloads de jobs.
-- Cache mobile minimal ; pas de persistance globale non chiffrée des notes et discussions par défaut.
+- Cache mobile minimal et chiffré ; outbox et vocaux en attente protégés selon la section 8.1. Pas de persistance globale non chiffrée des notes et discussions.
 - À la séparation, suppression ou changement de session, invalider les caches et transferts associés ; gérer les réponses tardives pour éviter leur réinsertion.
 - Surveiller disponibilité, erreurs, espace disque, connexions base, files, délais de révélation et échecs de purge.
 - Tester sauvegardes et restauration ; documenter les délais de récupération.
@@ -427,6 +476,10 @@ Ne pas partager secrets, modèles de base sensibles ou logique d’autorisation 
 13. Biométrie : activation, succès, échec, annulation, repli système, indisponibilité et retour d’arrière-plan.
 14. Notification refusée, reçue en double, ressource supprimée, ancienne liaison et ouverture avec app verrouillée.
 15. Restauration sans réapparition de contenu supprimé et reprise des tâches valides.
+16. Mode avion : déposer une note, envoyer texte et vocal, vérifier l’icône `rotate-cw-fading-clock`, fermer/rouvrir puis reconnecter ; un seul envoi par élément et un seul signal de note.
+17. Accusé serveur perdu, événement Socket.IO avant réponse et réseau intermittent : aucun doublon, ordre par discussion et reprise des morceaux audio.
+18. Clôture ou séparation pendant la coupure : refus de l’envoi, purge de la file et absence de résurrection ; changement de compte sans fuite.
+19. Wi-Fi sans Internet, API indisponible, session expirée, stockage plein, application suspendue et appareil verrouillé : indication honnête et reprise dans les conditions prévues.
 
 CI : formatage, lint, TypeScript strict, tests métier et d’intégration avec PostgreSQL/Redis, build backend. Les parcours mobiles critiques sont vérifiés avec Maestro et sur appareils réels pour les fonctions natives. Déployer d’abord en validation, appliquer les migrations de façon contrôlée, puis déployer la production. Ne pas faire tourner des tests destructifs dans la base de production.
 
@@ -477,7 +530,7 @@ Pour les vocaux, choisir un espace sans versioning ni rétention bloquante pour 
 
 ### 16.6 Rédaction et programmation
 
-Interprétation recommandée : « modifiable tant que non partagée » s’applique aux notes privées non programmées. Une programmation confirmée fige immédiatement le texte et la date ; cette règle évite de modifier après engagement un contenu promis à une échéance irrévocable. Une saisie non déposée est perdue après abandon confirmé ; une note déjà déposée reste enregistrée et modifiable dans les limites ci-dessus.
+Interprétation recommandée : « modifiable tant que non partagée » s’applique aux notes privées non programmées. Une programmation confirmée fige immédiatement le texte et la date ; cette règle évite de modifier après engagement un contenu promis à une échéance irrévocable. Une saisie non déposée est perdue après abandon confirmé ; une note déposée hors ligne est durablement conservée dans l’outbox jusqu’à synchronisation. Une note acceptée par le serveur reste enregistrée et modifiable en ligne dans les limites ci-dessus.
 
 ### 16.7 Hébergement et choix encore opérationnels
 
@@ -485,10 +538,12 @@ Deux variantes autorisées : AWS EC2 + S3 ou Azure VM + Blob Storage. Choisir un
 
 ### 16.8 Conséquences sur la maquette
 
-Les décisions du propriétaire prévalent sur les anciennes vues : retirer le code du profil après acceptation ; remplacer les surnoms à plusieurs mots ; ajouter la modification du surnom du partenaire ; afficher la limite de 15 minutes et les états d’envoi ; préciser la note d’origine dans les confirmations ; rendre la protection facultative. Cette mise à jour du document ne modifie pas le fichier Figma.
+Les décisions du propriétaire prévalent sur les anciennes vues : retirer le code du profil après acceptation ; remplacer les surnoms à plusieurs mots ; ajouter la modification du surnom du partenaire ; afficher la limite de 15 minutes et les états d’envoi ; préciser la note d’origine dans les confirmations ; rendre la protection facultative. Ajouter l’indication `rotate-cw-fading-clock` sur les notes et messages en attente, sans aucun message d’erreur lié à une coupure réseau, conformément aux captures WhatsApp, ainsi que les traitements spécifiques définis en section 8.1. Cette mise à jour du document ne modifie pas le fichier Figma.
 
 ### Références techniques vérifiées
 
+- [Expo SQLite : persistance et SQLCipher](https://docs.expo.dev/versions/latest/sdk/sqlite/)
+- [Expo NetInfo : connectivité](https://docs.expo.dev/versions/latest/sdk/netinfo/)
 - [Nodemailer : Gmail](https://nodemailer.com/guides/using-gmail)
 - [Expo Audio : capacités et options par plateforme](https://docs.expo.dev/versions/latest/sdk/audio/)
 - [Azure Blob Storage](https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blobs-introduction)
@@ -502,7 +557,7 @@ Les décisions du propriétaire prévalent sur les anciennes vues : retirer le c
 3. Réaliser la connexion e-mail, la liaison, l’attente et les surnoms croisés avec contrôles serveur.
 4. Réaliser le dépôt de note, les cartes sans extrait et les demandes de partage.
 5. Réaliser les partages immédiats et programmés avec outbox et réconciliation.
-6. Réaliser discussions texte et vocal, stockage privé et reconnexion.
+6. Réaliser discussions texte et vocal, stockage privé, outbox mobile chiffrée, indicateurs d’attente et reconnexion sans doublons.
 7. Réaliser clôture à deux, suppression silencieuse, séparation et nouveau cycle.
 8. Finaliser profil, protection native et centre d’activité ; intégrer les notifications aux événements déjà construits.
 9. Vérifier les parcours complets, la confidentialité, les pannes et la restauration avant publication.

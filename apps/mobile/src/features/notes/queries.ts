@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import type { z } from 'zod';
 import { ApiFailure } from '@/api/client';
 import { useAuth, useBootstrap } from '@/auth/provider';
-import { applyNote, notesKey, reconcileNotes, type NotesData } from './data';
+import { applyNote, noteCards, notesKey, reconcileNotes, type NotesData } from './data';
 
 function parsed<T>(schema: z.ZodType<T>, value: unknown, coupleId: string): T {
   const result = schema.safeParse(value);
@@ -14,25 +14,26 @@ function parsed<T>(schema: z.ZodType<T>, value: unknown, coupleId: string): T {
 
 /** Scope every callback to both the session and its server-selected relationship. */
 export function useNoteScope(coupleId: string) {
-  const { session, snapshot } = useAuth();
+  const { session, snapshot, outbox } = useAuth();
   const client = useQueryClient();
   const bootstrap = useBootstrap();
   const generation = snapshot.generation;
+  const revision = outbox.revision();
   const canonical = client.getQueryData<Bootstrap>(['bootstrap', generation]);
-  const current = snapshot.status === 'signedIn' && bootstrap.data?.gate === 'READY' && bootstrap.data.couple?.id === coupleId && canonical?.gate === 'READY' && canonical.couple?.id === coupleId;
-  const latest = useRef({ generation, current }); latest.current = { generation, current };
+  const allowed = !!snapshot.accountId && outbox.allows({ accountId: snapshot.accountId, coupleId, generation }, revision) && snapshot.status === 'signedIn' && bootstrap.data?.gate === 'READY' && bootstrap.data.couple?.id === coupleId && canonical?.gate === 'READY' && canonical.couple?.id === coupleId;
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, [generation, coupleId]);
   const isCurrent = () => {
     const canonical = client.getQueryData<Bootstrap>(['bootstrap', generation]);
-    return active.current && latest.current.current && latest.current.generation === generation && session.snapshot().generation === generation && session.snapshot().status === 'signedIn' && canonical?.gate === 'READY' && canonical.couple?.id === coupleId;
+    return active.current && !!snapshot.accountId && outbox.allows({ accountId: snapshot.accountId, coupleId, generation }, revision) && session.snapshot().generation === generation && session.snapshot().status === 'signedIn' && canonical?.gate === 'READY' && canonical.couple?.id === coupleId;
   };
-  return { session, generation, current, isCurrent };
+  return { session, generation, allowed, isCurrent };
 }
 
 export function useNotes(coupleId: string) {
   const scope = useNoteScope(coupleId);
-  return useInfiniteQuery({
+  const { outbox, snapshot } = useAuth();
+  const query = useInfiniteQuery({
     queryKey: notesKey(scope.generation, coupleId),
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam }) => {
@@ -42,13 +43,18 @@ export function useNotes(coupleId: string) {
       return parsed(notesPageSchema, result, coupleId);
     },
     getNextPageParam: (page) => page.nextCursor,
-    enabled: scope.current,
+    enabled: scope.allowed,
     gcTime: 0,
     retry: false,
-    refetchInterval: (query) => query.state.error ? 10_000 : 2_000,
+    refetchInterval: (query) => query.state.error ? 30_000 : 2_000,
     refetchIntervalInBackground: false,
     structuralSharing: (previous, incoming) => reconcileNotes(previous as NotesData | undefined, incoming as NotesData),
   });
+  useEffect(() => {
+    if (!snapshot.accountId || !scope.allowed || !query.data) return;
+    void outbox.reconcileCards(noteCards(query.data), { generation: scope.generation, accountId: snapshot.accountId, coupleId }).catch(() => undefined);
+  }, [outbox, snapshot.accountId, scope.allowed, scope.generation, coupleId, query.data]);
+  return query;
 }
 
 export function useNoteService(coupleId: string) {

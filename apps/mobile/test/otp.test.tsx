@@ -96,7 +96,7 @@ test('an obsolete resend does not clear the code before its old screen finishes 
 
 test('successful session acceptance still clears its challenge when sign-in unmounts the OTP screen', async () => {
   const accepted = deferred<void>(); mockAccept.mockReturnValue(accepted.promise);
-  mockTransport.mockResolvedValue({});
+  mockTransport.mockResolvedValue({ bootstrap: { self: { id: '11111111-1111-4111-8111-111111111111' } } });
   const view = await render(<OtpScreen />); await submitCode();
   await waitFor(() => expect(mockAccept).toHaveBeenCalledTimes(1));
   await view.unmount();

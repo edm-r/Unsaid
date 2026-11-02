@@ -1,17 +1,25 @@
-import { QueryClient, useQueryClient } from '@tanstack/react-query';
+import { QueryClient, useQueryClient, type Query } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import { router } from 'expo-router';
+import { useEffect } from 'react';
 import { Dimensions, Text } from 'react-native';
 import { AppProvider, useAuth, useBootstrap } from '../src/auth/provider';
 import { ApiFailure } from '../src/api/client';
 import SpaceScreen from '../src/app/space';
-import { author, bootstrap, coupleId, page } from './notes-fixtures';
+import { author, bootstrap, coupleId, now, operationId, page } from './notes-fixtures';
 
 const mockTransport = jest.fn();
+let mockPending: import('../src/features/outbox/types').PendingNote[] = [];
+let mockOnline = true;
+let mockOutboxFailure: string | null = null;
+jest.mock('../src/features/outbox/provider', () => ({ OutboxProvider: ({ children }: { children: import('react').ReactNode }) => children, useOutbox: () => ({ pendingNotes: mockPending, enqueueNote: jest.fn(), ready: true, online: mockOnline, failure: mockOutboxFailure }) }));
 jest.mock('../src/api/client', () => ({ ...jest.requireActual('../src/api/client'), createTransport: () => (...args: unknown[]) => mockTransport(...args) }));
+jest.mock('@react-native-community/netinfo', () => ({ configure: jest.fn(), addEventListener: () => jest.fn(), fetch: async () => ({ isConnected: true, isInternetReachable: true }) }));
+jest.mock('../src/features/outbox/storage-native', () => ({ getOutboxStorage: async () => ({ list: async () => [], saveBootstrap: async () => undefined, loadBootstrap: async () => null }) }));
 jest.mock('expo-network', () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }), getNetworkStateAsync: async () => ({ isConnected: true, isInternetReachable: true }) }));
 let client: QueryClient;
+const observedQueries = new Set<Query>();
 let auth: ReturnType<typeof useAuth>;
 let bootstrapError: ApiFailure | undefined;
 let notesError: ApiFailure | undefined;
@@ -20,15 +28,18 @@ const values = new Map<string, string>();
 const notesPath = `/couples/${coupleId}/notes?limit=20`;
 const originalWindow = Dimensions.get('window');
 function ReadySpace() {
-  client = useQueryClient(); auth = useAuth();
-  // The real provider defaults to five-minute inactive-cache retention. Do not
-  // keep that timer alive after this isolated screen test has unmounted.
-  client.setQueryDefaults(['bootstrap'], { gcTime: 0 });
+  const currentClient = useQueryClient(); const currentAuth = useAuth();
+  useEffect(() => { client = currentClient; auth = currentAuth; }, [currentClient, currentAuth]);
+  useEffect(() => {
+    currentClient.setQueryDefaults(['bootstrap'], { gcTime: 0 });
+    for (const query of currentClient.getQueryCache().getAll()) observedQueries.add(query);
+    return currentClient.getQueryCache().subscribe(event => { if (event.type === 'added') observedQueries.add(event.query); });
+  }, [currentClient]);
   const query = useBootstrap();
   return query.data?.gate === 'READY' ? <SpaceScreen /> : <Text>Chargement de votre espace</Text>;
 }
 beforeEach(() => {
-  bootstrapError = undefined; notesError = undefined;
+  bootstrapError = undefined; notesError = undefined; mockPending = []; mockOnline = true; mockOutboxFailure = null;
   values.clear(); values.set('unsaid.v3.session', JSON.stringify({ refreshToken: 'R'.repeat(43) }));
   jest.spyOn(SecureStore, 'getItemAsync').mockImplementation(async (key) => values.get(key) ?? null);
   jest.spyOn(SecureStore, 'setItemAsync').mockImplementation(async (key, value) => { values.set(key, value); });
@@ -45,35 +56,58 @@ beforeEach(() => {
     throw Error('Unexpected test transport path');
   });
 });
-afterEach(async () => { await act(async () => auth?.session.forget()); await view?.unmount(); client?.clear(); await act(async () => Dimensions.set({ window: originalWindow })); jest.restoreAllMocks(); });
+afterEach(async () => { await act(async () => { await client?.cancelQueries(); await auth?.session.forget(); }); await view?.unmount(); await act(async () => { client?.clear(); for (const query of observedQueries) query.destroy(); observedQueries.clear(); Dimensions.set({ window: originalWindow }); }); jest.restoreAllMocks(); });
 async function openSpace() {
   view = await render(<AppProvider><ReadySpace /></AppProvider>);
   await screen.findByText('Ces mots restent privés.');
 }
 
-test('one network alert keeps cached cards and a manual retry refreshes both real queries', async () => {
+test('temporary API and network failures keep cached cards without an alert or retry action', async () => {
   await openSpace();
-  bootstrapError = new ApiFailure('NETWORK_UNAVAILABLE'); notesError = new ApiFailure('NETWORK_UNAVAILABLE');
+  bootstrapError = new ApiFailure('NETWORK_UNAVAILABLE'); notesError = new ApiFailure('SERVICE_UNAVAILABLE', 503);
   await act(async () => { await client.refetchQueries(); });
-  await waitFor(() => expect(screen.getAllByText('Connexion indisponible. Vérifie ton réseau et réessaie.')).toHaveLength(1));
+  expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Actualiser l’espace' })).not.toBeOnTheScreen();
   expect(screen.getByText('Ces mots restent privés.')).toBeVisible();
   bootstrapError = undefined; notesError = undefined; mockTransport.mockClear();
+  await fireEvent(screen.getByTestId('notes-list'), 'refresh');
+  await waitFor(() => expect(mockTransport.mock.calls.map(([path]) => path)).toEqual(expect.arrayContaining(['/me/bootstrap', notesPath])));
+  await waitFor(() => expect(screen.getByTestId('notes-list')).toHaveProp('refreshing', false));
+});
+
+test('permanent distinct errors stay visible and one refresh recovers both queries', async () => {
+  await openSpace();
+  bootstrapError = new ApiFailure('INVALID_RESPONSE'); notesError = new ApiFailure('NOTE_UNAVAILABLE', 404);
+  await act(async () => { await client.refetchQueries(); });
+  await screen.findByText('Cette note n’est plus accessible. Retrouve tes notes dans votre espace.');
+  expect(screen.getByText('La demande n’a pas abouti. Réessaie.')).toBeVisible();
+  bootstrapError = undefined; notesError = undefined; mockTransport.mockClear();
   await userEvent.setup().press(screen.getByRole('button', { name: 'Actualiser l’espace' }));
-  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeOnTheScreen());
+  await waitFor(() => expect(screen.queryAllByRole('alert')).toHaveLength(0));
   expect(mockTransport.mock.calls.map(([path]) => path)).toEqual(expect.arrayContaining(['/me/bootstrap', notesPath]));
+});
+
+test('a pending deposit appears immediately without a server ID, then an author acknowledgement replaces it even before outbox cleanup', async () => {
+  mockPending = [{ operationId: '7c6373b3-4aa4-4d4c-91a3-b97aff41a63a', coupleId, content: 'Local et privé', excerpt: 'Local et privé', createdAt: now, state: 'PENDING' }];
+  mockOnline = false;
+  await openSpace();
+  expect(screen.getByText('Local et privé')).toBeVisible();
+  expect(screen.getByRole('image', { name: 'En attente de connexion' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Modifier ta note : Local et privé' })).not.toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Écrire une note' })).toBeEnabled();
+  mockPending = [{ ...mockPending[0], operationId }];
+  await view.rerender(<AppProvider><ReadySpace /></AppProvider>);
+  expect(screen.queryByRole('image', { name: 'En attente de connexion' })).not.toBeOnTheScreen();
+  expect(screen.queryByText('Local et privé')).not.toBeOnTheScreen();
   expect(screen.getByText('Ces mots restent privés.')).toBeVisible();
 });
 
-test('distinct failures stay visible and pull-to-refresh recovers bootstrap and notes together', async () => {
+test('a definitive outbox failure is shown even when the network is unavailable', async () => {
+  mockOutboxFailure = 'Une note n’a pas pu être envoyée car votre lien a changé.';
   await openSpace();
-  bootstrapError = new ApiFailure('SERVICE_UNAVAILABLE'); notesError = new ApiFailure('NETWORK_UNAVAILABLE');
+  notesError = new ApiFailure('NETWORK_UNAVAILABLE');
   await act(async () => { await client.refetchQueries(); });
-  await screen.findByText('Le service est momentanément indisponible. Réessaie dans un instant.');
-  expect(screen.getByText('Connexion indisponible. Vérifie ton réseau et réessaie.')).toBeVisible();
-  bootstrapError = undefined; notesError = undefined; mockTransport.mockClear();
-  await fireEvent(screen.getByTestId('notes-list'), 'refresh');
-  await waitFor(() => expect(screen.queryAllByRole('alert')).toHaveLength(0));
-  expect(mockTransport.mock.calls.map(([path]) => path)).toEqual(expect.arrayContaining(['/me/bootstrap', notesPath]));
+  expect(screen.getByRole('alert')).toHaveTextContent(mockOutboxFailure);
 });
 
 test('large text keeps the brand graphic intact while the space content continues scaling', async () => {

@@ -52,7 +52,8 @@ export class NotesService {
   private async authorResponse(tx: Transaction, userId: string, coupleId: string, noteId: string): Promise<AuthorNoteResponse> {
     const note = await tx.note.findFirst({ where: { id: noteId, coupleId, authorUserId: userId }, select: { ...metadata, content: true } });
     if (!note) throw new DomainError('NOTE_UNAVAILABLE', 404);
-    const card = noteCard(note, userId, note.content) as AuthorNoteCard;
+    const receipt = await tx.noteCreationReceipt.findFirst({ where: { noteId, authorUserId: userId }, select: { key: true } });
+    const card = noteCard(note, userId, note.content, receipt?.key) as AuthorNoteCard;
     return { ...await this.envelope(tx, coupleId), note: { ...card, content: note.content } };
   }
 
@@ -69,7 +70,9 @@ export class NotesService {
       // Even the ORM query for snippets is restricted to the authenticated author.
       const contents = await tx.note.findMany({ where: { id: { in: page.map((note) => note.id) }, coupleId, authorUserId: actor.userId }, select: { id: true, content: true } });
       const ownContents = new Map(contents.map((note) => [note.id, note.content]));
-      return { ...await this.envelope(tx, coupleId), items: page.map((note) => noteCard(note, actor.userId, ownContents.get(note.id))),
+      const receipts = await tx.noteCreationReceipt.findMany({ where: { authorUserId: actor.userId, noteId: { in: contents.map((note) => note.id) } }, select: { noteId: true, key: true } });
+      const ownOperations = new Map(receipts.map((receipt) => [receipt.noteId, receipt.key]));
+      return { ...await this.envelope(tx, coupleId), items: page.map((note) => noteCard(note, actor.userId, ownContents.get(note.id), ownOperations.get(note.id))),
         nextCursor: notes.length > input.limit ? page.at(-1)!.id : null };
     });
   }
@@ -85,13 +88,16 @@ export class NotesService {
     return transaction(this.database.client, async (tx) => {
       await this.requireAccess(tx, actor, coupleId, true);
       const body = { coupleId, ...input };
+      const requestDigest = this.config.crypto.digest('note-create', JSON.stringify(body));
+      const receipt = await tx.noteCreationReceipt.findUnique({ where: { authorUserId_key: { authorUserId: actor.userId, key } } });
+      // A mobile outbox may resume long after the one-hour response cache has
+      // expired but before its cleanup. The durable receipt is authoritative;
+      // it grants no access and never re-creates a purged note.
+      if (receipt) {
+        if (!this.config.crypto.matches(receipt.requestDigest, requestDigest)) throw new DomainError('IDEMPOTENCY_CONFLICT', 409);
+        return this.authorResponse(tx, actor.userId, coupleId, receipt.noteId);
+      }
       const result = await this.idempotency.run(tx, `note-create:${actor.userId}`, key, body, async () => {
-        const requestDigest = this.config.crypto.digest('note-create', JSON.stringify(body));
-        const receipt = await tx.noteCreationReceipt.findUnique({ where: { authorUserId_key: { authorUserId: actor.userId, key } } });
-        if (receipt) {
-          if (!this.config.crypto.matches(receipt.requestDigest, requestDigest)) throw new DomainError('IDEMPOTENCY_CONFLICT', 409);
-          return { noteId: receipt.noteId };
-        }
         const note = await tx.note.create({ data: { coupleId, authorUserId: actor.userId, content: input.content } });
         await tx.noteCreationReceipt.create({ data: { authorUserId: actor.userId, key, noteId: note.id, requestDigest } });
         await tx.couple.update({ where: { id: coupleId }, data: { notesVersion: { increment: 1 } } });

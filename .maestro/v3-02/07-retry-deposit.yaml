@@ -1,9 +1,8 @@
 appId: com.merh.unsaid
-name: V3 02 — Reprise du même dépôt après réseau restauré
+name: V3 02 — Envoi automatique du dépôt après réseau restauré
 ---
-- assertVisible: ${OFFLINE_BODY}
-- tapOn: "Réessayer l’enregistrement"
 - extendedWaitUntil:
-    visible: "Notre espace, ouvrir le profil"
-    timeout: 25000
+    visible: "Modifier ta note : ${OFFLINE_BODY}.*"
+    timeout: 90000
 - assertVisible: "Modifier ta note : ${OFFLINE_BODY}.*"
+- assertNotVisible: "En attente de connexion"

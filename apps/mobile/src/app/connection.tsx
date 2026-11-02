@@ -20,6 +20,11 @@ export default function ConnectionScreen() {
   const { mode } = useLocalSearchParams<{ mode?: string }>();
   const initial = useRef(data.gate);
   const [stage, setStage] = useState<'choose' | 'join' | 'generated' | 'wait'>(mode === 'join' ? 'join' : data.invitation ? 'wait' : 'choose');
+  const [previousMode, setPreviousMode] = useState(mode);
+  if (previousMode !== mode) {
+    setPreviousMode(mode);
+    if (mode === 'join') setStage('join');
+  }
   const [nickname, setNickname] = useState(false);
   const action = useAction();
   const { colors } = useUnsaidTheme();
@@ -27,7 +32,6 @@ export default function ConnectionScreen() {
   const rate = action.error instanceof ApiFailure ? action.error : null;
   const cooldown = useServerCountdown(rate?.retryAt, rate?.serverNow);
   useEffect(() => { if (initial.current === 'READY' && data.gate === 'READY') router.replace('/space'); }, [data.gate]);
-  useEffect(() => { if (mode === 'join') setStage('join'); }, [mode]);
   const generate = () => { void action.run('generate', async (key) => {
     const next = await session.request<Bootstrap>('/couple/invitations', { method: 'POST', body: {}, key }); apply(next);
   }, () => setStage('generated')); };

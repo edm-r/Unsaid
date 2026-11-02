@@ -4,7 +4,7 @@ import { verifyOtpSchema, type ChallengeResponse, type ChallengeStatus, type Ver
 import { randomUUID } from 'expo-crypto';
 import { Redirect, router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { View } from 'react-native';
 import { ApiFailure } from '@/api/client';
 import { transport, useAuth } from '@/auth/provider';
@@ -19,6 +19,7 @@ export default function OtpScreen() {
   const [resent, setResent] = useState(false);
   useEffect(() => () => { void auth.session.cancelSignIn(); }, [auth.session]);
   const form = useForm<VerifyOtpInput>({ resolver: zodResolver(verifyOtpSchema), defaultValues: { code: '' } });
+  const code = useWatch({ control: form.control, name: 'code' });
   const status = useQuery({ queryKey: ['challenge', challenge?.challengeId], queryFn: () => transport<ChallengeStatus>(`/auth/otp/challenges/${challenge!.challengeId}`), enabled: !!challenge, refetchInterval: (query) => query.state.data?.delivery === 'QUEUED' ? 2_000 : false, retry: false });
   const delivery = status.data?.delivery ?? challenge?.delivery;
   const rateError = resend.error instanceof ApiFailure ? resend.error : verify.error instanceof ApiFailure ? verify.error : null;
@@ -34,7 +35,7 @@ export default function OtpScreen() {
     try {
       const result = await transport<VerifyResponse>(`/auth/otp/challenges/${challenge.challengeId}/verify`, { method: 'POST', body: { code }, key: challenge.verifyKey });
       if (!currentAttempt()) return;
-      await auth.session.accept(result, generation);
+      await auth.session.accept(result, generation, result.bootstrap.self.id);
       await auth.saveChallenge(null);
     } catch (error) {
       if (currentAttempt() && error instanceof ApiFailure && error.status >= 400 && error.status < 500) await auth.saveChallenge({ ...challenge, verifyKey: randomUUID() });
@@ -59,7 +60,7 @@ export default function OtpScreen() {
     if (auth.session.snapshot().generation !== auth.snapshot.generation) return;
     form.reset({ code: '' }); setResent(true); verify.clearError();
   }); };
-  return <Screen top={56} header={<Header back={() => router.replace('/email')} />} footer={<Button label={verifyCooldown ? `Réessayer dans ${verifyCooldown} s` : 'Continuer'} onPress={() => { void submit(); }} busy={verify.busy} disabled={resend.busy || form.watch('code').length !== 6 || expiry === 0 || verifyCooldown > 0} />}>
+  return <Screen top={56} header={<Header back={() => router.replace('/email')} />} footer={<Button label={verifyCooldown ? `Réessayer dans ${verifyCooldown} s` : 'Continuer'} onPress={() => { void submit(); }} busy={verify.busy} disabled={resend.busy || code.length !== 6 || expiry === 0 || verifyCooldown > 0} />}>
     <View style={{ gap: 24 }}><View style={{ gap: 16 }}><Copy variant="h1">Entre le code.</Copy><Copy variant="small" muted>{delivery === 'ACCEPTED' ? `Envoyé à ${challenge.email}.` : `Ton code de connexion pour ${challenge.email}.`}</Copy></View>
       <Controller control={form.control} name="code" render={({ field }) => <OtpField value={field.value} onChange={field.onChange} editable={!busy} />} />
       <Button label={remaining ? `Renvoyer un code dans ${remaining} s` : 'Renvoyer un code'} plain onPress={sendAgain} disabled={busy || remaining > 0} busy={resend.busy} />

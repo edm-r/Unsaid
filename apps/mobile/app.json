@@ -10,7 +10,6 @@
     "ios": {
       "bundleIdentifier": "com.merh.unsaid",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false,
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": false,
           "NSExceptionDomains": {
@@ -39,11 +38,15 @@
           "backgroundColor": "#FFF7FB",
           "image": "./assets/brand/splash-monogram.png",
           "imageWidth": 64,
-          "dark": { "backgroundColor": "#1D121D" }
+          "dark": {
+            "backgroundColor": "#1D121D"
+          }
         }
       ],
       "expo-font",
-      "expo-secure-store"
+      ["expo-secure-store", { "configureAndroidBackup": false }],
+      ["expo-sqlite", { "useSQLCipher": true }],
+      "./plugins/with-outbox-backup.js"
     ],
     "experiments": {
       "typedRoutes": true,

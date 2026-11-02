@@ -111,3 +111,69 @@ test('a late logout cannot clear the session opened after another logout already
   expect(store.snapshot().status).toBe('signedIn');
   expect(JSON.parse(value()!)).toEqual({ refreshToken: 'N'.repeat(43) });
 });
+
+const accountId = '11111111-1111-4111-8111-111111111111';
+test('offline restart keeps only the previously verified account eligible for its local cache', async () => {
+  const offline = jest.fn().mockRejectedValue(new ApiFailure('NETWORK_UNAVAILABLE'));
+  const { store, value } = setup(offline, JSON.stringify({ refreshToken: tokens.refreshToken, accountId }));
+  await store.restore();
+  expect(store.snapshot()).toMatchObject({ status: 'signedIn', accountId });
+  await expect(store.request('/private')).rejects.toMatchObject({ code: 'NETWORK_UNAVAILABLE' });
+  expect(offline.mock.calls.every(([path]) => path === '/auth/session/refresh')).toBe(true);
+  expect(JSON.parse(value()!)).toMatchObject({ accountId, refreshKey: 'operation-key' });
+});
+test('known expired credentials never open the offline READY space', async () => {
+  const { store, value } = setup(jest.fn().mockRejectedValue(new ApiFailure('SESSION_EXPIRED', 401)), JSON.stringify({ refreshToken: tokens.refreshToken, accountId }));
+  await store.restore();
+  expect(store.snapshot()).toMatchObject({ status: 'signedOut', accountId: undefined });
+  expect(value()).toBeNull();
+});
+test('verified identity survives refresh rotation and is cleared before another account logs in', async () => {
+  const { store, value } = setup(jest.fn().mockResolvedValue(tokens));
+  await store.accept(tokens); await store.identify(accountId);
+  expect(JSON.parse(value()!)).toMatchObject({ accountId });
+  await store.accept({ ...tokens, refreshToken: 'N'.repeat(43) });
+  expect(JSON.parse(value()!)).toEqual({ refreshToken: 'N'.repeat(43), accountId });
+  await expect(store.identify('22222222-2222-4222-8222-222222222222')).rejects.toMatchObject({ code: 'STALE_SESSION' });
+  await store.forget(); await store.accept(tokens);
+  expect(store.snapshot().accountId).toBeUndefined();
+});
+test('late identity persistence cannot publish or overwrite a newly accepted account', async () => {
+  const { store, storage, value } = setup(jest.fn());
+  await store.accept(tokens);
+  const write = deferred<void>();
+  const originalSet = storage.set;
+  jest.mocked(storage.set).mockImplementationOnce(async (next) => { await write.promise; await originalSet(next); });
+  const identifying = store.identify(accountId);
+  const forgotten = store.forget();
+  write.resolve();
+  await expect(identifying).rejects.toMatchObject({ code: 'STALE_SESSION' });
+  await forgotten;
+  const other = '22222222-2222-4222-8222-222222222222';
+  await store.accept(tokens, store.snapshot().generation, other);
+  expect(store.snapshot().accountId).toBe(other);
+  expect(JSON.parse(value()!).accountId).toBe(other);
+});
+test('known revocation invalidates offline bootstrap before a failed vault removal', async () => {
+  const order: string[] = [];
+  const invalidate = jest.fn(async () => { order.push('invalidate'); });
+  const storage: SecretStorage = { get: async () => null, set: async () => undefined, remove: async () => { order.push('remove'); throw new Error('full'); } };
+  const send = jest.fn().mockRejectedValue(new ApiFailure('SESSION_REVOKED', 401));
+  const store = new SessionStore(send as Transport, storage, () => 'key', () => now, invalidate);
+  await store.accept(tokens, 0, accountId);
+  await expect(store.request('/me/bootstrap')).rejects.toMatchObject({ code: 'SECURE_STORAGE_UNAVAILABLE' });
+  expect(invalidate).toHaveBeenCalledWith(accountId);
+  expect(order).toEqual(['invalidate', 'remove']);
+  expect(store.snapshot()).toMatchObject({ status: 'recovery', accountId: undefined });
+});
+test('a delayed offline invalidation is serialized before a new vault write', async () => {
+  const invalidating = deferred<void>(); const entered = deferred<void>(); let vault: string | null = null;
+  const storage: SecretStorage = { get: async () => vault, set: async (next) => { vault = next; }, remove: async () => { vault = null; } };
+  const store = new SessionStore(jest.fn() as Transport, storage, () => 'key', () => now, async () => { entered.resolve(); await invalidating.promise; });
+  await store.accept(tokens, 0, accountId);
+  const pending = store.forget(true); await entered.promise;
+  const next = store.accept({ ...tokens, refreshToken: 'N'.repeat(43) }, store.snapshot().generation, '22222222-2222-4222-8222-222222222222');
+  invalidating.resolve(); await Promise.all([pending, next]);
+  expect(store.snapshot().status).toBe('signedIn');
+  expect(JSON.parse(vault!).refreshToken).toBe('N'.repeat(43));
+});

@@ -21,11 +21,12 @@ export function reconcileNotes(previous: NotesData | undefined, incoming: NotesD
 
 /** Strip a detail response's content before placing its card in the memory-only list. */
 export function applyNote(data: NotesData | undefined, result: { coupleId: string; version: number; serverNow: string; note: NoteCard }, insert: boolean): NotesData | undefined {
-  if (!data || result.version < versionOf(data) || data.pages.some((page) => page.coupleId !== result.coupleId)) return data;
+  if (data && (result.version < versionOf(data) || data.pages.some((page) => page.coupleId !== result.coupleId))) return data;
   const { note } = result;
   const card: NoteCard = note.ownership === 'AUTHOR'
-    ? { id: note.id, ownership: note.ownership, visibility: note.visibility, version: note.version, createdAt: note.createdAt, updatedAt: note.updatedAt, shareRequest: note.shareRequest, excerpt: note.excerpt }
+    ? { id: note.id, operationId: note.operationId, ownership: note.ownership, visibility: note.visibility, version: note.version, createdAt: note.createdAt, updatedAt: note.updatedAt, shareRequest: note.shareRequest, excerpt: note.excerpt }
     : note;
+  if (!data) return insert ? { pageParams: [null], pages: [{ coupleId: result.coupleId, version: result.version, serverNow: result.serverNow, items: [card], nextCursor: null }] } : undefined;
   const exists = data.pages.some((page) => page.items.some((item) => item.id === card.id));
   return { ...data, pages: data.pages.map((page, index) => ({ ...page, version: result.version, serverNow: result.serverNow,
     items: [...(insert && !exists && index === 0 ? [card] : []), ...page.items.map((item) => item.id === card.id ? card : item)],

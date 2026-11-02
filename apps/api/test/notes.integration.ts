@@ -58,11 +58,14 @@ describe('private notes through authenticated HTTP and real PostgreSQL/Redis', (
   // permissions. No application route or production authentication is replaced.
   async function account(): Promise<Account> {
     const user = await db.client.user.create({ data: { email: `${randomUUID()}@example.test` } });
+    return newSession(user.id);
+  }
+  async function newSession(userId: string): Promise<Account> {
     const token = config.crypto.token();
-    const session = await db.client.session.create({ data: { userId: user.id, expiresAt: new Date(Date.now() + 86_400_000),
+    const session = await db.client.session.create({ data: { userId, expiresAt: new Date(Date.now() + 86_400_000),
       accessTokens: { create: { digest: config.crypto.tokenHash(token), expiresAt: new Date(Date.now() + 3_600_000) } } } });
     sequence += 1;
-    return { userId: user.id, sessionId: session.id, token, origin: `198.18.${Math.floor(sequence / 250)}.${sequence % 250 + 1}` };
+    return { userId, sessionId: session.id, token, origin: `198.18.${Math.floor(sequence / 250)}.${sequence % 250 + 1}` };
   }
   async function pair(names = 2, first?: Account) {
     const a = first ?? await account(); const b = await account();
@@ -97,18 +100,22 @@ describe('private notes through authenticated HTTP and real PostgreSQL/Redis', (
     const { a, b, coupleId, path } = await pair();
     const content = '  PRIVATE_SENTINEL_é 👨‍👩‍👧‍👦\n\nTexte exact  ';
     expect((await http(a, 'get', path).expect(200)).body.items).toEqual([]);
-    const deposited = await http(a, 'post', path, { content }).expect(201);
+    const operationId = randomUUID();
+    const deposited = await http(a, 'post', path, { content }, operationId).expect(201);
     expect(authorNoteResponseSchema.parse(deposited.body)).toMatchObject({ coupleId, version: 1, note: { ownership: 'AUTHOR', content,
-      excerpt: 'PRIVATE_SENTINEL_é 👨‍👩‍👧‍👦 Texte exact', version: 1, shareRequest: null } });
+      excerpt: 'PRIVATE_SENTINEL_é 👨‍👩‍👧‍👦 Texte exact', operationId, version: 1, shareRequest: null } });
     expect(deposited.headers['cache-control']).toBe('no-store');
     const own = await http(a, 'get', `${path}/${deposited.body.note.id}`).expect(200);
     expect(own.body.note.content).toBe(content);
+    expect(own.body.note.operationId).toBe(operationId);
+    expect((await http(a, 'get', path).expect(200)).body.items[0].operationId).toBe(operationId);
     const received = await http(b, 'get', path).expect(200);
     expect(notesPageSchema.parse(received.body).items).toHaveLength(1);
     expect(received.body.items[0]).toMatchObject({ ownership: 'PARTNER', visibility: 'PRIVATE', shareRequest: null });
     expect(JSON.stringify(received.body)).not.toContain('PRIVATE_SENTINEL');
     expect(received.body.items[0]).not.toHaveProperty('content');
     expect(received.body.items[0]).not.toHaveProperty('excerpt');
+    expect(received.body.items[0]).not.toHaveProperty('operationId');
     expect((await http(b, 'get', `${path}/${deposited.body.note.id}`).expect(404)).body.error.code).toBe('NOTE_UNAVAILABLE');
     expect(await db.client.note.count({ where: { coupleId } })).toBe(1);
   });
@@ -161,7 +168,7 @@ describe('private notes through authenticated HTTP and real PostgreSQL/Redis', (
     expect(await db.client.noteCreationReceipt.count({ where: { authorUserId: a.userId } })).toBe(1);
     await http(a, 'put', `${path}/${id}`, { content: 'Current', expectedVersion: 1 }).expect(200);
     const replay = await http(a, 'post', path, { content: 'Initial' }, key).expect(201);
-    expect(replay.body).toMatchObject({ version: 2, note: { id, content: 'Current', version: 2 } });
+    expect(replay.body).toMatchObject({ version: 2, note: { id, operationId: key, content: 'Current', version: 2 } });
     expect((await http(a, 'post', path, { content: 'Different' }, key).expect(409)).body.error.code).toBe('IDEMPOTENCY_CONFLICT');
   });
 
@@ -170,6 +177,12 @@ describe('private notes through authenticated HTTP and real PostgreSQL/Redis', (
     const created = await http(a, 'post', path, { content: 'PRIVATE_SENTINEL_RECEIPT' }, key).expect(201);
     const cache = { scope: `note-create:${a.userId}`, key };
     await db.client.idempotencyRecord.update({ where: { scope_key: cache }, data: { expiresAt: new Date(0) } });
+    const accepted = await snapshot(coupleId);
+    // The durable outbox must not wait for a worker to delete an expired cache.
+    expect((await http(a, 'post', path, { content: 'PRIVATE_SENTINEL_RECEIPT' }, key).expect(201)).body.note)
+      .toMatchObject({ id: created.body.note.id, operationId: key });
+    expect((await http(a, 'post', path, { content: 'Different before cache cleanup' }, key).expect(409)).body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+    expect(await snapshot(coupleId)).toEqual(accepted);
     await db.client.idempotencyRecord.deleteMany({ where: { ...cache, expiresAt: { lt: new Date() } } });
     expect((await http(a, 'post', path, { content: 'Different after cache cleanup' }, key).expect(409)).body.error.code).toBe('IDEMPOTENCY_CONFLICT');
     expect(await db.client.idempotencyRecord.count({ where: cache })).toBe(0);
@@ -183,6 +196,34 @@ describe('private notes through authenticated HTTP and real PostgreSQL/Redis', (
     expect((await http(a, 'post', path, { content: 'PRIVATE_SENTINEL_RECEIPT' }, key).expect(404)).body.error.code).toBe('NOTE_UNAVAILABLE');
     expect(await snapshot(coupleId)).toEqual(before);
     expect(await db.client.idempotencyRecord.count({ where: cache })).toBe(0);
+  });
+
+  it('refuses a purged note even while its expired response cache remains present', async () => {
+    const { a, path, coupleId } = await pair(); const operationId = randomUUID();
+    const content = 'Purged after a lost acknowledgement';
+    const created = await http(a, 'post', path, { content }, operationId).expect(201);
+    await db.client.idempotencyRecord.update({ where: { scope_key: { scope: `note-create:${a.userId}`, key: operationId } }, data: { expiresAt: new Date(0) } });
+    await db.client.note.delete({ where: { id: created.body.note.id } });
+    const before = await snapshot(coupleId);
+    expect((await http(a, 'post', path, { content }, operationId).expect(404)).body.error.code).toBe('NOTE_UNAVAILABLE');
+    expect(await snapshot(coupleId)).toEqual(before);
+    expect(await db.client.noteCreationReceipt.count({ where: { authorUserId: a.userId, key: operationId } })).toBe(1);
+  });
+
+  it('scopes an operation identity to its authenticated author without leaking the other account receipt', async () => {
+    const { a, b, path, coupleId } = await pair(); const operationId = randomUUID();
+    const first = await http(a, 'post', path, { content: 'PRIVATE_SENTINEL_ACCOUNT_A' }, operationId).expect(201);
+    const second = await http(b, 'post', path, { content: 'PRIVATE_SENTINEL_ACCOUNT_B' }, operationId).expect(201);
+    expect(second.body.note.id).not.toBe(first.body.note.id);
+    expect(second.body.note.operationId).toBe(operationId);
+    const seenByB = (await http(b, 'get', path).expect(200)).body;
+    expect(JSON.stringify(seenByB)).not.toContain('PRIVATE_SENTINEL_ACCOUNT_A');
+    const partner = seenByB.items.find((note: { id: string }) => note.id === first.body.note.id);
+    expect(partner.ownership).toBe('PARTNER'); expect(partner).not.toHaveProperty('operationId');
+    expect((await http(a, 'post', path, { content: 'PRIVATE_SENTINEL_ACCOUNT_A' }, operationId).expect(201)).body.note.id).toBe(first.body.note.id);
+    expect(await db.client.note.count({ where: { coupleId } })).toBe(2);
+    expect(await db.client.noteCreationReceipt.count({ where: { authorUserId: { in: [a.userId, b.userId] }, key: operationId } })).toBe(2);
+    expect((await snapshot(coupleId)).couple?.notesVersion).toBe(2);
   });
 
   it('serializes edits with one winner and preserves canonical idempotent replays', async () => {
@@ -248,15 +289,49 @@ describe('private notes through authenticated HTTP and real PostgreSQL/Redis', (
     expect((await http(a, 'get', `${path}?cursor=${external}`).expect(404)).body.error.code).toBe('NOTE_UNAVAILABLE');
   });
 
-  it('rechecks revocation inside services and never returns a cached private response to a revoked session', async () => {
+  it.each(['revoked', 'expired'] as const)('rechecks a %s session inside services before returning a durable receipt', async (state) => {
     const { a, path, coupleId } = await pair(); const key = randomUUID();
     const note = (await http(a, 'post', path, { content: 'Private' }, key).expect(201)).body.note;
-    await db.client.session.update({ where: { id: a.sessionId }, data: { revokedAt: new Date() } });
+    await db.client.session.update({ where: { id: a.sessionId }, data: state === 'revoked' ? { revokedAt: new Date() } : { expiresAt: new Date(0) } });
     await http(a, 'post', path, { content: 'Private' }, key).expect(401);
     await http(a, 'get', `${path}/${note.id}`).expect(401);
     await expect(app.get(NotesService).read(a, coupleId, note.id)).rejects.toMatchObject({ code: 'SESSION_REVOKED' });
     await expect(app.get(NotesService).create(a, coupleId, { content: 'Private' }, key)).rejects.toMatchObject({ code: 'SESSION_REVOKED' });
     expect(await db.client.note.count({ where: { coupleId } })).toBe(1);
+  });
+
+  it('recovers a lost acknowledgement after same-account reauthentication without another note or partner signal', async () => {
+    const { a, b, path, coupleId } = await pair(); const operationId = randomUUID();
+    const content = 'PRIVATE_SENTINEL_OFFLINE_OPERATION';
+    // Discard the first response, as if transport failed after the commit.
+    await http(a, 'post', path, { content }, operationId).expect(201);
+    const accepted = await snapshot(coupleId);
+    const polled = (await http(a, 'get', path).expect(200)).body.items[0];
+    expect(polled.operationId).toBe(operationId); // Poll may arrive before ack.
+    await db.client.idempotencyRecord.update({ where: { scope_key: { scope: `note-create:${a.userId}`, key: operationId } }, data: { expiresAt: new Date(0) } });
+    await db.client.session.update({ where: { id: a.sessionId }, data: { revokedAt: new Date() } });
+    await http(a, 'post', path, { content }, operationId).expect(401);
+    const resumed = await newSession(a.userId);
+    const retries = await Promise.all(Array.from({ length: 3 }, () => http(resumed, 'post', path, { content }, operationId).expect(201)));
+    for (const retry of retries) expect(retry.body).toMatchObject({ version: 1, note: { id: polled.id, operationId, content } });
+    const partner = (await http(b, 'get', path).expect(200)).body;
+    expect(partner.version).toBe(1); expect(partner.items).toHaveLength(1);
+    expect(partner.items[0]).not.toHaveProperty('operationId');
+    expect(JSON.stringify(partner)).not.toContain('PRIVATE_SENTINEL');
+    expect(await snapshot(coupleId)).toEqual(accepted);
+    expect(await db.client.noteCreationReceipt.count({ where: { authorUserId: a.userId } })).toBe(1);
+  });
+
+  it('refuses a never-accepted queued deposit after separation, including with a new same-account session', async () => {
+    const { a, coupleId, path } = await pair(); const operationId = randomUUID();
+    await end(coupleId);
+    const resumed = await newSession(a.userId);
+    const next = await pair(2, resumed);
+    const before = await snapshot(coupleId); const newBefore = await snapshot(next.coupleId);
+    expect((await http(resumed, 'post', path, { content: 'Queued before separation' }, operationId).expect(403)).body.error.code).toBe('COUPLE_ACCESS_REVOKED');
+    expect(await snapshot(coupleId)).toEqual(before);
+    expect(await snapshot(next.coupleId)).toEqual(newBefore);
+    expect(await db.client.noteCreationReceipt.count({ where: { authorUserId: a.userId, key: operationId } })).toBe(0);
   });
 
   it('revokes old-space reads and mutation replays after separation and isolates the next couple', async () => {

@@ -31,11 +31,13 @@ export function useAction() {
 }
 
 export function useServerCountdown(deadline?: string, serverNow?: string) {
-  const [tick, setTick] = useState(0);
-  const reference = useRef({ serverNow, offset: serverNow ? Date.parse(serverNow) - Date.now() : 0 });
-  if (reference.current.serverNow !== serverNow) reference.current = { serverNow, offset: serverNow ? Date.parse(serverNow) - Date.now() : 0 };
-  useEffect(() => { const id = setInterval(() => setTick((value) => value + 1), 1000); return () => clearInterval(id); }, []);
-  void tick;
-  const remaining = deadline ? Math.ceil((Date.parse(deadline) - Date.now() - reference.current.offset) / 1000) : 0;
+  const [clock, setClock] = useState(() => { const now = Date.now(); return { serverNow, sampledAt: now, now }; });
+  useEffect(() => {
+    const sampledAt = Date.now();
+    const id = setInterval(() => setClock({ serverNow, sampledAt, now: Date.now() }), 1000);
+    return () => clearInterval(id);
+  }, [serverNow]);
+  const effectiveNow = serverNow ? Date.parse(serverNow) + (clock.serverNow === serverNow ? clock.now - clock.sampledAt : 0) : clock.now;
+  const remaining = deadline ? Math.ceil((Date.parse(deadline) - effectiveNow) / 1000) : 0;
   return Number.isFinite(remaining) ? Math.max(0, remaining) : 0;
 }

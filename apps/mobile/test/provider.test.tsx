@@ -6,7 +6,10 @@ import { ApiFailure } from '../src/api/client';
 
 const mockTransport = jest.fn();
 jest.mock('../src/api/client', () => ({ ...jest.requireActual('../src/api/client'), createTransport: () => (...args: unknown[]) => mockTransport(...args) }));
-jest.mock('expo-network', () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }), getNetworkStateAsync: async () => ({ isConnected: true, isInternetReachable: true }) }));
+jest.mock('@react-native-community/netinfo', () => ({ configure: jest.fn(), addEventListener: () => jest.fn(), fetch: async () => ({ isConnected: true, isInternetReachable: true }), refresh: async () => ({ isConnected: true, isInternetReachable: true }) }));
+// These tests isolate challenge/session cleanup; outbox scheduling has separate
+// integration tests with the actual coordinator and SQLite transactions.
+jest.mock('../src/features/outbox/provider', () => ({ OutboxProvider: ({ children }: { children: React.ReactNode }) => children }));
 const values = new Map<string, string>();
 function deferred<T>() {
   let resolve!: (value: T) => void;

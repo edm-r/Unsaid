@@ -2,7 +2,7 @@ import type { ApiErrorCode } from '@unsaid/contracts';
 
 export class ApiFailure extends Error {
   constructor(
-    readonly code: ApiErrorCode | 'NETWORK_UNAVAILABLE' | 'INVALID_RESPONSE' | 'SECURE_STORAGE_UNAVAILABLE' | 'STALE_SESSION',
+    readonly code: ApiErrorCode | 'NETWORK_UNAVAILABLE' | 'INVALID_RESPONSE' | 'SECURE_STORAGE_UNAVAILABLE' | 'LOCAL_STORAGE_UNAVAILABLE' | 'LOCAL_CLEANUP_UNAVAILABLE' | 'STALE_SESSION',
     readonly status = 0,
     readonly retryAt?: string,
     readonly serverNow?: string,
@@ -10,6 +10,11 @@ export class ApiFailure extends Error {
     // Only a safe, predefined code is ever carried by an error. Never retain a response body.
     super(code);
   }
+}
+
+export function isTemporaryFailure(error: unknown): boolean {
+  return error instanceof ApiFailure && (error.code === 'NETWORK_UNAVAILABLE' || error.code === 'SERVICE_UNAVAILABLE'
+    || error.code === 'RATE_LIMITED' || error.status >= 500 || error.status === 408);
 }
 
 const publicCodes = new Set<ApiErrorCode>([
@@ -68,6 +73,8 @@ export function errorMessage(error: unknown): string {
   if (!(error instanceof ApiFailure)) return 'Une erreur est survenue. Réessaie.';
   switch (error.code) {
     case 'NETWORK_UNAVAILABLE': return 'Connexion indisponible. Vérifie ton réseau et réessaie.';
+    case 'LOCAL_STORAGE_UNAVAILABLE': return 'La note n’a pas pu être enregistrée sur cet appareil. Libère de l’espace ou réessaie. Ton texte est encore ici.';
+    case 'LOCAL_CLEANUP_UNAVAILABLE': return 'Les données locales n’ont pas pu être supprimées. La déconnexion n’est pas terminée. Réessaie.';
     case 'SECURE_STORAGE_UNAVAILABLE': return 'Le stockage sécurisé est indisponible. Réessaie pour protéger ta session.';
     case 'OTP_INVALID_OR_EXPIRED': return 'Ce code ne correspond pas ou a expiré. Réessaie ou demande un nouveau code.';
     case 'INVITATION_UNAVAILABLE': return 'Ce code ne correspond pas. Vérifie-le et réessaie.';

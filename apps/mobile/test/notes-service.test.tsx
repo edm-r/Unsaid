@@ -9,7 +9,7 @@ import { author, bootstrap as mockBootstrap, coupleId, deferred, noteId, now, ot
 const mockRequest = jest.fn();
 let mockGeneration = 1;
 jest.mock('../src/auth/provider', () => ({
-  useAuth: () => ({ snapshot: { status: 'signedIn', generation: mockGeneration }, session: { request: mockRequest, snapshot: () => ({ status: 'signedIn', generation: mockGeneration }) } }),
+  useAuth: () => ({ snapshot: { status: 'signedIn', generation: mockGeneration, accountId: mockBootstrap.self.id }, session: { request: mockRequest, snapshot: () => ({ status: 'signedIn', generation: mockGeneration }) }, outbox: { revision: () => 0, allows: () => true, reconcileCards: async () => undefined } }),
   useBootstrap: () => ({ data: mockBootstrap }),
 }));
 let client: QueryClient;

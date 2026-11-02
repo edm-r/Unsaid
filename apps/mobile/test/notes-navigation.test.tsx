@@ -15,9 +15,11 @@ let mockSnapshot = { status: 'signedIn', generation: 1 };
 let mockBootstrap = fixture;
 let mockClient: QueryClient;
 const mockSession = { snapshot: () => mockSnapshot, request: jest.fn() };
+const mockOutbox = { revision: () => 0, allows: () => true };
+jest.mock('../src/features/outbox/provider', () => ({ useOutbox: () => ({ pendingNotes: [], ready: true, online: true, failure: null, enqueueNote: jest.fn() }) }));
 jest.mock('../src/auth/provider', () => ({
   AppProvider: ({ children }: PropsWithChildren) => <MockQueryProvider client={mockClient}>{children}</MockQueryProvider>,
-  useAuth: () => ({ snapshot: mockUseSyncExternalStore((listener) => { mockListeners.add(listener); return () => { mockListeners.delete(listener); }; }, () => mockSnapshot), session: mockSession, initialReady: true, initialError: null }),
+  useAuth: () => ({ snapshot: { ...mockUseSyncExternalStore((listener) => { mockListeners.add(listener); return () => { mockListeners.delete(listener); }; }, () => mockSnapshot), accountId: mockBootstrap.self.id }, session: mockSession, outbox: mockOutbox, initialReady: true, initialError: null }),
   useBootstrap: () => ({ data: mockBootstrap, error: null, refetch: jest.fn() }),
 }));
 const routes = { _layout: RootLayout, index: () => <Text>Bienvenue</Text>, email: () => <Text>E-mail</Text>, otp: () => <Text>OTP</Text>, profile: () => <Text>Profil</Text>, connection: () => <Text>Liaison</Text>, space: () => <Text>Espace</Text>, note: NoteRoute };

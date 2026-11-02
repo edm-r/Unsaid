@@ -17,7 +17,7 @@ import urllib.request
 
 ROOT = Path('/opt/unsaid/mobile-builds')
 GIB = 1024 ** 3
-FILES = ('Dockerfile', 'provision.sh', 'entrypoint.mjs', 'ninja-single.sh')
+FILES = ('Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'ninja-single.sh')
 BLOCKED = ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '100.64.0.0/10')
 PHASES = {'PREPARE_WORKINGDIR', 'READ_PACKAGE_JSON', 'READ_APP_CONFIG', 'INSTALL_DEPENDENCIES',
           'EAS_BUILD_POST_INSTALL_HOOK', 'EXPO_DOCTOR', 'PREBUILD', 'PREPARE_CREDENTIALS', 'INJECT_SIGNING_CONFIG',
@@ -25,6 +25,11 @@ PHASES = {'PREPARE_WORKINGDIR', 'READ_PACKAGE_JSON', 'READ_APP_CONFIG', 'INSTALL
 CONTAINER = None
 NETWORK = None
 ABORTED = False
+DIAGNOSTICS = {'SDK_MISSING', 'BUILD_TOOLS_MISSING', 'NDK_MISSING', 'CMAKE_MISSING',
+               'FILESYSTEM_PERMISSION', 'READ_ONLY_FILESYSTEM', 'NETWORK_DNS', 'NETWORK_DOWNLOAD',
+               'JAVA_HEAP_OOM', 'JAVA_METASPACE_OOM', 'GRADLE_DAEMON_DISAPPEARED',
+               'COMPILATION_FAILED', 'UNKNOWN_COMMAND_FAILURE'}
+FAILURE_DIAGNOSTICS = set()
 
 
 def fail(code):
@@ -130,6 +135,7 @@ def bounded_container(image, mode, attempt, revision, auth=None):
     # Start attached only after the process exists. The entrypoint waits for ready.
     child = subprocess.Popen(['sudo', '-n', 'docker', 'start', '-a', '-i', CONTAINER], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    selector = None
     try:
         for _ in range(50):
             pid = int(run(['docker', 'inspect', '--format', '{{.State.Pid}}', CONTAINER]))
@@ -149,7 +155,9 @@ def bounded_container(image, mode, attempt, revision, auth=None):
         started = time.monotonic()
         checked = 0
         deadline = 45 * 60 if mode == 'provision' else 3 * 60 * 60
-        while child.poll() is None:
+        # Drain until EOF as well as process exit: failure diagnostics are often
+        # the very last frame and must not be lost when docker exits quickly.
+        while child.poll() is None or selector.get_map():
             if ABORTED or time.monotonic() - started > deadline:
                 fail('INTERRUPTED_OR_DEADLINE')
             if time.monotonic() - checked > 15:
@@ -172,6 +180,8 @@ def bounded_container(image, mode, attempt, revision, auth=None):
                         event = json.loads(line)
                         if event.get('phase') in PHASES:
                             emit({'phase': event['phase']})
+                        if event.get('diagnostic') in DIAGNOSTICS:
+                            FAILURE_DIAGNOSTICS.add(event['diagnostic'])
                     except (ValueError, TypeError):
                         pass
         state = json.loads(run(['docker', 'inspect', '--format', '{{json .State}}', CONTAINER]))
@@ -182,6 +192,8 @@ def bounded_container(image, mode, attempt, revision, auth=None):
         return {'exitCode': 0, 'oomKilled': False, 'cpuLimit': 1, 'memoryBytes': 4 * GIB,
                 'swapBytes': 0, 'firewallVerified': True, 'apiRevision': revision}
     finally:
+        if selector:
+            selector.close()
         if child.poll() is None:
             subprocess.run(['sudo', '-n', 'docker', 'kill', CONTAINER], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
         try:
@@ -357,5 +369,6 @@ if __name__ == '__main__':
     except Exception as error:
         allowed = {'API_UNHEALTHY', 'API_REVISION_CHANGED', 'DISK_RESERVE', 'MEMORY_RESERVE', 'CONTAINER_OOM',
                    'CONTAINER_FAILED', 'INTERRUPTED_OR_DEADLINE', 'IMAGE_NOT_PREPARED', 'HOST_TOOL_MISSING'}
-        emit({'error': str(error) if str(error) in allowed else 'REMOTE_BUILD_FAILED'})
+        emit({'error': str(error) if str(error) in allowed else 'REMOTE_BUILD_FAILED',
+              'diagnostics': sorted(FAILURE_DIAGNOSTICS)})
         sys.exit(1)

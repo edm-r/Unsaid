@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expoAuthentication, validateRemoteResult, toolchainFiles } from './build-android-ec2.mjs';
+import { expoAuthentication, validateRemoteResult, toolchainFiles, safeFailureDiagnostics } from './build-android-ec2.mjs';
+import { failureClassifier } from '../infrastructure/android-build/diagnostics.mjs';
+import { gradleProperties } from '../infrastructure/android-build/build-settings.mjs';
 
 test('existing Expo auth is minimal, owner-only, and a token takes precedence without copying other state', () => {
   const home = mkdtempSync(join(tmpdir(), 'unsaid-auth-test-'));
@@ -46,9 +48,55 @@ test('toolchain identity covers all installer and entrypoint bytes', () => {
   const root = mkdtempSync(join(tmpdir(), 'unsaid-toolchain-test-'));
   try {
     const directory = join(root, 'infrastructure/android-build'); mkdirSync(directory, { recursive: true });
-    for (const file of ['Dockerfile', 'provision.sh', 'entrypoint.mjs', 'ninja-single.sh']) writeFileSync(join(directory, file), file);
+    for (const file of ['Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'ninja-single.sh']) writeFileSync(join(directory, file), file);
     const before = toolchainFiles(root);
     writeFileSync(join(directory, 'ninja-single.sh'), 'changed');
     assert.notEqual(toolchainFiles(root).configurationHash, before.configurationHash);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('Gradle failure classification emits only fixed categories across split chunks, including JVM OOM without Docker OOM', () => {
+  const cases = [
+    ['Failed to find Platform SDK with path: platforms;android-37', 'SDK_MISSING'],
+    ['Failed to find Build Tools revision 37.0.0', 'BUILD_TOOLS_MISSING'],
+    ['NDK at /private/location does not have a source.properties file', 'NDK_MISSING'],
+    ["CMake '3.22.1' was not found in SDK, PATH, or by cmake.dir property.", 'CMAKE_MISSING'],
+    ['Failed to install the following SDK components:\n  cmake;3.22.1 CMake 3.22.1\nThe SDK directory is not writable', 'CMAKE_MISSING'],
+    ['java.io.IOException: Permission denied: /private/path', 'FILESYSTEM_PERMISSION'],
+    ['java.nio.file.FileSystemException: /opt/android: Read-only file system', 'READ_ONLY_FILESYSTEM'],
+    ['java.net.UnknownHostException: private-host.example', 'NETWORK_DNS'],
+    ["Could not GET 'https://example.invalid/file?secret=synthetic-test-only'", 'NETWORK_DOWNLOAD'],
+    ['java.lang.OutOfMemoryError: Java heap space', 'JAVA_HEAP_OOM'],
+    ['java.lang.OutOfMemoryError: Metaspace', 'JAVA_METASPACE_OOM'],
+    ['Gradle build daemon disappeared unexpectedly', 'GRADLE_DAEMON_DISAPPEARED'],
+    ['ninja: build stopped: subcommand failed.', 'COMPILATION_FAILED'],
+  ];
+  for (const [input, expected] of cases) {
+    const parser = failureClassifier();
+    const text = 'sensitive-test-only-before ' + input + ' sensitive-test-only-after';
+    for (let offset = 0; offset < text.length; offset += 7) parser.consume(text.slice(offset, offset + 7));
+    assert.ok(parser.finish().includes(expected), expected);
+  }
+});
+
+test('failure parsing discards raw secrets, long unrecognized output, and previous command tails', () => {
+  const parser = failureClassifier();
+  parser.consume('synthetic-secret='.repeat(10000));
+  assert.deepEqual(parser.finish(), ['UNKNOWN_COMMAND_FAILURE']);
+  parser.consume('java.lang.OutOfMemoryError:'); parser.finish();
+  parser.consume(' Metaspace');
+  assert.deepEqual(parser.finish(), ['UNKNOWN_COMMAND_FAILURE']);
+  assert.deepEqual(safeFailureDiagnostics(['JAVA_HEAP_OOM', 'secret=do-not-print', { text: 'private' }, 'JAVA_HEAP_OOM']), ['JAVA_HEAP_OOM']);
+  assert.deepEqual(safeFailureDiagnostics('secret=do-not-print'), []);
+});
+
+test('the actual Gradle user properties select installed CMake for all Expo modules without increasing resource limits', () => {
+  const properties = Object.fromEntries(gradleProperties().trim().split('\n').map(line => {
+    const split = line.indexOf('='); return [line.slice(0, split), line.slice(split + 1)];
+  }));
+  assert.equal(properties['android.cmakeVersion'], '3.30.5');
+  assert.equal(properties['org.gradle.workers.max'], '1');
+  assert.equal(properties['org.gradle.parallel'], 'false');
+  assert.equal(properties['kotlin.compiler.execution.strategy'], 'in-process');
+  assert.equal(properties['org.gradle.jvmargs'], '-Xmx2048m -XX:MaxMetaspaceSize=512m -XX:+ExitOnOutOfMemoryError');
 });

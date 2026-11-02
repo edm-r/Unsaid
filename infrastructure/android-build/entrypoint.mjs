@@ -3,6 +3,8 @@ import { existsSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { homedir } from 'node:os';
 import { lookup } from 'node:dns/promises';
+import { failureClassifier } from './diagnostics.mjs';
+import { gradleProperties } from './build-settings.mjs';
 
 // The host installs the namespace firewall before this gate opens. No downloads,
 // project scripts or Expo authentication may run before that point.
@@ -18,15 +20,29 @@ async function run(command, args, options = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
     let captured = '';
-    for (const stream of [child.stdout, child.stderr]) stream.on('data', bytes => {
+    const classifiers = [failureClassifier(), failureClassifier()];
+    [child.stdout, child.stderr].forEach((stream, index) => stream.on('data', bytes => {
       const text = bytes.toString();
       if (options.capture) { if (captured.length < 65536) captured += text; }
-      else for (const [, phase] of text.matchAll(/\[([A-Z_]+)\]/g)) {
-        if (phases.has(phase)) process.stdout.write(JSON.stringify({ phase }) + '\n');
+      else {
+        classifiers[index].consume(text);
+        for (const [, phase] of text.matchAll(/\[([A-Z_]+)\]/g)) {
+          if (phases.has(phase)) process.stdout.write(JSON.stringify({ phase }) + '\n');
+        }
+      }
+    }));
+    child.on('error', () => reject(Error('COMMAND_FAILED')));
+    child.on('close', code => {
+      const diagnostics = [...new Set(classifiers.flatMap(classifier => classifier.finish()))];
+      if (code === 0) resolve(captured.trim());
+      else {
+        const known = diagnostics.filter(value => value !== 'UNKNOWN_COMMAND_FAILURE');
+        for (const diagnostic of known.length ? known : ['UNKNOWN_COMMAND_FAILURE']) {
+          process.stdout.write(JSON.stringify({ diagnostic }) + '\n');
+        }
+        reject(Error('COMMAND_FAILED'));
       }
     });
-    child.on('error', () => reject(Error('COMMAND_FAILED')));
-    child.on('close', code => code === 0 ? resolve(captured.trim()) : reject(Error('COMMAND_FAILED')));
   });
 }
 try {
@@ -60,12 +76,7 @@ try {
     if (head !== input.commit) throw Error('SOURCE_MISMATCH');
     await run('git', ['remote', 'remove', 'origin'], { cwd: '/work/source', env });
     mkdirSync(env.GRADLE_USER_HOME, { recursive: true });
-    writeFileSync('/work/gradle/gradle.properties', [
-      'org.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m -XX:+ExitOnOutOfMemoryError',
-      'org.gradle.workers.max=1', 'org.gradle.parallel=false', 'org.gradle.daemon=false',
-      'org.gradle.vfs.watch=false', 'org.gradle.priority=low', 'kotlin.compiler.execution.strategy=in-process',
-      'kotlin.incremental=false', 'org.gradle.java.installations.auto-download=false', '',
-    ].join('\n'));
+    writeFileSync('/work/gradle/gradle.properties', gradleProperties());
     await run('corepack', ['pnpm', 'install', '--frozen-lockfile'], { cwd: '/work/source', env });
     const clean = await run('git', ['status', '--porcelain', '--untracked-files=normal'], { cwd: '/work/source', env, capture: true });
     if (clean) throw Error('SOURCE_CHANGED');

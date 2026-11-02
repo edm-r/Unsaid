@@ -3,6 +3,7 @@ import os
 import json
 import shutil
 import subprocess
+import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -14,6 +15,34 @@ SPEC.loader.exec_module(runner)
 
 
 class AndroidRunnerTest(unittest.TestCase):
+    def test_failure_diagnostic_is_drained_after_container_process_has_already_exited(self):
+        with tempfile.TemporaryDirectory() as directory:
+            read_fd, write_fd = os.pipe()
+            os.write(write_fd, b'{"diagnostic":"JAVA_HEAP_OOM"}\n{"diagnostic":"SECRET_MUST_BE_DROPPED"}\n')
+            os.close(write_fd)
+            class Exited:
+                returncode = 1
+                stdin = io.BytesIO()
+                stdout = os.fdopen(read_fd, 'rb', buffering=0)
+                def poll(self): return self.returncode
+                def wait(self, **_): return self.returncode
+            def command(args, **_):
+                if '{{.State.Pid}}' in args: return '123'
+                if '{{json .State}}' in args: return '{"ExitCode":1,"OOMKilled":false}'
+                return ''
+            collected = set()
+            try:
+                with patch.object(runner, 'run', side_effect=command), patch.object(runner.subprocess, 'Popen', return_value=Exited()), \
+                        patch.object(runner, 'firewall'), patch.object(runner, 'resources', return_value={}), \
+                        patch.object(runner, 'health', return_value='a' * 40), patch.object(runner, 'emit'), \
+                        patch.object(runner, 'CONTAINER', None), patch.object(runner, 'NETWORK', None), \
+                        patch.object(runner, 'FAILURE_DIAGNOSTICS', collected):
+                    with self.assertRaisesRegex(RuntimeError, 'CONTAINER_FAILED'):
+                        runner.bounded_container('test-image', 'provision', Path(directory), 'a' * 40)
+                self.assertEqual(collected, {'JAVA_HEAP_OOM'})
+            finally:
+                Exited.stdout.close()
+
     def test_ninja_cannot_restore_parallel_jobs_through_agp_arguments(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -1,0 +1,19 @@
+import { Module } from '@nestjs/common';
+import { FoundationModule } from '../foundation.module.js';
+import { BootstrapService } from '../couples/bootstrap.service.js';
+import { CouplesService } from '../couples/couples.service.js';
+import { CouplesController } from '../couples/couples.controller.js';
+import { AuthConfig } from './auth-config.js';
+import { AuthController } from './auth.controller.js';
+import { AuthService } from './auth.service.js';
+import { IdempotencyService } from './idempotency.service.js';
+import { RateLimitService } from './rate-limit.service.js';
+import { AuthGuard } from './auth.guard.js';
+
+@Module({
+  imports: [FoundationModule],
+  controllers: [AuthController, CouplesController],
+  providers: [AuthConfig, AuthService, IdempotencyService, BootstrapService, CouplesService, RateLimitService, AuthGuard],
+  exports: [AuthConfig, AuthService, BootstrapService, CouplesService, FoundationModule],
+})
+export class AuthModule {}

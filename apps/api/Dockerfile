@@ -9,14 +9,19 @@ RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 FROM base AS dependencies
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/api/package.json ./apps/api/package.json
+COPY packages/contracts/package.json ./packages/contracts/package.json
 RUN pnpm --filter @unsaid/api... install --frozen-lockfile
 
 FROM dependencies AS build
+COPY packages/contracts ./packages/contracts
 COPY apps/api ./apps/api
-RUN pnpm --filter @unsaid/api lint \
+RUN pnpm --filter @unsaid/contracts build \
+ && pnpm --filter @unsaid/api lint \
  && pnpm --filter @unsaid/api typecheck \
  && pnpm --filter @unsaid/api test \
- && pnpm --filter @unsaid/api build
+ && pnpm --filter @unsaid/api build \
+ && cp -a apps/api/dist /app/runtime-dist \
+ && rm -rf /app/runtime-dist/operations
 
 # Only run in a separate, disposable Compose project on EC2, with test DB/Redis.
 FROM build AS test
@@ -25,6 +30,7 @@ CMD ["pnpm", "--filter", "@unsaid/api", "test:integration"]
 FROM base AS production-dependencies
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/api/package.json ./apps/api/package.json
+COPY packages/contracts/package.json ./packages/contracts/package.json
 # pnpm 10 legacy deploy explicitly unfreezes and re-resolves the lockfile.
 # Keep the workspace paths and install only its locked production dependencies.
 RUN pnpm --filter @unsaid/api... install --prod --frozen-lockfile
@@ -34,8 +40,11 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=production-dependencies --chown=node:node /app/node_modules ./node_modules
 COPY --from=production-dependencies --chown=node:node /app/apps/api/node_modules ./apps/api/node_modules
+COPY --from=production-dependencies --chown=node:node /app/packages/contracts/node_modules ./packages/contracts/node_modules
+COPY --from=build --chown=node:node /app/packages/contracts/package.json ./packages/contracts/package.json
+COPY --from=build --chown=node:node /app/packages/contracts/dist ./packages/contracts/dist
 COPY --from=build --chown=node:node /app/apps/api/package.json ./apps/api/package.json
-COPY --from=build --chown=node:node /app/apps/api/dist ./apps/api/dist
+COPY --from=build --chown=node:node /app/runtime-dist ./apps/api/dist
 USER node
 EXPOSE 3000 3001
 CMD ["node", "apps/api/dist/main.js"]

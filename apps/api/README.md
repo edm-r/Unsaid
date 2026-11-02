@@ -1,54 +1,83 @@
-# Fondation API et worker V3
+# API et worker Unsaid V3
 
-NestJS 12 / Prisma 7 / PostgreSQL / Redis et BullMQ. Ce socle ne comporte aucun parcours métier, envoi d’e-mail, accès S3 ou notification simulés.
+NestJS 12, Prisma 7, PostgreSQL, Redis et BullMQ. Le premier parcours comprend la connexion par code e-mail, les sessions révocables, la génération explicite d’invitations, la liaison et les surnoms croisés. Les états publics et schémas Zod sont partagés avec le mobile dans [packages/contracts](../../packages/contracts/src/index.ts).
+
+Le [contrat du parcours](../../docs/api/journey-01.md) décrit les routes `/v1`, les erreurs, les gates, l’idempotence et les limites SMTP. Les parcours notes/discussions, S3, push et WebSocket ne sont pas simulés dans cette API.
 
 ## Contrôles locaux sans service
 
-Depuis la racine du monorepo, avec Node 22 et Corepack :
+Depuis la racine du monorepo, après installation des dépendances avec Node 22 et Corepack :
 
 ```sh
+corepack pnpm --filter @unsaid/contracts build
 corepack pnpm --filter @unsaid/api lint
 corepack pnpm --filter @unsaid/api typecheck
 corepack pnpm --filter @unsaid/api test
 corepack pnpm --filter @unsaid/api build
 ```
 
-La génération du client Prisma et les tests unitaires n’utilisent aucun conteneur ni connexion aux bases. Le schéma n’a volontairement pas de modèle artificiel : les modèles métier et leurs migrations arriveront avec les parcours correspondants. Prisma exécute déjà les requêtes de disponibilité sur PostgreSQL.
+Compiler les contrats avant les contrôles API : Node utilise leur sortie `dist`. La génération Prisma et les tests unitaires n’ouvrent aucune connexion aux bases et ne lancent aucun conteneur. Le build copie également les ressources du mail Figma dans `dist/mail/assets`.
 
-## Configuration serveur
+Les modèles métier et leurs contraintes sont définis dans `prisma/schema.prisma` et `prisma/migrations`. Les migrations et tests d’intégration s’exécutent exclusivement sur le serveur AWS.
 
-| Variable | Valeur / comportement |
+## Configuration de l’application déployée
+
+| Variable | Configuration de staging |
 | --- | --- |
-| `APP_REVISION` | SHA Git complet requis en production ; renvoyé avec l’état de santé |
-| `PORT` / `WORKER_PORT` | `3000` / `3001`, ports internes uniquement |
-| `POSTGRES_PASSWORD_FILE` | `/run/secrets/postgres_password` en Compose |
-| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_NAME` | `postgres`, `5432`, `unsaid`, `unsaid_staging` par défaut |
-| `DATABASE_URL` ou `DATABASE_URL_FILE` | Alternative à la construction avec les paramètres PostgreSQL |
-| `REDIS_URL` ou `REDIS_URL_FILE` | `redis://redis:6379/0` par défaut |
-| `QUEUE_PREFIX` | `unsaid-v3` par défaut ; namespace des files BullMQ |
+| `APP_REVISION` | SHA Git complet requis en production, renvoyé par les sondes de santé |
+| `PORT` / `WORKER_PORT` | `3000` / `3001`, internes uniquement |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_NAME` | `postgres`, `5432`, **`unsaid_app`**, `unsaid_staging` |
+| `POSTGRES_PASSWORD_FILE` | **`/run/secrets/app_database_password`** pour l’API et le worker |
+| `DATABASE_URL` ou `DATABASE_URL_FILE` | Alternative explicite aux paramètres PostgreSQL ; aucune URL contenant des identifiants dans les logs |
+| `REDIS_URL` ou `REDIS_URL_FILE` | `redis://redis:6379/0` |
+| `QUEUE_PREFIX` | `unsaid-v3`, namespace des files BullMQ |
+| `AUTH_CODE_HMAC_KEY_FILE` | `/run/secrets/auth_code_hmac_key`, API et worker |
+| `AUTH_ENVELOPE_KEY_FILE` | `/run/secrets/auth_envelope_key`, API et worker |
+| `GMAIL_USER` | Compte d’envoi configuré, **worker uniquement** |
+| `GMAIL_APP_PASSWORD_FILE` | `/run/secrets/gmail_app_password`, **worker uniquement** |
 
-Ne pas fournir simultanément une valeur et son fichier secret. Aucun secret ou contenu de requête n’est journalisé. Les réponses d’erreur restent génériques ; les journaux opérationnels ne reçoivent que des identifiants d’événement prédéfinis. Les détails métier pourront être ajoutés avec des filtres explicites lors des parcours.
+Ne pas fournir simultanément une valeur et son fichier secret. Les deux clés d’authentification sont indépendantes, de 32 octets encodés en base64, et doivent être préservées entre déploiements. Leur rotation exige une migration coordonnée des enveloppes. Les paramètres `AUTH_*` de durée, tentatives et fréquence sont définis et bornés dans `src/auth/auth-config.ts`.
 
-Le conteneur `runtime` utilise l’utilisateur `node`. Commandes : `node apps/api/dist/main.js` et `node apps/api/dist/worker.js`. Le worker consomme uniquement la file interne `foundation-health` et ses tâches `probe` ; il n’expose aucune commande de dépôt publique. Cette sonde confirme la chaîne Redis → BullMQ → PostgreSQL, sans représenter un traitement métier.
+L’API n’instancie pas de transport Gmail et ne reçoit pas son mot de passe. Elle crée le challenge et l’outbox dans une transaction. Le worker utilise Nodemailer/Gmail réel ; les jobs Redis contiennent uniquement un identifiant d’outbox. Le code à envoyer reste dans une enveloppe temporaire AES-GCM, effacée après acceptation SMTP, invalidation ou expiration. La vérification OTP exige l’acceptation SMTP enregistrée. L’acceptation par Gmail ne garantit pas la réception immédiate du message.
 
-- API : `GET /health/live` vérifie le processus ; `GET /health/ready` vérifie PostgreSQL et Redis et renvoie 503 si l’un manque.
-- Worker : `GET /health/ready` sur son port interne vérifie ses dépendances et sa boucle de consommation.
-- Les réponses publiques ne révèlent ni noms de bases, ni connexions, ni secrets. `service`, `status` et `revision` permettent de vérifier la révision déployée.
-- `SIGTERM`/`SIGINT` ferment les connexions ; le worker termine sa tâche en cours avant de fermer BullMQ. Prévoir au moins 30 secondes de grâce dans Compose.
+Les erreurs publiques ne contiennent que des codes métier autorisés. Les journaux opérationnels n’acceptent que des identifiants d’événement prédéfinis : aucun code, jeton, e-mail, corps de requête ou diagnostic SMTP/SQL brut.
+
+## Exécution et santé
+
+Le conteneur `runtime` utilise l’utilisateur système `node` et le rôle PostgreSQL limité `unsaid_app` : commandes `node apps/api/dist/main.js` et `node apps/api/dist/worker.js`.
+
+Le worker traite la file `auth-mail`, réconcilie les outbox et nettoie les enveloppes expirées par lots bornés. La file interne `foundation-health` et ses tâches `probe` conservent le contrôle technique Redis → BullMQ → PostgreSQL ; aucune commande publique ne permet d’y déposer une tâche.
+
+- API : `GET /health/live` vérifie le processus ; `GET /health/ready` vérifie PostgreSQL et Redis, avec HTTP 503 si une dépendance manque.
+- Worker : `GET /health/ready` sur son port interne vérifie les dépendances et les boucles de consommation. Cette sonde ne prouve pas la réception des e-mails.
+- Les réponses des sondes exposent seulement `service`, `status` et `revision`.
+- `SIGTERM`/`SIGINT` drainent les requêtes et tâches avant de fermer les connexions. Compose prévoit au moins 30 secondes de grâce.
+
+Caddy est le seul proxy et aucun port API/worker/PostgreSQL/Redis n’est publié. Nest fait confiance à un seul saut ; toute modification de cette topologie doit préserver les contrôles d’origine et la limitation par IP.
+
+## Migrations et outils opérateur
+
+Le déploiement distant sauvegarde la base avant migration, puis utilise le service Compose `migrate`, profil `operations`, avec l’image de test contenant Prisma CLI. Ce service emploie séparément **`DB_USER=unsaid`** et **`POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password`**. Le compte d’administration et son secret ne sont pas montés dans les conteneurs applicatifs.
+
+Après `prisma migrate deploy`, l’outil `configure-runtime-role` applique les droits du rôle `unsaid_app` avec `APP_DATABASE_PASSWORD_FILE=/run/secrets/app_database_password`. Il vérifie les droits via une nouvelle connexion, refuse les droits DDL sur la base applicative et retire l’accès à `_prisma_migrations`. Les migrations restent une opération administrative ; aucun rollback destructif automatique n’est exécuté.
+
+Les CLI de `src/operations`, dont la capture temporaire des codes des seuls comptes de test autorisés, sont exclues de l’image `runtime`. Elles sont exécutées explicitement par SSH via les profils opérateur ; aucun endpoint public ne fournit de code. Le premier essai Gmail avec saisie manuelle reste distinct des tests automatisés et d’une éventuelle capture backend.
 
 ## Intégration exclusivement sur EC2
 
-Construire la cible Docker `test` sur le serveur. L’exécuter dans un projet Compose éphémère, distinct du staging, avec PostgreSQL et Redis sans ports publics et les variables :
+Construire la cible Docker `test` sur EC2 et utiliser le projet Compose éphémère prévu par `infrastructure/scripts/test-server.sh`. Il possède son PostgreSQL et son Redis, ne publie aucun port et ne monte pas les volumes de staging. Les migrations sont appliquées à cette base avant Jest.
 
 ```text
 NODE_ENV=test
 ALLOW_SERVER_INTEGRATION_TESTS=1
-DATABASE_URL=postgresql://unsaid:<mot-de-passe-de-test>@postgres:5432/unsaid_test_foundation
+DATABASE_URL=postgresql://unsaid:<mot-de-passe-éphémère>@postgres:5432/unsaid_test_foundation
 REDIS_URL=redis://redis:6379
 QUEUE_PREFIX=unsaid-test-foundation
 APP_REVISION=<SHA-Git-complet>
+AUTH_CODE_HMAC_KEY_FILE=/run/secrets/auth_code_hmac_key
+AUTH_ENVELOPE_KEY_FILE=/run/secrets/auth_envelope_key
 ```
 
-La suite `test:integration` refuse les noms de base et préfixes non réservés aux tests. Elle vérifie les vraies connexions, une transaction SQL paramétrée dans une table temporaire, la confidentialité des erreurs, les états dégradés des dépendances et le traitement d’une tâche déposée avant le démarrage du worker. Elle ne s’exécute pas dans `pnpm test` et ne doit jamais pointer sur les services du staging ou de production. Le lanceur distant doit supprimer seulement son propre projet et ses propres volumes de test à la fin.
+Le lanceur crée les secrets de test temporaires. Les suites refusent les noms de base et préfixes non réservés aux tests. Elles couvrent les dépendances réelles, OTP/rotation/révocation, retries après réponse perdue, invitations concurrentes, surnoms croisés, contraintes SQL, gates et confidentialité des jobs. Le transport de mail enregistré en mémoire est injecté uniquement dans ces suites isolées ; aucun credential Gmail n’y est nécessaire.
 
-Ces tests n’attestent pas encore les autorisations S3, les sauvegardes, la restauration, SMTP, les push, les WebSockets ou les futurs modèles métier ; ils seront contrôlés dans les étapes concernées.
+Les tests d’intégration ne font pas partie de `pnpm test`. Leur exécution sur EC2, le véritable essai Gmail jusqu’à réception et les parcours natifs Android/iOS doivent être consignés séparément avant validation de la livraison. Ce README n’atteste pas leur réussite. Les autorisations S3, les futurs parcours métier et leurs validations restent hors du périmètre de ces suites.

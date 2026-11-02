@@ -76,7 +76,7 @@ describe('server foundation with real isolated dependencies', () => {
     try {
       await request(degraded.getHttpServer()).get('/health/live').expect(200);
       const response = await request(degraded.getHttpServer()).get('/health/ready').expect(503);
-      expect(response.body).toEqual({ statusCode: 503, error: 'SERVICE_UNAVAILABLE' });
+      expect(response.body).toMatchObject({ error: { code: 'SERVICE_UNAVAILABLE' } });
       expect(JSON.stringify(response.body)).not.toMatch(/postgres|redis|127\.0\.0\.1|password/i);
     } finally {
       await degraded.close();
@@ -86,7 +86,7 @@ describe('server foundation with real isolated dependencies', () => {
 
   it('does not echo an unknown request URL or query string', async () => {
     const response = await request(app.getHttpServer()).get('/private-secret?token=do-not-log').expect(404);
-    expect(response.body).toEqual({ statusCode: 404, error: 'NOT_FOUND' });
+    expect(response.body).toMatchObject({ error: { code: 'NOT_FOUND' } });
   });
 
   it('processes a durable BullMQ probe through the separate worker and rejects unknown jobs', async () => {

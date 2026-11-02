@@ -12,6 +12,9 @@ export async function createApp() {
     abortOnError: false,
   });
   app.disable('x-powered-by');
+  // Caddy is the sole proxy and the API port is never published on the host.
+  // Caddy rebuilds X-Forwarded-For; do not trust an arbitrary client chain.
+  app.set('trust proxy', 1);
   app.use((_request: Request, response: Response, next: NextFunction) => {
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Request-Id', randomUUID());

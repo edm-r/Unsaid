@@ -1,0 +1,13 @@
+appId: com.merh.unsaid
+name: V3 01 — Un seul surnom ne débloque pas l’espace
+---
+- assertVisible: "Son surnom est choisi."
+- assertVisible: "Modifier son surnom"
+- assertNotVisible: "Ouvrir votre espace"
+- assertNotVisible: "Copier le code"
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Son surnom est choisi."
+    timeout: 20000
+- assertNotVisible: "Ouvrir votre espace"

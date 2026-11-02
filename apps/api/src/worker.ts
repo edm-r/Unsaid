@@ -1,7 +1,10 @@
 import 'reflect-metadata';
 import { createServer } from 'node:http';
 import { NestFactory } from '@nestjs/core';
-import { FoundationModule } from './foundation.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { AuthConfig } from './auth/auth-config.js';
+import { MailRunner } from './mail/mail-runner.js';
+import { GmailTransport } from './mail/gmail-transport.js';
 import { ConfigService } from './config/config.service.js';
 import { DatabaseService } from './database/database.service.js';
 import { HealthService } from './health/health.service.js';
@@ -9,16 +12,18 @@ import { createFoundationWorker } from './queue/foundation-worker.js';
 import { operationalLog } from './common/operational-log.js';
 
 async function main() {
-  const app = await NestFactory.createApplicationContext(FoundationModule, { logger: false, abortOnError: false });
+  const app = await NestFactory.createApplicationContext(AuthModule, { logger: false, abortOnError: false });
   const config = app.get(ConfigService).values;
   const { worker, connection } = createFoundationWorker(config, app.get(DatabaseService));
+  const mail = new MailRunner(app.get(DatabaseService), app.get(AuthConfig), config, new GmailTransport());
+  await mail.start();
   const server = createServer((_request, response) => {
     if (_request.url !== '/health/ready') {
       response.writeHead(404).end();
       return;
     }
     void app.get(HealthService).ready().then((ready) => {
-      const healthy = ready && worker.isRunning() && connection.status === 'ready';
+      const healthy = ready && worker.isRunning() && connection.status === 'ready' && mail.isRunning();
       response.writeHead(healthy ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       response.end(JSON.stringify({ service: 'unsaid-worker', status: healthy ? 'ok' : 'unavailable', revision: config.revision }));
     }).catch(() => response.writeHead(503).end());
@@ -36,7 +41,7 @@ async function main() {
     });
     const deadline = setTimeout(() => process.exit(1), 25000);
     deadline.unref();
-    void Promise.all([httpClosed, worker.close()]).then(async () => {
+    void Promise.all([httpClosed, worker.close(), mail.close()]).then(async () => {
       connection.disconnect();
       await app.close();
       operationalLog('worker_stopped');

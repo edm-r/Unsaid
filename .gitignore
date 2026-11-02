@@ -48,3 +48,5 @@ example
 !.env.example
 credentials.json
 coverage/
+__pycache__/
+*.pyc

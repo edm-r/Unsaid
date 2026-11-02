@@ -1,40 +1,84 @@
 # Builds mobiles de la branche V3
 
-Le mécanisme V2 est adapté au monorepo pnpm et à la branche d’intégration `v3/base`. Le mobile se trouve dans `apps/mobile`, où vivent `app.json` et `eas.json`. L’API reste déployée séparément sur AWS.
+Le mécanisme conserve le checkout exact de GitHub, les contrôles du monorepo pnpm et le profil `preview` du projet [@merh/Unsaid](https://expo.dev/accounts/merh/projects/Unsaid/builds). Le 2 novembre 2026, le propriétaire a autorisé les compilations mobiles locales en raison du quota Expo épuisé. **Le mode local est désormais le défaut du lanceur** ; le cloud reste une option explicite. Le backend et ses tests d’intégration restent exclusivement sur AWS.
 
-## Où se trouvent les builds ?
+## Où sont compilés et conservés les binaires ?
 
-L’APK Android et l’app iOS Simulator sont compilés dans le cloud **Expo EAS**, sur le projet [@merh/Unsaid](https://expo.dev/accounts/merh/projects/Unsaid/builds). Le Mac ne fait que récupérer GitHub, exécuter les vérifications, transmettre les sources et suivre les compilations. Le serveur EC2 héberge le backend ; il ne compile pas ces binaires.
+`corepack pnpm build:integration` utilise **EAS CLI `build --local` sur le Mac**, successivement pour Android puis iOS. Il ne soumet pas de tâche de compilation au cloud et ne consomme donc pas de crédit de build cloud. Une connexion à Expo reste nécessaire pour l’identité du projet, les versions distantes et les identifiants de signature Android gérés par EAS. Le compte reste `merh`, le profil `preview`, l’identifiant `com.merh.unsaid`. [Fonctionnement et limites des builds EAS locaux](https://docs.expo.dev/build-reference/local-builds/).
 
-Le profil `preview` produit un fichier `.apk` installable sur Android et une archive d’application pour le simulateur iOS sur Mac. L’archive iOS ne s’installe pas sur un iPhone physique. `preview-device` est réservé à une future configuration Apple Developer opérationnelle.
+Le résultat Android est un `.apk` signé installable sur téléphone. Le résultat iOS est une archive `.tar.gz` contenant l’application **iOS Simulator**, compilée avec Xcode sur macOS ; ce n’est pas une IPA pour iPhone physique. `preview-device` reste réservé à une adhésion Apple Developer et une signature opérationnelles. Le lanceur n’installe pas les applications sur les appareils.
+
+Les fichiers restent privés, hors de l’historique Git, dans le répertoire Git commun :
+
+- `.git/unsaid-builds/<SHA>/builds-local.json` : compte rendu `executor: eas-local`, contrôles, tentatives et provenance des artefacts.
+- `.git/unsaid-builds/<SHA>/local/<android|ios>/<tentative-UUID>/app.apk` ou `app.tar.gz` : binaires avec taille, SHA-256 et manifeste vérifiés.
+- `.git/unsaid-builds/<SHA>/validation.json` : vérification sans compilation.
+- `.git/unsaid-builds/<SHA>/builds.json` : anciens/nouveaux résultats cloud d’intégration, séparés du local. Un candidat cloud utilise `candidate-builds-cloud.json`.
+
+Le script affiche le chemin exact des rapports ; un worktree utilise aussi le répertoire Git commun. Les artefacts locaux n’ont pas de lien de téléchargement Expo : il faut ouvrir/copier le fichier indiqué dans le rapport. Les rapports cloud conservent leurs liens EAS.
+
+## Préparer le Mac
+
+Node **22**, Corepack/pnpm du lockfile, Python 3 et une session Expo autorisée (ou `EXPO_TOKEN` dans l’environnement privé) sont nécessaires. Il faut aussi les outils natifs :
+
+- Android : JDK17, SDK/NDK/CMake correspondant à la version React Native verrouillée, `ANDROID_HOME` (et éventuellement `ANDROID_SDK_ROOT` identique), `aapt2` et `apksigner` dans `build-tools`.
+- iOS : Xcode et son SDK Simulator, CocoaPods, fastlane, environnement Ruby et `DEVELOPER_DIR` corrects. Le lanceur vérifie leur disponibilité ; il ne les installe pas.
+
+Les versions `node`, `ndk`, `fastlane`, `cocoapods` et `image` de `eas.json` ne sélectionnent pas ces outils en mode local. Le chemin préparé sur le Mac peut être chargé depuis un fichier privé, par exemple `source ~/.codex/tmp/unsaid/v3/local-toolchain/env.sh`. Ce fichier de machine ne fait pas partie du dépôt. Pour le Mac 8 Go, la préparation limite Gradle à 2 workers, sans daemon ni compilation parallèle, JVM 2 Go/Kotlin 768 Mo, CMake 2 jobs et `GYM_XCARGS='-jobs 2'`. Le lanceur ne compile jamais les deux plateformes simultanément. [Prérequis et limitations officiels](https://docs.expo.dev/build-reference/local-builds/).
+
+Après installation des outils, le préflight demande **20 Gio libres pour Android** et **15 Gio pour iOS**, avant les dépendances puis avant chaque nouvelle compilation. Ce sont des marges opératoires prudentes pour cette machine, pas des minima officiels Expo ni une garantie d’absence d’OOM. Pendant la compilation, un contrôle toutes les 5 secondes interrompt le groupe de processus si le volume des artefacts descend sous 4 Gio ou ne peut plus être contrôlé. Les sources temporaires sont nettoyées ensuite ; les artefacts et preuves déjà conservés ne sont pas supprimés. Mesurer le premier pic réel avant de revoir ces marges.
+
+La signature Android utilise uniquement les identifiants EAS existants (`credentialsSource: remote`, `--freeze-credentials`). Aucun keystore, jeton ou secret n’est écrit dans les fichiers suivis. Les sorties brutes de compilation ne sont ni affichées ni archivées : le lanceur ne retient que des phases connues, le code de sortie et les métadonnées autorisées. Le répertoire temporaire EAS peut contenir des identifiants de signature ; il est supprimé et sa disparition vérifiée après chaque tentative. Ne pas activer les journaux de débogage EAS ni conserver un workdir de signature pour partager une erreur.
 
 ## Après chaque merge
 
-Depuis la racine du dépôt, avec Node 22, Corepack et une session Expo autorisée sur `merh` (ou `EXPO_TOKEN` dans l’environnement, jamais dans Git) :
+Depuis la racine, après vérification de la fusion dans `origin/v3/base` et chargement des outils locaux :
 
 ```sh
-pnpm build:integration
+corepack pnpm build:integration
 ```
 
-Le script :
+Le script vérifie `origin` (`edm-r/Unsaid`), récupère la branche distante et crée un checkout temporaire détaché. `--commit <SHA-complet>` fixe une révision qui doit appartenir à cette branche GitHub. L’installation `--frozen-lockfile`, `lint`, `typecheck` et `test` s’exécutent avant toute compilation, y compris lors d’une reprise. Un contrôle échoué, un checkout modifié ou un HEAD différent bloque le build.
 
-1. Vérifie `origin` (`edm-r/Unsaid`) et récupère `origin/v3/base`.
-2. Crée un checkout temporaire détaché sur son SHA exact ; les changements locaux en cours n’y entrent pas.
-3. Installe le lockfile pnpm avec `--frozen-lockfile`, lance `lint`, `typecheck` et `test` sur les workspaces.
-4. Refuse les builds si un contrôle échoue ou modifie des fichiers suivis/non ignorés du checkout.
-5. Vérifie l’identité du projet EAS, le format APK et le mode iOS Simulator, puis soumet chaque plateforme depuis `apps/mobile`.
-6. Réutilise les builds du même SHA et profil déjà réussis ou en cours, suit leurs résultats et écrit les liens EAS et téléchargements dans le rapport.
-7. Supprime son checkout temporaire. Un verrou empêche deux exécutions simultanées depuis le même dépôt.
+Les commandes EAS sont lancées depuis `apps/mobile`. Le profil doit toujours produire APK + Simulator, avec la même identité, la signature distante et l’URL HTTPS de staging. Les variables appelantes `EXPO_PUBLIC_*` et `EAS_*` sont retirées pour empêcher un changement du commit, de l’API ou le saut de la compilation native. `EXPO_TOKEN` reste transmis sans être affiché. Le hook `eas-build-post-install` compile les contrats dans l’archive locale comme dans le cloud.
 
-Les rapports sont conservés dans le répertoire Git commun : `.git/unsaid-builds/<SHA>/builds.json` pour les builds, `validation.json` pour une vérification seule. Le script affiche leur chemin exact, y compris lorsqu’il est lancé depuis un worktree.
+Une plateforme devient `FINISHED` **locale** seulement après un processus réussi (code 0) et un artefact vérifié : signature et empreinte SHA-256 du certificat Android, refus du HTTP en clair dans son manifeste, ou identité/version/plist/ATS et plateforme Mach-O Simulator pour iOS. L’archive iOS est lue sans extraction, avec rejet des chemins absolus, traversées et liens externes. Le hash de l’exécutable est aussi conservé. Un nouveau `networkSecurityConfig` Android exige un audit explicite avant acceptation, car il peut remplacer la politique du manifeste. Les versions effectives Node/EAS et, pour iOS, Xcode/build, SDK Simulator, CocoaPods, fastlane et Ruby sont enregistrées sans recopier leurs sorties brutes. Ce statut local ne prétend pas être un résultat de compilation cloud.
 
-Lancer une vérification de branche déjà publiée, sans compilation EAS :
+Le statut global `finished` exige les **deux artefacts revérifiés**. Un succès d’une seule plateforme donne `partial`, jamais une livraison complète. Le verrou du dépôt interdit deux lanceurs simultanés. Le checkout temporaire est supprimé à la fin.
+
+## Candidat, reprise et cloud explicite
+
+Vérifier une branche publiée sans compilation :
 
 ```sh
-node scripts/build-integration.mjs --check-only --ref codex/v3-00-infrastructure
+node scripts/build-integration.mjs --check-only --ref codex/v3-02-notes-privees
 ```
 
-`--commit <SHA-complet>` fixe une révision précise, qui doit appartenir à la branche distante sélectionnée. Les builds restent limités à `v3/base`. Une relance reprend le suivi d’un build actif ; après examen d’un build échoué/annulé, `--retry-failed` autorise une nouvelle compilation de cette plateforme. Après 180 minutes d’attente, les builds EAS continuent et une relance permet de reprendre leur suivi.
+Compiler avant fusion une révision explicitement choisie, en remplaçant `<SHA-complet>` :
+
+```sh
+node scripts/build-integration.mjs --candidate --ref codex/v3-02-notes-privees --commit <SHA-complet>
+```
+
+Compiler/reprendre seulement iOS (la même option existe pour Android) :
+
+```sh
+node scripts/build-integration.mjs --candidate --ref codex/v3-02-notes-privees --commit <SHA-complet> --platform ios
+```
+
+Les options possibles sont `--platform all|android|ios` et `--mode local|cloud`. Une plateforme sélectionnée est construite ou réutilisée ; un artefact local de l’autre plateforme, déjà marqué réussi, est également revérifié avant de déclarer l’ensemble terminé.
+
+Une relance réutilise uniquement un artefact dont le rapport complet existait avant l’arrêt, avec même SHA Git, même configuration, même taille/hash et même manifeste natif. Un fichier manquant, modifié, une tentative échouée/interrompue, ou un simple export JavaScript ne valent pas succès. Après diagnostic, `--retry-failed` autorise une nouvelle tentative dans un nouveau dossier ; les précédents artefacts restent conservés. Un rapport appartenant à une autre révision/configuration est refusé. Si un verrou subsiste après un arrêt brutal, vérifier le PID et l’absence de compilation encore active avant de le retirer.
+
+Le cloud ne revient jamais automatiquement en secours. Une sélection explicite, une fois quota et autorisation disponibles :
+
+```sh
+corepack pnpm build:integration --mode cloud
+```
+
+Ce mode retrouve les builds EAS du même commit/profil et reprend leur suivi sans doublon. Il exige `FINISHED` et un artefact pour chaque plateforme. Un échec/annulation exige `--retry-failed` après examen. Après 180 minutes, le suivi s’arrête mais les tâches cloud continuent ; relancer reprend leur suivi. Aucun changement d’abonnement n’est effectué.
+
+La mise en place de ce lanceur et ses tests unitaires ne constituent pas la première compilation native locale : cette preuve doit venir des résultats réels et de l’installation des binaires. Un repack de test ne remplace pas une compilation complète après merge.
 
 ## Vérifications complémentaires et limites
 
@@ -42,7 +86,7 @@ La PR #13 a été fusionnée dans `v3/base` au commit `12160e78c17ffc00a8323df6e
 
 Les tests d’intégration backend s’exécutent uniquement sur AWS, sur des données isolées. Les tests natifs Android/iOS, le contrôle Figma et les capacités réelles des appareils restent des conditions préalables à la fusion de chaque parcours. Un rapport de build réussi ne vaut pas validation métier ou visuelle.
 
-Le quota GitHub Actions étant épuisé, le lancement après merge reste assuré par l’agent ou l’opérateur avec le script. Aucun workflow automatique concurrent ne doit être activé pendant cette période. Sans invocation du script, une fusion seule ne démarre pas EAS.
+Le quota GitHub Actions étant épuisé, le lancement après merge reste assuré par l’agent ou l’opérateur avec le script. Aucun workflow automatique concurrent ne doit être activé pendant cette période. Sans invocation du script, une fusion seule ne démarre aucune compilation.
 
 Lors de la validation de la fondation (`607b7e9`), EAS indique le numéro iOS `28`, mais l’archive Simulator contient `CFBundleVersion=1`. L’identité du binaire a donc été vérifiée par son ID de build, son SHA, sa version `3.0.0`, son identifiant de bundle et sa configuration ATS effective, puis par installation et navigation natives. Cet écart reste consigné ; la future livraison sur iPhone/App Store devra vérifier ses numéros natifs avant publication.
 
@@ -50,7 +94,7 @@ Sources : [Expo et les monorepos](https://docs.expo.dev/guides/monorepos/), [EAS
 
 ## Compilation du paquet partagé sur EAS
 
-Le paquet `@unsaid/contracts` expose sa source TypeScript pour le bundle React Native et `dist/index.js` pour les consommateurs serveur. Expo Router SDK58 construit également un manifeste serveur pendant `EAGER_BUNDLE`, y compris pour Android et iOS. Le répertoire `dist` étant généré et exclu de Git, chaque build cloud doit le compiler explicitement après installation.
+Le paquet `@unsaid/contracts` expose sa source TypeScript pour le bundle React Native et `dist/index.js` pour les consommateurs serveur. Expo Router SDK58 construit également un manifeste serveur pendant `EAGER_BUNDLE`, y compris pour Android et iOS. Le répertoire `dist` étant généré et exclu de Git, chaque build EAS, local ou cloud, doit le compiler explicitement après installation.
 
 Le script mobile `eas-build-post-install` exécute `corepack pnpm --filter @unsaid/contracts build` avant le bundling EAS. Il ne déploie aucun service et ne démarre aucun conteneur. Les vérifications locales compilent aussi les contrats, mais leurs fichiers générés ne sont pas une preuve que l’archive cloud en dispose.
 
@@ -64,4 +108,4 @@ Sur le Mac de validation, Xcode 27.1 utilise **Device Hub**, installé dans `/Ap
 
 Ouvrir Device Hub et sélectionner l’iPhone 17 Pro **iOS 26.4.1**, identifiant `F269C908-AA36-4795-A0DB-98C5F5DB7633`, utilisé pour le parcours 01. Un autre iPhone 17 Pro sous iOS 26.0 existe sur ce Mac ; le nom seul ne suffit pas à sélectionner le bon appareil. Le bouton « Show in Device Hub » ouvre la liste depuis une fenêtre compacte.
 
-Référence Apple : [Device Hub dans Xcode 27](https://developer.apple.com/videos/play/wwdc2026/260/). Cette distinction concerne l’affichage local des essais, pas la compilation : les binaires de l’application restent construits sur EAS.
+Référence Apple : [Device Hub dans Xcode 27](https://developer.apple.com/videos/play/wwdc2026/260/). Cette distinction concerne l’affichage des essais ; elle ne change pas le choix explicite de compilation locale ou cloud.

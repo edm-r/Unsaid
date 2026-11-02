@@ -219,6 +219,18 @@ describe('real authentication and couple persistence', () => {
     expect(row.codeDigest).not.toBe(results[0]!.invitation!.code);
     expect(row.codeEnvelope).not.toContain(`"code":"${results[0]!.invitation!.code}"`);
     await expect(couples.accept(user.userId, results[0]!.invitation!.code, randomUUID())).rejects.toMatchObject({ code: 'SELF_INVITATION' });
+
+    let absentCode = config.crypto.invitationCode();
+    while (await db.client.invitation.count({ where: { codeDigest: config.crypto.digest('invitation-code', absentCode) } })) {
+      absentCode = config.crypto.invitationCode();
+    }
+    const absentKey = randomUUID();
+    const absent = await request(app.getHttpServer()).post('/v1/couple/invitations/accept')
+      .set('Authorization', `Bearer ${user.accessToken}`).set('Idempotency-Key', absentKey)
+      .send({ code: absentCode }).expect(404);
+    expect(absent.body.error.code).toBe('INVITATION_UNAVAILABLE');
+    expect(await db.client.membership.count({ where: { userId: user.userId } })).toBe(0);
+    expect(await db.client.idempotencyRecord.count({ where: { scope: `invitation-accept:${user.userId}`, key: absentKey } })).toBe(0);
   });
 
   it('allows only one recipient to consume a code and clears both pending invitations', async () => {
@@ -228,6 +240,8 @@ describe('real authentication and couple persistence', () => {
     await couples.generate(c.userId, randomUUID());
     const results = await Promise.allSettled([couples.accept(b.userId, code, randomUUID()), couples.accept(c.userId, code, randomUUID())]);
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.find((result) => result.status === 'rejected');
+    if (rejected?.status === 'rejected') expectDomain(rejected.reason, 'INVITATION_UNAVAILABLE');
     const owner = await couples.read(a.userId);
     expect(owner.gate).toBe('NICKNAME_REQUIRED');
     expect(owner.invitation).toBeNull();
@@ -236,6 +250,31 @@ describe('real authentication and couple persistence', () => {
     expect((await couples.read(winner)).invitation).toBeNull();
     expect(await db.client.invitation.count({ where: { ownerId: { in: [a.userId, winner] }, codeEnvelope: { not: null } } })).toBe(0);
     await expect(couples.generate(a.userId, randomUUID())).rejects.toMatchObject({ code: 'ALREADY_LINKED' });
+
+    const winnerSession = winner === b.userId ? b : c;
+    const loser = winner === b.userId ? c : b;
+    const remainingInvitation = (await couples.read(loser.userId)).invitation;
+    expect(remainingInvitation).not.toBeNull();
+    const participants = [a.userId, b.userId, c.userId];
+    const persistedState = async () => ({
+      users: await db.client.user.findMany({ where: { id: { in: participants } }, select: { id: true, version: true }, orderBy: { id: 'asc' } }),
+      memberships: await db.client.membership.findMany({ where: { userId: { in: participants } }, select: { userId: true, coupleId: true, endedAt: true }, orderBy: { userId: 'asc' } }),
+      couples: await db.client.couple.findMany({ where: { memberships: { some: { userId: { in: participants } } } }, select: { id: true, status: true, version: true }, orderBy: { id: 'asc' } }),
+      invitations: await db.client.invitation.findMany({ where: { ownerId: { in: participants } }, select: { ownerId: true, consumedAt: true, revokedAt: true, coupleId: true }, orderBy: { ownerId: 'asc' } }),
+      acceptances: await db.client.idempotencyRecord.count({ where: { scope: { in: participants.map((id) => `invitation-accept:${id}`) } } }),
+    });
+    const before = await persistedState();
+    const consumed = await request(app.getHttpServer()).post('/v1/couple/invitations/accept')
+      .set('Authorization', `Bearer ${loser.accessToken}`).set('Idempotency-Key', randomUUID())
+      .send({ code }).expect(404);
+    expect(consumed.body.error.code).toBe('INVITATION_UNAVAILABLE');
+    expect(await persistedState()).toEqual(before);
+
+    const alreadyLinked = await request(app.getHttpServer()).post('/v1/couple/invitations/accept')
+      .set('Authorization', `Bearer ${winnerSession.accessToken}`).set('Idempotency-Key', randomUUID())
+      .send({ code: remainingInvitation!.code }).expect(409);
+    expect(alreadyLinked.body.error.code).toBe('ALREADY_LINKED');
+    expect(await persistedState()).toEqual(before);
   });
 
   it('resolves reciprocal simultaneous invitations as one relationship without replacing partners', async () => {

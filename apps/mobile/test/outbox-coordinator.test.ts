@@ -84,6 +84,28 @@ test('keeps an offline deposit durable without sending, and never presents a fai
   expect(f.coordinator.snapshot().pendingNotes).toHaveLength(1);
 });
 
+test('a committed deposit remains successful when subsequent SQLite reads fail', async () => {
+  const f = await setup();
+  await f.coordinator.enqueueNote('First durable note', operationId());
+  const list = jest.spyOn(f.storage(), 'list').mockRejectedValue(new OutboxStorageError('STORAGE_UNAVAILABLE'));
+  await expect(f.coordinator.enqueueNote('Second durable note', operationId(2))).resolves.toBeUndefined();
+  expect(list).not.toHaveBeenCalled();
+  expect(f.database.prepare('SELECT operationId, content, state FROM outbox ORDER BY localOrder').all()).toEqual([
+    { operationId: operationId(), content: 'First durable note', state: 'PENDING' },
+    { operationId: operationId(2), content: 'Second durable note', state: 'PENDING' },
+  ]);
+  expect(f.coordinator.snapshot()).toMatchObject({ ready: true, pendingNotes: [
+    { operationId: operationId(), content: 'First durable note' }, { operationId: operationId(2), content: 'Second durable note' },
+  ] });
+  // Retrying the accepted local operation neither duplicates its row nor its card.
+  await expect(f.coordinator.enqueueNote('Second durable note', operationId(2))).resolves.toBeUndefined();
+  expect(f.coordinator.snapshot().pendingNotes).toHaveLength(2);
+  expect(f.database.prepare('SELECT COUNT(*) AS count FROM outbox').get()).toEqual({ count: 2 });
+  list.mockRestore();
+  f.coordinator.setEnvironment(true, true); await tick();
+  expect(f.post.mock.calls.map(([, options]) => options.key)).toEqual([operationId(), operationId(2)]);
+});
+
 test('polling identical bootstrap only persists once, while a new version writes again', async () => {
   const f = await setup();
   const save = jest.spyOn(f.storage(), 'saveBootstrap');

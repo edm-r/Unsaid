@@ -100,12 +100,19 @@ export class OutboxCoordinator {
       await this.exclusive(async () => {
         this.assert(scope, epoch);
         const store = await this.deps.storage(); this.assert(scope, epoch);
-        await store.enqueue({ operationId, accountId: scope.accountId, coupleId: scope.coupleId, content: parsed, createdAt: new Date(this.now()).toISOString() });
+        const entry = await store.enqueue({ operationId, accountId: scope.accountId, coupleId: scope.coupleId, content: parsed, createdAt: new Date(this.now()).toISOString() });
         if (!this.current(scope, epoch)) {
           // A logout/purge is ordered after this transaction. Never publish its late result.
           throw new ApiFailure('STALE_SESSION');
         }
-        await this.reload();
+        // enqueue returns only after COMMIT. A subsequent read failure must not
+        // make the editor report this durable operation as an unsuccessful save.
+        const pending: PendingNote = { operationId: entry.operationId, coupleId: entry.coupleId,
+          content: entry.content!, excerpt: noteExcerpt(entry.content!), createdAt: entry.createdAt, state: entry.state as 'PENDING' | 'SENDING' };
+        const previous = this.state.scope === scopeKey(scope) ? this.state.pendingNotes : [];
+        const pendingNotes = previous.some((note) => note.operationId === entry.operationId)
+          ? previous.map((note) => note.operationId === entry.operationId ? pending : note) : [...previous, pending];
+        this.publish({ ready: true, scope: scopeKey(scope), pendingNotes });
       });
     } catch (error) {
       if (error instanceof ApiFailure && error.code === 'STALE_SESSION') throw error;

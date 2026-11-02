@@ -1,6 +1,6 @@
 # Validation V3 — parcours 02 : dépôt privé et demande de partage
 
-État : **backend déployé et contrôles mobiles locaux réussis ; builds et validation native encore à exécuter. Parcours non fusionné.** Branche `codex/v3-02-notes-privees`, créée depuis `v3/base` à `e7b64e9a478c94a705ca880be201e91ea27e7b0a` après réussite du déploiement, des contrôles et des deux builds post-fusion du parcours 01. [PR #15 en brouillon](https://github.com/edm-r/Unsaid/pull/15).
+État : **backend déployé et contrôle du candidat GitHub réussi ; build Android en cours, build iOS refusé pour quota EAS épuisé. Validation native non exécutée et parcours non fusionné.** Branche `codex/v3-02-notes-privees`, créée depuis `v3/base` à `e7b64e9a478c94a705ca880be201e91ea27e7b0a` après réussite du déploiement, des contrôles et des deux builds post-fusion du parcours 01. [PR #15 en brouillon](https://github.com/edm-r/Unsaid/pull/15).
 
 ## Périmètre
 
@@ -56,6 +56,16 @@ Preuves opérateur privées : `journey02-deploy-c4d300d.log` et `journey02-deplo
 
 Lint et typecheck passent. **65 tests mobiles dans 14 suites** passent, dont 19 nouveaux cas couvrant cartes, cache paginé, services, éditeur et vrai navigateur Expo. Les tests avec réponses différées contrôlent le changement de session/couple et le démontage avant réponse ; le dépôt ambigu conserve son corps et sa clé ; les conflits gardent la saisie jusqu’à un rechargement explicite. Le Router réel confirme l’abandon et laisse une révocation fermer l’éditeur sans réintroduire son texte.
 
-Les exports Metro Android et iOS réussissent après la correction des contrats, produisant leurs bundles Hermes. Ils ne sont pas des APK ou applications Simulator installables. Le dernier contrôle ciblé de carte masque une ancienne erreur réseau quand le polling a confirmé la demande ; ses deux tests passent. Le contrôle global du futur checkout GitHub exact reste à exécuter avant les builds candidats.
+Les exports Metro Android et iOS réussissent après la correction des contrats, produisant leurs bundles Hermes. Ils ne sont pas des APK ou applications Simulator installables. Le dernier contrôle ciblé de carte masque une ancienne erreur réseau quand le polling a confirmé la demande ; ses deux tests passent.
 
 Les SVG originaux ont des fichiers locaux non vides, des dimensions racine conservées et des slots explicitement raccordés dans les composants. La géométrie rendue, les gestes, le clavier et les reprises sur appareils restent à valider nativement. Les fichiers `.maestro/v3-02/` décrivent ces étapes ; leur présence ne vaut pas exécution réussie.
+
+## Candidat exact et blocage iOS
+
+Le checkout isolé de la révision GitHub **`072be5a27d7dfe474864fa4e380e6933365830a1`** a réussi lint, typecheck et **202 tests** : 118 API, 65 mobiles, 13 du lanceur et 6 du configurateur Gmail. Le rapport privé `.git/unsaid-builds/072be5a27d7dfe474864fa4e380e6933365830a1/validation.json` indique `validated`, sans erreur.
+
+Cette même révision est déployée sur EC2. Les **48 intégrations sur AWS ont été réexécutées avec succès**, en 9,147 secondes ; les couches de compilation et tests unitaires backend ont été réutilisées depuis `c4d300d`, sans les présenter comme une nouvelle exécution. Migration déjà appliquée, rôle applicatif vérifié, API et worker sains ; HTTPS liveness/readiness 200 et révision exacte constatés à **04:08:28 UTC le 2 novembre 2026**. Le relevé de départ des deux comptes natifs confirme leur même couple `READY`, zéro note et zéro demande, `notesVersion=0`. Il ne contient aucun texte privé.
+
+EAS a créé le [build Android `173058a6-8e3a-4df8-b440-872cfdeef2bf`](https://expo.dev/accounts/merh/projects/Unsaid/builds/173058a6-8e3a-4df8-b440-872cfdeef2bf), encore en cours au dernier relevé. La soumission iOS a été refusée : quota mensuel Free du compte `merh` épuisé, renouvellement annoncé le **1er décembre 2026**. Aucun build iOS de ce candidat n’a été créé, aucun abonnement modifié. Le rapport candidat indique `blocked_ios_quota` ; ne pas relancer les deux plateformes et créer un doublon Android pour retenter iOS.
+
+La PR reste en brouillon jusqu’à résolution du build iOS et validation native complète. Aucune fusion ni ouverture du parcours suivant n’est autorisée par la seule réussite des tests automatiques.

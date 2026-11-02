@@ -62,9 +62,10 @@ export function NoteEditor({ coupleId, noteId, serverNow }: { coupleId: string; 
       setFinished(true); reset({ content: '' }); disablePrevention(); leave();
     });
   });
+  const showSave = loaded && content.trim().length > 0 && !unavailable && !conflict;
   return <NotesFrame editor>
     <View style={{ height: 64, paddingHorizontal: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><IconButton name="back" label="Retour" onPress={leave} /><Copy variant="small" muted>{noteId ? 'Ta note' : 'Nouvelle note'}</Copy></View>
-    {!loaded ? <View style={{ flex: 1, padding: 24, gap: 20 }}>{loadError ? <><ErrorNotice error={loadError} /><Button label="Réessayer" onPress={() => setAttempt((value) => value + 1)} /></> : <ActivityIndicator color={colors.primary} accessibilityLabel="Chargement de la note" />}</View> : <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ flexGrow: 1, paddingTop: 24, paddingHorizontal: 24, paddingBottom: 120, gap: 20 }}>
+    {!loaded ? <View style={{ flex: 1, padding: 24, gap: 20 }}>{loadError ? <><ErrorNotice error={loadError} /><Button label="Réessayer" onPress={() => setAttempt((value) => value + 1)} /></> : <ActivityIndicator color={colors.primary} accessibilityLabel="Chargement de la note" />}</View> : <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ marginBottom: showSave ? 112 : 0 }} contentContainerStyle={{ flexGrow: 1, paddingTop: 24, paddingHorizontal: 24, paddingBottom: 24, gap: 20 }}>
       <Copy variant="caption" muted>{noteDate(createdAt, true)}</Copy>
       <Controller control={form.control} name="content" render={({ field: { value, onChange, onBlur } }) => <TextInput accessibilityLabel="Texte de ta note" multiline value={value} onChangeText={onChange} onBlur={onBlur} editable={!action.busy && !uncertain && !unavailable} maxLength={NOTE_CONTENT_MAX_LENGTH} placeholder="Écris ce qui te vient…" placeholderTextColor={colors.muted} selectionColor={colors.primary} textAlignVertical="top" scrollEnabled={false} style={{ fontFamily: fontFamily.regular, fontSize: value ? 19 : 22, lineHeight: value ? 31 : 34, color: colors.text, padding: 0, minHeight: 160 }} /> } />
       {content.length >= NOTE_CONTENT_MAX_LENGTH && <Copy variant="small" muted>La limite de 10 000 caractères est atteinte.</Copy>}
@@ -73,7 +74,7 @@ export function NoteEditor({ coupleId, noteId, serverNow }: { coupleId: string; 
       {uncertain && <Copy variant="small" muted>Réessaie le même envoi pour vérifier son enregistrement sans créer de doublon.</Copy>}
       {conflict && <Button label="Recharger la note" secondary onPress={reload} />}
     </ScrollView>}
-    {loaded && content.trim().length > 0 && !unavailable && !conflict && <NoteFab label={uncertain ? 'Réessayer l’enregistrement' : noteId ? 'Enregistrer les modifications' : 'Déposer la note'} icon="noteCheck" busy={action.busy} disabled={!form.formState.isValid || (!dirty && !uncertain)} onPress={() => { void submit(); }} />}
+    {showSave && <NoteFab label={uncertain ? 'Réessayer l’enregistrement' : noteId ? 'Enregistrer les modifications' : 'Déposer la note'} icon="noteCheck" busy={action.busy} disabled={!form.formState.isValid || (!dirty && !uncertain)} onPress={() => { void submit(); }} />}
   </NotesFrame>;
 }
 

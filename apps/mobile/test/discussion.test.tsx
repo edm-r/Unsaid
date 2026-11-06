@@ -73,6 +73,16 @@ test.each(['AUTHOR', 'PARTNER'] as const)('loads the full %s text from the scope
   expect(mockRequest).toHaveBeenCalledWith(`/couples/${coupleId}/discussions/${discussionId}`);
 });
 
+test('the discussion uses the Figma Aujourd’hui separator for a note opened on the current local day', async () => {
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse(now));
+  try {
+    mockRequest.mockResolvedValue(response());
+    await renderRouter(routes, { initialUrl: route });
+    await waitFor(() => expect(screen.getByText('Aujourd’hui')).toBeVisible());
+    expect(screen.getByTestId('shared-note-content')).toBeVisible();
+  } finally { clock.mockRestore(); }
+});
+
 test('a rejected read offers a real retry and renders only its successful response', async () => {
   mockRequest.mockRejectedValueOnce(new ApiFailure('REQUEST_FAILED', 400)).mockResolvedValueOnce(response());
   await renderRouter(routes, { initialUrl: route });

@@ -20,6 +20,7 @@ name: V3 03 — Partage immédiat auteur et discussion réelle
     timeout: 25000
 - assertVisible:
     id: discussion-content
+- assertVisible: "Aujourd’hui"
 - assertNotVisible: "Enregistrer les modifications"
 - takeScreenshot: author-shared-discussion
 - tapOn: "Retour"

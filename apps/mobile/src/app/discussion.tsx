@@ -5,6 +5,7 @@ import { ApiFailure, isTemporaryFailure } from '@/api/client';
 import { useAuth, useBootstrap } from '@/auth/provider';
 import { Button, Copy, ErrorNotice, IconButton } from '@/components/unsaid/ui';
 import { NotesFrame } from '@/features/notes/chrome';
+import { useDiscussionDateLabel } from '@/features/notes/discussion-date';
 import { useDiscussion } from '@/features/notes/queries';
 import { initialOf } from '@/features/onboarding/identity';
 import { useUnsaidTheme } from '@/theme';
@@ -17,6 +18,7 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
   const leave = () => { if (router.canGoBack()) router.back(); else router.replace('/space'); };
   const unavailable = query.error instanceof ApiFailure && ['DISCUSSION_UNAVAILABLE', 'COUPLE_ACCESS_REVOKED', 'COUPLE_NOT_READY', 'SESSION_REVOKED'].includes(query.error.code);
   const discussion = unavailable ? undefined : query.data?.discussion;
+  const dateLabel = useDiscussionDateLabel(discussion?.openedAt);
   const sent = discussion?.note.ownership === 'AUTHOR';
   return <NotesFrame>
     <View style={{ minHeight: Math.max(64, avatarSize + 16), paddingHorizontal: 24, gap: 12, flexDirection: 'row', alignItems: 'center' }}>
@@ -26,7 +28,7 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
     </View>
     <ScrollView testID="discussion-content" contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 12, paddingBottom: 24, gap: 20 }}>
       {discussion ? <>
-        <Copy variant="caption" muted style={{ textAlign: 'center' }}>{new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(discussion.openedAt))}</Copy>
+        <Copy variant="caption" muted style={{ textAlign: 'center' }}>{dateLabel}</Copy>
         <View style={{ alignSelf: sent ? 'flex-end' : 'flex-start', width: '86%', borderRadius: 24, padding: 16, gap: 8, backgroundColor: sent ? colors.blush : colors.surface }}>
           <Copy variant="caption" muted>Note partagée · {new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(discussion.openedAt))}</Copy>
           <Copy testID="shared-note-content">{discussion.note.content}</Copy>

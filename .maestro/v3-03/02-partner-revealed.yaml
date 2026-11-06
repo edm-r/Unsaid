@@ -18,6 +18,7 @@ name: V3 03 — Réception partenaire sans redémarrage ni actualisation
     timeout: 25000
 - assertVisible:
     id: discussion-content
+- assertVisible: "Aujourd’hui"
 - assertNotVisible: "Texte de ta note.*"
 - takeScreenshot: partner-shared-discussion
 - tapOn: "Retour"

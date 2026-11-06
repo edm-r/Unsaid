@@ -9,7 +9,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { safeGradleFailures, remoteAndroid, ANDROID_SIGNER } from './build-android-ec2.mjs';
 
-const PROJECT_ID = '7fcb10f9-54c9-4551-9f77-5f3d1f7d3d2b';
+const PROJECT_ID = 'd4d529a7-d98a-4ddd-ab02-ea3a6ce43310';
+const PROJECT_OWNER = 'edmr';
+const PROJECT_SLUG = 'unsaid';
 const ACTIVE = new Set(['NEW', 'IN_QUEUE', 'IN_PROGRESS', 'PENDING_CANCEL']);
 const EAS = ['--yes', 'eas-cli@latest'];
 
@@ -43,7 +45,7 @@ export function options(args) {
 
 export function checkConfiguration(app, eas) {
   const preview = eas.build?.preview;
-  if (app.expo?.owner !== 'merh' || app.expo?.slug !== 'Unsaid' ||
+  if (app.expo?.owner !== PROJECT_OWNER || app.expo?.slug !== PROJECT_SLUG ||
       app.expo?.extra?.eas?.projectId !== PROJECT_ID ||
       app.expo?.android?.package !== 'com.merh.unsaid' ||
       app.expo?.ios?.bundleIdentifier !== 'com.merh.unsaid' ||
@@ -51,13 +53,21 @@ export function checkConfiguration(app, eas) {
       preview?.distribution !== 'internal' || preview?.credentialsSource !== 'remote' ||
       preview?.env?.EXPO_PUBLIC_API_URL !== 'https://13.62.247.76' ||
       preview?.extends || preview?.android?.gradleCommand || preview?.config) {
-    throw Error('Configuration attendue : @merh/Unsaid, preview APK + iOS Simulator.');
+    throw Error('Configuration attendue : @edmr/unsaid, preview APK + iOS Simulator.');
+  }
+}
+
+function assertCloudProject(build) {
+  if (build.app?.id !== PROJECT_ID || build.app?.slug !== PROJECT_SLUG ||
+      build.app?.ownerAccount?.name !== PROJECT_OWNER) {
+    throw Error('Le build EAS ne correspond pas au projet @edmr/unsaid attendu.');
   }
 }
 
 export function selectBuild(builds, platform, commit, retryFailed) {
   const matches = builds.filter(b => b.gitCommitHash === commit && b.buildProfile === 'preview' &&
     b.platform?.toLowerCase() === platform);
+  matches.forEach(assertCloudProject);
   if (platform === 'ios' && matches.some(b => b.isForIosSimulator !== true)) throw Error('Le build iOS trouvé n’est pas un build simulateur.');
   const reusable = matches.find(b => b.status === 'FINISHED' || ACTIVE.has(b.status));
   if (reusable) return reusable;
@@ -66,10 +76,12 @@ export function selectBuild(builds, platform, commit, retryFailed) {
 }
 
 function summary(build) {
+  assertCloudProject(build);
   return {
     id: build.id, platform: build.platform, status: build.status,
     commit: build.gitCommitHash,
-    page: `https://expo.dev/accounts/merh/projects/Unsaid/builds/${build.id}`,
+    projectId: PROJECT_ID, owner: PROJECT_OWNER, slug: PROJECT_SLUG,
+    page: `https://expo.dev/accounts/${PROJECT_OWNER}/projects/${PROJECT_SLUG}/builds/${build.id}`,
     download: build.artifacts?.buildUrl ?? null,
   };
 }
@@ -372,6 +384,7 @@ export async function pipeline({ run, cwd, commit, checkOnly, retryFailed, save,
       for (const [platform, build] of Object.entries(report.builds)) {
         if (!ACTIVE.has(build.status)) continue;
         const current = await eas('build:view', build.id);
+        assertCloudProject(current);
         if (current.gitCommitHash !== commit || current.platform?.toLowerCase() !== platform ||
             current.buildProfile !== 'preview' || (platform === 'ios' && current.isForIosSimulator !== true)) {
           throw Error('Le build EAS ne correspond pas au commit, profil ou simulateur suivi.');

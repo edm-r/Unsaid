@@ -1,12 +1,16 @@
 # Builds mobiles de la branche V3
 
-Le mécanisme conserve le checkout exact de GitHub, les contrôles du monorepo pnpm et le profil `preview` du projet [@merh/Unsaid](https://expo.dev/accounts/merh/projects/Unsaid/builds). Le 2 novembre 2026, le propriétaire a autorisé les compilations mobiles locales en raison du quota Expo épuisé. **Le mode local est désormais le défaut du lanceur** ; le cloud reste une option explicite. Le backend et ses tests d’intégration restent exclusivement sur AWS.
+Le mécanisme conserve le checkout exact de GitHub, les contrôles du monorepo pnpm et le profil `preview` du projet [@edmr/unsaid](https://expo.dev/accounts/edmr/projects/unsaid/builds), ID `d4d529a7-d98a-4ddd-ab02-ea3a6ce43310`. Le propriétaire a créé ce projet manuellement et l’a sélectionné le 6 novembre 2026. Il remplace la cible Expo `@merh/Unsaid` pour les nouveaux builds ; les rapports et liens historiques ci-dessous conservent leur provenance d’origine.
+
+Le 2 novembre 2026, le propriétaire a autorisé les compilations mobiles locales en raison du quota Expo épuisé. **Le mode local reste le défaut du lanceur** ; le cloud reste une option explicite. Le backend et ses tests d’intégration restent exclusivement sur AWS.
 
 ## Où sont compilés et conservés les binaires ?
 
-`corepack pnpm build:integration` utilise **EAS CLI `build --local` sur le Mac**, successivement pour Android puis iOS. Il ne soumet pas de tâche de compilation au cloud et ne consomme donc pas de crédit de build cloud. Une connexion à Expo reste nécessaire pour l’identité du projet, les versions distantes et les identifiants de signature Android gérés par EAS. Le compte reste `merh`, le profil `preview`, l’identifiant `com.merh.unsaid`. [Fonctionnement et limites des builds EAS locaux](https://docs.expo.dev/build-reference/local-builds/).
+`corepack pnpm build:integration` utilise **EAS CLI `build --local` sur le Mac**, successivement pour Android puis iOS. Il ne soumet pas de tâche de compilation au cloud et ne consomme donc pas de crédit de build cloud. Une connexion à Expo autorisée sur `edmr` reste nécessaire pour l’identité du projet, les versions distantes et les identifiants de signature Android gérés par EAS. Le profil reste `preview`, les identifiants Android et iOS restent `com.merh.unsaid`. Le changement de projet ne vaut pas rotation de clé : le certificat Android attendu reste épinglé et doit être vérifié avant compilation/installations. [Fonctionnement et limites des builds EAS locaux](https://docs.expo.dev/build-reference/local-builds/).
 
 Le résultat Android est un `.apk` signé installable sur téléphone. Le résultat iOS est une archive `.tar.gz` contenant l’application **iOS Simulator**, compilée avec Xcode sur macOS ; ce n’est pas une IPA pour iPhone physique. `preview-device` reste réservé à une adhésion Apple Developer et une signature opérationnelles. Le lanceur n’installe pas les applications sur les appareils.
+
+Le 6 novembre 2026, le propriétaire a fourni une sauvegarde privée du keystore historique et choisi son import. Le certificat a été comparé à l’empreinte épinglée avant import, puis revérifié sur les credentials `preview` par défaut du projet `edmr`. La clé et les mots de passe restent hors Git ; aucune nouvelle clé n’a été générée. Le `versionCode` distant Android a été initialisé à `46`, valeur observée sur le Samsung, afin que le prochain build auto-incrémenté puisse mettre à jour cette installation. Ces contrôles de configuration ne remplacent pas la prochaine compilation complète et l’installation de son APK.
 
 Les fichiers restent privés, hors de l’historique Git, dans le répertoire Git commun :
 
@@ -85,7 +89,7 @@ Le cloud ne revient jamais automatiquement en secours. Une sélection explicite,
 corepack pnpm build:integration --mode cloud
 ```
 
-Ce mode retrouve les builds EAS du même commit/profil et reprend leur suivi sans doublon. Il exige `FINISHED` et un artefact pour chaque plateforme. Un échec/annulation exige `--retry-failed` après examen. Après 180 minutes, le suivi s’arrête mais les tâches cloud continuent ; relancer reprend leur suivi. Aucun changement d’abonnement n’est effectué.
+Ce mode retrouve les builds EAS du même commit/profil et reprend leur suivi sans doublon. La configuration et chaque réponse de découverte/suivi doivent identifier le projet `@edmr/unsaid` et son ID exact ; un ancien projet ou une identité absente est refusé avant réutilisation et avant enregistrement d’un résultat. Il exige `FINISHED` et un artefact pour chaque plateforme. Un échec/annulation exige `--retry-failed` après examen. Après 180 minutes, le suivi s’arrête mais les tâches cloud continuent ; relancer reprend leur suivi. Aucun changement d’abonnement n’est effectué.
 
 La mise en place de ce lanceur et ses tests unitaires ne constituent pas la première compilation native locale : cette preuve doit venir des résultats réels et de l’installation des binaires. Un repack de test ne remplace pas une compilation complète après merge.
 

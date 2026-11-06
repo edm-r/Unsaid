@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Unsaid",
-    "slug": "Unsaid",
+    "slug": "unsaid",
     "version": "3.0.0",
     "orientation": "portrait",
     "icon": "./assets/brand/app-icon.png",
@@ -52,10 +52,10 @@
       "typedRoutes": true,
       "reactCompiler": true
     },
-    "owner": "merh",
+    "owner": "edmr",
     "extra": {
       "eas": {
-        "projectId": "7fcb10f9-54c9-4551-9f77-5f3d1f7d3d2b"
+        "projectId": "d4d529a7-d98a-4ddd-ab02-ea3a6ce43310"
       }
     }
   }

@@ -6,8 +6,10 @@ import { tmpdir } from 'node:os';
 import { options, checkConfiguration, selectBuild, pipeline, artifactHash, buildEnvironment, safeBuildPhases, androidMetadata, androidSigningCertificates, androidNetworkPolicy, iosToolchainVersions, checkPnpm, checkFreeSpace, createRunner } from './build-integration.mjs';
 
 const commit = 'a'.repeat(40);
+const project = { id: 'd4d529a7-d98a-4ddd-ab02-ea3a6ce43310', slug: 'unsaid', ownerAccount: { name: 'edmr' } };
 const build = (platform, status = 'FINISHED', extra = {}) => ({
   id: `${platform}-build`, platform: platform.toUpperCase(), status,
+  app: structuredClone(project),
   buildProfile: 'preview', gitCommitHash: commit,
   isForIosSimulator: platform === 'ios',
   artifacts: status === 'FINISHED' ? { buildUrl: `https://expo.dev/artifacts/eas/${platform}` } : {},
@@ -74,12 +76,18 @@ test('AWS is an explicit Android local executor with a smaller Mac budget, never
   assert.throws(() => checkFreeSpace('/unused', 'ios', disk, true, 'aws'), /minimum 12 Gio/);
 });
 
-test('the target is always the existing merh project, APK and simulator', () => {
-  const app = { expo: { owner: 'merh', slug: 'Unsaid', android: { package: 'com.merh.unsaid' }, ios: { bundleIdentifier: 'com.merh.unsaid' }, extra: { eas: { projectId: '7fcb10f9-54c9-4551-9f77-5f3d1f7d3d2b' } } } };
+test('the target is the owner-created edmr project while native application identifiers stay unchanged', () => {
+  const app = { expo: { owner: 'edmr', slug: 'unsaid', android: { package: 'com.merh.unsaid' }, ios: { bundleIdentifier: 'com.merh.unsaid' }, extra: { eas: { projectId: project.id } } } };
   const eas = { build: { preview: { android: { buildType: 'apk' }, ios: { simulator: true }, distribution: 'internal', credentialsSource: 'remote', env: { EXPO_PUBLIC_API_URL: 'https://13.62.247.76' } } } };
   checkConfiguration(app, eas);
   assert.throws(() => checkConfiguration(app, { build: { preview: { ...eas.build.preview, ios: { simulator: false } } } }));
   assert.throws(() => checkConfiguration({ expo: { owner: 'someone-else' } }, eas));
+  for (const expo of [
+    { ...app.expo, owner: 'merh', slug: 'Unsaid', extra: { eas: { projectId: '7fcb10f9-54c9-4551-9f77-5f3d1f7d3d2b' } } },
+    { ...app.expo, owner: 'merh' },
+    { ...app.expo, slug: 'Unsaid' },
+    { ...app.expo, extra: { eas: { projectId: '7fcb10f9-54c9-4551-9f77-5f3d1f7d3d2b' } } },
+  ]) assert.throws(() => checkConfiguration({ expo }, eas), /@edmr\/unsaid/);
 });
 
 test('reuses only the same platform, profile and exact commit; never a device IPA', () => {
@@ -87,6 +95,26 @@ test('reuses only the same platform, profile and exact commit; never a device IP
   assert.equal(selectBuild([build('ios'), build('android', 'FINISHED', { gitCommitHash: 'b'.repeat(40) }), right], 'android', commit), right);
   assert.equal(selectBuild([build('android', 'FINISHED', { buildProfile: 'e2e' })], 'android', commit), null);
   assert.throws(() => selectBuild([build('ios', 'FINISHED', { isForIosSimulator: false })], 'ios', commit), /simulateur/);
+});
+
+test('cloud discovery rejects a different or missing project identity before reuse or submission', async () => {
+  for (const app of [undefined, { ...project, id: '7fcb10f9-54c9-4551-9f77-5f3d1f7d3d2b' },
+    { ...project, ownerAccount: { name: 'merh' } }, { ...project, slug: 'Unsaid' }]) {
+    const h = harness({ existing: [build('android', 'FINISHED', { app }), build('ios')] });
+    await assert.rejects(h.run(), /@edmr\/unsaid/);
+    assert.equal(h.calls.filter(c => c[3] === 'build').length, 0);
+    assert.equal(h.reports.at(-1).status, 'failed');
+    assert.equal(h.reports.at(-1).builds.android, undefined);
+  }
+});
+
+test('cloud polling rejects a project change before recording a finished artifact', async () => {
+  const h = harness({ existing: [build('android'), build('ios', 'IN_QUEUE')],
+    viewedBuild: { app: { ...project, id: '7fcb10f9-54c9-4551-9f77-5f3d1f7d3d2b' } } });
+  await assert.rejects(h.run(), /@edmr\/unsaid/);
+  assert.equal(h.reports.at(-1).status, 'failed');
+  assert.equal(h.reports.at(-1).builds.ios.status, 'IN_QUEUE');
+  assert.equal(h.reports.at(-1).builds.ios.download, null);
 });
 
 test('a failed validation never submits remote builds and writes a failure report', async () => {
@@ -114,6 +142,10 @@ test('submits both platforms and waits until both artifacts are finished', async
   assert.equal(h.calls.filter(c => c[3] === 'build').length, 2);
   assert.equal(r.status, 'finished');
   assert.equal(r.builds.android.status, 'FINISHED');
+  assert.equal(r.builds.android.projectId, project.id);
+  assert.equal(r.builds.android.owner, 'edmr');
+  assert.equal(r.builds.android.slug, 'unsaid');
+  assert.equal(r.builds.android.page, 'https://expo.dev/accounts/edmr/projects/unsaid/builds/android-build');
   assert.ok(r.builds.ios.download);
 });
 

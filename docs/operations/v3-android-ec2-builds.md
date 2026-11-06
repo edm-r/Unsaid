@@ -2,6 +2,8 @@
 
 L’option `--android-executor aws` fait exécuter **EAS Build local** sur l’EC2 de staging. Le Mac valide le checkout GitHub, transmet ses objets Git, récupère l’APK et l’inspecte. Ce n’est pas un build hébergé Expo : aucun identifiant de build cloud ni statut EAS distant `FINISHED` n’est inventé. Le résultat rejoint le même `builds-local.json` que l’application iOS compilée sur le Mac.
 
+Depuis la décision du propriétaire du 6 novembre 2026, la cible Expo est `@edmr/unsaid` (`d4d529a7-d98a-4ddd-ab02-ea3a6ce43310`). Le package Android reste `com.merh.unsaid` et le certificat de signature attendu reste épinglé ; aucun nouveau keystore n’est autorisé par le seul changement de compte. Les preuves antérieures du projet `merh` restent historiques. Voir [Builds mobiles V3](v3-mobile-builds.md).
+
 ```sh
 node scripts/build-integration.mjs --platform android --android-executor aws
 # Pour un candidat publié, ajouter --candidate --ref codex/v3-02-notes-privees --commit SHA_COMPLET

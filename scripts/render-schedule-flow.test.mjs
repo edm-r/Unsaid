@@ -21,9 +21,14 @@ test('renders distinct hour/minute literal swipes and keeps the bounded scenario
   assert.match(hour, /start: "109,745"\n\s+end: "109,570"/);
   assert.match(minute, /start: "292,745"\n\s+end: "292,570"/);
   assert.match(hour, /"TIME_VALUE_LABEL":"00 heures"/); assert.match(minute, /"TIME_VALUE_LABEL":"32 minutes"/);
-  for (const helper of [hour, minute]) {
+  for (const [helper, value, preview] of [[hour, '00', 'hour'], [minute, '32', 'minute']]) {
+    assert.match(helper, new RegExp(`"TIME_VALUE":"${value}"`));
+    assert.match(helper, new RegExp(`"TIME_PREVIEW_ID":"share-time-preview-${preview}"`));
     assert.match(helper, /output.timeValueSwipes < 24/);
     assert.match(helper, /retryTapIfNoChange: false/);
+    assert.match(helper, /- assertTrue: \$\{output.timeValueFound\}/);
+    assert.match(helper, /- assertVisible:\n    id: \$\{TIME_PREVIEW_ID\}\n    text: \$\{TIME_VALUE\}/);
+    assert.doesNotMatch(helper, /visible: \$\{TIME_VALUE_LABEL\}/);
     assert.doesNotMatch(helper, /__OBSERVED|TIME_SWIPE_START|TIME_SWIPE_END/);
   }
   assert.equal(files['helpers/find-note.yaml'], sources.findNote);

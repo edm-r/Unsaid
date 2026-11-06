@@ -77,7 +77,7 @@ export function renderScheduleFlow(input, sources) {
   const files = { '04-author-confirm-schedule.yaml': flow, 'helpers/find-note.yaml': sources.findNote };
   for (const [column, name, unit] of [['HOUR', 'hour', 'heures'], ['MINUTE', 'minute', 'minutes']]) {
     let selection = replaceLine(sources.selection, '# @render-time-value-parameters',
-      `env: ${JSON.stringify({ TIME_VALUE_LABEL: `${params[column]} ${unit}` })}`);
+      `env: ${JSON.stringify({ TIME_VALUE_LABEL: `${params[column]} ${unit}`, TIME_VALUE: params[column], TIME_PREVIEW_ID: `share-time-preview-${name}` })}`);
     selection = replaceLine(selection, '# TEMPLATE ONLY — coordinates must be rendered before Maestro parses commands.',
       '# Generated selection: observed coordinates are literal before Maestro parsing.');
     selection = replaceLine(selection, '          start: "__OBSERVED_START__"', `          start: ${JSON.stringify(params[`${column}_SWIPE_START`])}`);

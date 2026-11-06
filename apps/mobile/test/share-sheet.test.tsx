@@ -118,9 +118,16 @@ test('submission rechecks the instant even before the next clock tick renders', 
 test('reopening the time picker preserves and scrolls near the selected hour and minute', async () => {
   await render(<ShareSheet {...props()} />); await press('Programmer le partage');
   await chooseTime('19', '37'); await press('Heure, 19:37');
+  expect(screen.getByTestId('share-time-preview-hour')).toHaveTextContent('19');
+  expect(screen.getByTestId('share-time-preview-minute')).toHaveTextContent('37');
   expect(screen.getByRole('radio', { name: '19 heures', checked: true })).toBeOnTheScreen();
   expect(screen.getByRole('radio', { name: '37 minutes', checked: true })).toBeOnTheScreen();
   const rowHeight = StyleSheet.flatten(screen.getByRole('radio', { name: '19 heures' }).props.style).minHeight;
   expect(screen.getByLabelText('Heures')).toHaveProp('contentOffset', { x: 0, y: 17 * rowHeight });
   expect(screen.getByLabelText('Minutes')).toHaveProp('contentOffset', { x: 0, y: 35 * rowHeight });
+  await fireEvent.press(screen.getByRole('radio', { name: '00 minutes' }));
+  expect(screen.getByTestId('share-time-preview-hour')).toHaveTextContent('19');
+  expect(screen.getByTestId('share-time-preview-minute')).toHaveTextContent('00');
+  await press('Choisir cette heure');
+  expect(screen.getByRole('button', { name: 'Heure, 19:00' })).toBeOnTheScreen();
 });

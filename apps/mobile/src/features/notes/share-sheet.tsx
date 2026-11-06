@@ -149,9 +149,9 @@ function ShareSheetContent({ onClose, onShare, onSchedule, serverNow, timeZone =
           </>}
           {step === 'time' && <>
             <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', minHeight: 64 }}>
-              <View style={{ width: 88, flexShrink: 1 }}><Copy style={{ fontSize: 38, lineHeight: 48, letterSpacing: -0.8, color: colors.primary, textAlign: 'center' }} variant="h2">{draftTime.split(':')[0]}</Copy></View>
+              <View style={{ width: 88, flexShrink: 1 }}><Copy testID="share-time-preview-hour" style={{ fontSize: 38, lineHeight: 48, letterSpacing: -0.8, color: colors.primary, textAlign: 'center' }} variant="h2">{draftTime.split(':')[0]}</Copy></View>
               <View style={{ width: 24 }}><Copy variant="h2" muted style={{ fontSize: 38, lineHeight: 48, textAlign: 'center' }}>:</Copy></View>
-              <View style={{ width: 88, flexShrink: 1 }}><Copy variant="h2" style={{ fontSize: 38, lineHeight: 48, letterSpacing: -0.8, color: colors.primary, textAlign: 'center' }}>{draftTime.split(':')[1]}</Copy></View>
+              <View style={{ width: 88, flexShrink: 1 }}><Copy testID="share-time-preview-minute" variant="h2" style={{ fontSize: 38, lineHeight: 48, letterSpacing: -0.8, color: colors.primary, textAlign: 'center' }}>{draftTime.split(':')[1]}</Copy></View>
             </View>
             <Copy variant="small" muted>Fais défiler, puis touche la valeur souhaitée.</Copy>
             <View style={{ flexDirection: 'row', gap: 12 }}>{(['Heures', 'Minutes'] as const).map((label, part) => <View key={label} style={{ flex: 1, gap: 8 }}>

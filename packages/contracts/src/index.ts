@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { countGraphemes, splitGraphemes } from 'unicode-segmenter/grapheme';
 export * from './notes.ts';
 export * from './schedule.ts';
+export * from './chat.ts';
 
 export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email());
 export const otpCodeSchema = z.string().regex(/^\d{6}$/);
@@ -69,6 +70,8 @@ export type ApiErrorCode =
   | 'NICKNAME_VERSION_CONFLICT' | 'ALREADY_LINKED' | 'SELF_INVITATION'
   | 'INVITATION_UNAVAILABLE' | 'COUPLE_NOT_READY' | 'COUPLE_ACCESS_REVOKED'
   | 'NOTE_NOT_SHAREABLE' | 'SCHEDULE_NOT_FUTURE' | 'SCHEDULE_TIME_INVALID' | 'DISCUSSION_UNAVAILABLE'
+  | 'MESSAGE_UNAVAILABLE' | 'VOICE_UPLOAD_UNAVAILABLE' | 'VOICE_UPLOAD_CONFLICT' | 'VOICE_UPLOAD_INCOMPLETE'
+  | 'VOICE_INVALID' | 'MEDIA_RANGE_INVALID'
   | 'NOTE_UNAVAILABLE' | 'NOTE_ACTION_FORBIDDEN' | 'NOTE_VERSION_CONFLICT' | 'NOTE_NOT_EDITABLE'
   | 'RATE_LIMITED' | 'SERVICE_UNAVAILABLE' | 'NOT_FOUND' | 'REQUEST_FAILED';
 export interface ApiError {

@@ -3,6 +3,7 @@ import { Injectable, type BeforeApplicationShutdown } from '@nestjs/common';
 import { Server, type Socket } from 'socket.io';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
+import { messagesChangedSchema, type MessagesChanged } from '@unsaid/contracts';
 import { AuthService } from '../auth/auth.service.js';
 import { RateLimitService } from '../auth/rate-limit.service.js';
 import { ConfigService } from '../config/config.service.js';
@@ -10,6 +11,7 @@ import { DatabaseService } from '../database/database.service.js';
 import { transaction } from '../database/transactions.js';
 import { requireNotesAccess } from '../notes/note-access.js';
 import { RedisService } from '../queue/redis.service.js';
+import { requireDiscussionAccess } from '../discussions/discussion-access.js';
 
 const credential = z.object({ accessToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/), coupleId: z.uuid() }).strict();
 export const notesChangedSchema = z.object({ coupleId: z.uuid(), version: z.number().int().nonnegative() }).strict();
@@ -53,12 +55,20 @@ export class NotesRealtimeService implements BeforeApplicationShutdown {
     });
     const subscriber = this.subscriber = this.redis.client.duplicate({ lazyConnect: true });
     const channel = `${this.config.values.queuePrefix}:notes-changed`;
+    const chatChannel = `${this.config.values.queuePrefix}:messages-changed`;
     subscriber.on('error', () => undefined);
-    subscriber.on('ready', () => { void subscriber.subscribe(channel).catch(() => undefined); });
+    subscriber.on('ready', () => { void subscriber.subscribe(channel, chatChannel).catch(() => undefined); });
     subscriber.on('message', (receivedChannel, raw) => {
-      if (receivedChannel !== channel || raw.length > 256) return;
+      if (![channel, chatChannel].includes(receivedChannel) || raw.length > 512) return;
       let decoded: unknown;
       try { decoded = JSON.parse(raw); } catch { return; }
+      if (receivedChannel === chatChannel) {
+        const event = messagesChangedSchema.safeParse(decoded);
+        if (event.success) for (const [socket, subscription] of this.subscriptions) {
+          if (subscription.coupleId === event.data.coupleId) void this.authorizedChatEmit(socket, event.data);
+        }
+        return;
+      }
       const event = notesChangedSchema.safeParse(decoded);
       if (!event.success) return;
       for (const [socket, subscription] of this.subscriptions) {
@@ -75,6 +85,23 @@ export class NotesRealtimeService implements BeforeApplicationShutdown {
         .finally(() => { this.checking = false; });
     }, 30_000);
     this.timer.unref();
+  }
+
+  private async authorizedChatEmit(socket: Socket, event: MessagesChanged) {
+    const subscription = this.subscriptions.get(socket);
+    if (!subscription || !socket.connected) return;
+    try {
+      const actor = await this.auth.authenticate(subscription.accessToken);
+      await transaction(this.database.client, async (tx) => {
+        const { discussion } = await requireDiscussionAccess(tx, actor, subscription.coupleId, event.discussionId, false);
+        if (!socket.connected || this.subscriptions.get(socket) !== subscription || BigInt(event.lastSequence) > discussion.lastSequence) return;
+        socket.emit('messages:changed', { coupleId: subscription.coupleId, discussionId: discussion.id,
+          lastSequence: discussion.lastSequence.toString() });
+      });
+    } catch {
+      // A stale message event grants no access. The regular session/couple
+      // authorizer still disconnects revoked subscriptions independently.
+    }
   }
 
   private async authorizedEmit(socket: Socket, event?: NotesChanged) {

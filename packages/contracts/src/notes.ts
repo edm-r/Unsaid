@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { splitGraphemes } from 'unicode-segmenter/grapheme';
 import { coherentSchedule } from './schedule.ts';
+import { messageSequenceSchema } from './chat.ts';
 
 // Technical limits shared with the editor, not a limit inferred from Figma.
 export const NOTE_CONTENT_MAX_LENGTH = 10_000;
@@ -70,7 +71,11 @@ export type NoteCardResponse = z.infer<typeof noteCardResponseSchema>;
 export const noteResponseSchema = z.object({ ...envelope, note: noteDetailSchema }).strict();
 export const discussionResponseSchema = z.object({ ...envelope, discussion: z.object({
   id: z.uuid(), noteId: z.uuid(), createdAt: z.iso.datetime(), openedAt: z.iso.datetime(), note: noteDetailSchema,
-}).strict() }).strict();
+  state: z.literal('OPEN').default('OPEN'), lastSequence: messageSequenceSchema.default('0'),
+}).strict() }).strict().refine(({ discussion, serverNow }) => discussion.note.visibility === 'SHARED'
+  && discussion.note.id === discussion.noteId && discussion.note.discussionId === discussion.id
+  && discussion.note.revealAt !== null && Date.parse(discussion.note.revealAt) === Date.parse(discussion.openedAt)
+  && Date.parse(discussion.openedAt) <= Date.parse(serverNow), { message: 'DISCUSSION_UNAVAILABLE' });
 export type NoteDetail = z.infer<typeof noteDetailSchema>;
 export type NoteResponse = z.infer<typeof noteResponseSchema>;
 export type DiscussionResponse = z.infer<typeof discussionResponseSchema>;

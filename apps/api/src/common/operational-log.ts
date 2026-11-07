@@ -6,7 +6,7 @@ type Event =
   | 'worker_connection_failed' | 'worker_job_failed'
   | 'redis_connection_failed' | 'http_request_failed'
   | 'mail_worker_error' | 'mail_delivery_retry'
-  | 'note_outbox_error' | 'note_outbox_delayed';
+  | 'note_outbox_error' | 'note_outbox_delayed' | 'chat_worker_error' | 'media_purge_retry';
 
 export function operationalLog(event: Event): void {
   process.stdout.write(`${JSON.stringify({ timestamp: new Date().toISOString(), event })}\n`);

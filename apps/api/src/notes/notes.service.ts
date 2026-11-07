@@ -12,12 +12,18 @@ import { requireNotesAccess } from './note-access.js';
 import { enqueueNoteChange } from './note-outbox.service.js';
 
 type Actor = AuthenticatedRequest['auth'];
+// Keep the delivered strict V3.03 wire shape readable while new native builds
+// are prepared. New clients obtain OPEN/0 from contract defaults and obtain the
+// authoritative sequence from /messages; authorization always runs on the API.
+type DiscussionWireResponse = Omit<DiscussionResponse, 'discussion'> & {
+  discussion: Omit<DiscussionResponse['discussion'], 'state' | 'lastSequence'>;
+};
 // Partial deletion must fail closed. A stale job can never reconstruct the
 // deliberately removed discussion, even if its note awaits physical cleanup.
-const availableNotes = { OR: [{ visibility: 'PRIVATE' }, { discussion: { isNot: null } }] } satisfies Prisma.NoteWhereInput;
+const availableNotes = { OR: [{ visibility: 'PRIVATE' }, { discussion: { is: { state: 'OPEN' } } }] } satisfies Prisma.NoteWhereInput;
 const metadata = {
   id: true, authorUserId: true, version: true, visibility: true, createdAt: true, updatedAt: true,
-  revealAt: true, discussion: { select: { id: true } },
+  revealAt: true, discussion: { select: { id: true, state: true } },
   shareRequest: { select: { createdAt: true } },
 } satisfies Prisma.NoteSelect;
 
@@ -33,7 +39,7 @@ export class NotesService {
 
   private async authorResponse(tx: Transaction, userId: string, coupleId: string, noteId: string): Promise<AuthorNoteResponse> {
     const note = await tx.note.findFirst({ where: { id: noteId, coupleId, authorUserId: userId }, select: { ...metadata, content: true } });
-    if (!note || (note.visibility !== 'PRIVATE' && !note.discussion)) throw new DomainError('NOTE_UNAVAILABLE', 404);
+    if (!note || (note.visibility !== 'PRIVATE' && (!note.discussion || note.discussion.state !== 'OPEN'))) throw new DomainError('NOTE_UNAVAILABLE', 404);
     const receipt = await tx.noteCreationReceipt.findFirst({ where: { noteId, authorUserId: userId }, select: { key: true } });
     const time = await now(tx);
     const card = noteCard(note, userId, time, note.content, receipt?.key) as AuthorNoteCard;
@@ -100,7 +106,7 @@ export class NotesService {
     return transaction(this.database.client, async (tx) => {
       await requireNotesAccess(tx, actor, coupleId, true);
       const note = await tx.note.findFirst({ where: { id: noteId, coupleId }, select: metadata });
-      if (!note || (note.visibility !== 'PRIVATE' && !note.discussion)) throw new DomainError('NOTE_UNAVAILABLE', 404);
+      if (!note || (note.visibility !== 'PRIVATE' && (!note.discussion || note.discussion.state !== 'OPEN'))) throw new DomainError('NOTE_UNAVAILABLE', 404);
       if (note.authorUserId !== actor.userId) throw new DomainError('NOTE_ACTION_FORBIDDEN', 403);
       await this.idempotency.run(tx, `note-update:${actor.userId}`, key, { coupleId, noteId, ...input }, async () => {
         if (note.visibility !== 'PRIVATE') throw new DomainError('NOTE_NOT_EDITABLE', 409);
@@ -118,7 +124,7 @@ export class NotesService {
     return transaction(this.database.client, async (tx) => {
       await requireNotesAccess(tx, actor, coupleId, true);
       const note = await tx.note.findFirst({ where: { id: noteId, coupleId }, select: metadata });
-      if (!note || (note.visibility !== 'PRIVATE' && !note.discussion)) throw new DomainError('NOTE_UNAVAILABLE', 404);
+      if (!note || (note.visibility !== 'PRIVATE' && (!note.discussion || note.discussion.state !== 'OPEN'))) throw new DomainError('NOTE_UNAVAILABLE', 404);
       if (note.authorUserId === actor.userId) throw new DomainError('NOTE_ACTION_FORBIDDEN', 403);
       await this.idempotency.run(tx, `note-request:${actor.userId}`, key, { coupleId, noteId }, async () => {
         if (effectiveVisibility(note, await now(tx)) === 'SHARED') throw new DomainError('NOTE_NOT_EDITABLE', 409);
@@ -140,7 +146,7 @@ export class NotesService {
 
   private async noteResponse(tx: Transaction, userId: string, coupleId: string, noteId: string): Promise<NoteResponse> {
     const note = await tx.note.findFirst({ where: { id: noteId, coupleId }, select: metadata });
-    if (!note || (note.visibility !== 'PRIVATE' && !note.discussion)) throw new DomainError('NOTE_UNAVAILABLE', 404);
+    if (!note || (note.visibility !== 'PRIVATE' && (!note.discussion || note.discussion.state !== 'OPEN'))) throw new DomainError('NOTE_UNAVAILABLE', 404);
     const time = await now(tx);
     if (note.authorUserId !== userId && effectiveVisibility(note, time) !== 'SHARED') throw new DomainError('NOTE_UNAVAILABLE', 404);
     const content = await tx.note.findUniqueOrThrow({ where: { id: noteId }, select: { content: true } });
@@ -151,12 +157,12 @@ export class NotesService {
     return { ...await this.envelope(tx, coupleId, time), note: { ...card, content: content.content } };
   }
 
-  discussion(actor: Actor, coupleId: string, discussionId: string): Promise<DiscussionResponse> {
+  discussion(actor: Actor, coupleId: string, discussionId: string): Promise<DiscussionWireResponse> {
     return transaction(this.database.client, async (tx) => {
       await requireNotesAccess(tx, actor, coupleId, false);
       const discussion = await tx.discussion.findFirst({ where: { id: discussionId, coupleId }, include: { note: { select: metadata } } });
       const time = await now(tx);
-      if (!discussion || discussion.openedAt > time || effectiveVisibility(discussion.note, time) !== 'SHARED') {
+      if (!discussion || discussion.state !== 'OPEN' || discussion.openedAt > time || effectiveVisibility(discussion.note, time) !== 'SHARED') {
         throw new DomainError('DISCUSSION_UNAVAILABLE', 404);
       }
       const response = await this.noteResponse(tx, actor.userId, coupleId, discussion.noteId);
@@ -182,7 +188,7 @@ export class NotesService {
       const note = await tx.note.findFirst({ where: { id: noteId, coupleId }, select: {
         ...metadata, sharingKey: true, sharingRequestDigest: true,
       } });
-      if (!note || (note.visibility !== 'PRIVATE' && !note.discussion)) throw new DomainError('NOTE_UNAVAILABLE', 404);
+      if (!note || (note.visibility !== 'PRIVATE' && (!note.discussion || note.discussion.state !== 'OPEN'))) throw new DomainError('NOTE_UNAVAILABLE', 404);
       if (note.authorUserId !== actor.userId) throw new DomainError('NOTE_ACTION_FORBIDDEN', 403);
       const body = { coupleId, noteId, kind, ...input };
       const digest = this.config.crypto.digest('note-sharing', JSON.stringify(body));

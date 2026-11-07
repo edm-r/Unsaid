@@ -1,0 +1,21 @@
+import { RevocationService } from '../src/auth/revocation.service.js';
+const jest = (import.meta as ImportMeta & { jest: typeof globalThis.jest }).jest;
+
+describe('active media authorizers', () => {
+  afterEach(() => jest.useRealTimers());
+  it('aborts only the revoked session immediately and releases capacity', () => {
+    const registry = new RevocationService(); let a = 0; let b = 0;
+    const closeA = registry.watch('a', async () => undefined, () => { a++; });
+    const closeB = registry.watch('b', async () => undefined, () => { b++; });
+    registry.revokeSession('a'); expect(a).toBe(1); expect(b).toBe(0);
+    closeA!(); closeB!(); registry.revokeSession('a'); expect(a).toBe(1);
+  });
+  it('fails closed on a changed scope and on an authorizer that never responds', async () => {
+    jest.useFakeTimers(); const registry = new RevocationService(); let revoked = 0; let stalled = 0;
+    const closeA = registry.watch('a', async () => { throw Error('gone'); }, () => { revoked++; });
+    const closeB = registry.watch('b', () => new Promise<void>(() => undefined), () => { stalled++; });
+    await jest.advanceTimersByTimeAsync(501); expect(revoked).toBe(1);
+    await jest.advanceTimersByTimeAsync(2000); expect(stalled).toBe(1);
+    closeA!(); closeB!();
+  });
+});

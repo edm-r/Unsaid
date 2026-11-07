@@ -9,11 +9,12 @@ import { AuthService } from './auth.service.js';
 import { IdempotencyService } from './idempotency.service.js';
 import { RateLimitService } from './rate-limit.service.js';
 import { AuthGuard } from './auth.guard.js';
+import { RevocationService } from './revocation.service.js';
 
 @Module({
   imports: [FoundationModule],
   controllers: [AuthController, CouplesController],
-  providers: [AuthConfig, AuthService, IdempotencyService, BootstrapService, CouplesService, RateLimitService, AuthGuard],
-  exports: [AuthConfig, AuthService, AuthGuard, IdempotencyService, RateLimitService, BootstrapService, CouplesService, FoundationModule],
+  providers: [AuthConfig, AuthService, IdempotencyService, BootstrapService, CouplesService, RateLimitService, AuthGuard, RevocationService],
+  exports: [AuthConfig, AuthService, AuthGuard, IdempotencyService, RateLimitService, BootstrapService, CouplesService, FoundationModule, RevocationService],
 })
 export class AuthModule {}

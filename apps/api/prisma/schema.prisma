@@ -32,6 +32,21 @@ enum NoteOutboxKind {
   REVEAL
 }
 
+enum DiscussionState {
+  OPEN
+  DELETING
+}
+enum ChatMessageKind {
+  TEXT
+  VOICE
+}
+enum VoiceUploadState {
+  UPLOADING
+  FINALIZING
+  ACCEPTED
+  ABORTED
+}
+
 model User {
   id          String       @id @default(uuid()) @db.Uuid
   email       String       @unique @db.VarChar(254)
@@ -41,6 +56,7 @@ model User {
   invitations Invitation[]
   memberships Membership[]
   noteCreationReceipts NoteCreationReceipt[]
+  messageCreationReceipts MessageCreationReceipt[]
 }
 
 model EmailAuthState {
@@ -243,8 +259,114 @@ model Discussion {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   openedAt DateTime @db.Timestamptz(3)
   outbox NoteOutbox[]
+  state DiscussionState @default(OPEN)
+  lastSequence BigInt @default(0)
+  messages ChatMessage[]
+  uploads VoiceUpload[]
+  media MediaAsset[]
+  changes DiscussionOutbox[]
   @@unique([noteId, coupleId])
   @@unique([id, coupleId])
+}
+
+model ChatMessage {
+  id String @id @default(uuid()) @db.Uuid
+  coupleId String @db.Uuid
+  discussionId String @db.Uuid
+  discussion Discussion @relation(fields: [discussionId, coupleId], references: [id, coupleId], onDelete: Cascade)
+  authorUserId String @db.Uuid
+  operationId String @db.Uuid
+  kind ChatMessageKind
+  content String? @db.Text
+  mediaAssetId String? @unique @db.Uuid
+  media MediaAsset? @relation(fields: [mediaAssetId, discussionId, coupleId], references: [id, discussionId, coupleId], onDelete: NoAction)
+  sequence BigInt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([discussionId, sequence])
+  @@unique([authorUserId, operationId])
+  @@unique([mediaAssetId, discussionId, coupleId])
+  @@index([discussionId, coupleId, sequence])
+}
+
+// No message/discussion FK: a late retry cannot resurrect a purged resource.
+model MessageCreationReceipt {
+  authorUserId String @db.Uuid
+  author User @relation(fields: [authorUserId], references: [id], onDelete: Cascade)
+  operationId String @db.Uuid
+  messageId String @unique @db.Uuid
+  requestDigest String @db.Char(64)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@id([authorUserId, operationId])
+}
+
+model VoiceUpload {
+  id String @id @default(uuid()) @db.Uuid
+  authorUserId String @db.Uuid
+  operationId String @db.Uuid
+  coupleId String @db.Uuid
+  discussionId String @db.Uuid
+  discussion Discussion @relation(fields: [discussionId, coupleId], references: [id, coupleId], onDelete: Cascade)
+  requestDigest String @db.Char(64)
+  byteSize Int
+  durationMs Int
+  sha256 String @db.Char(64)
+  state VoiceUploadState @default(UPLOADING)
+  leaseId String? @db.Uuid
+  leaseUntil DateTime? @db.Timestamptz(3)
+  assembledKey String @unique @db.VarChar(512)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  fragments MediaFragment[]
+  @@unique([authorUserId, operationId])
+  @@index([state, expiresAt])
+}
+
+model MediaFragment {
+  uploadId String @db.Uuid
+  upload VoiceUpload @relation(fields: [uploadId], references: [id], onDelete: Cascade)
+  index Int
+  byteSize Int
+  sha256 String @db.Char(64)
+  objectKey String @unique @db.VarChar(512)
+  storedAt DateTime? @db.Timestamptz(3)
+  @@id([uploadId, index])
+}
+
+model MediaAsset {
+  id String @id @default(uuid()) @db.Uuid
+  authorUserId String @db.Uuid
+  coupleId String @db.Uuid
+  discussionId String @db.Uuid
+  discussion Discussion @relation(fields: [discussionId, coupleId], references: [id, coupleId], onDelete: Cascade)
+  objectKey String @unique @db.VarChar(512)
+  byteSize Int
+  durationMs Int
+  sha256 String @db.Char(64)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  message ChatMessage?
+  @@unique([id, discussionId, coupleId])
+}
+
+// Survives resource deletion, contains only random object keys and retry state.
+model MediaPurge {
+  objectKey String @id @db.VarChar(512)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  availableAt DateTime @default(now()) @db.Timestamptz(3)
+  attempts Int @default(0)
+  @@index([availableAt])
+}
+
+model DiscussionOutbox {
+  id String @id @default(uuid()) @db.Uuid
+  coupleId String @db.Uuid
+  discussionId String @db.Uuid
+  discussion Discussion @relation(fields: [discussionId, coupleId], references: [id, coupleId], onDelete: Cascade)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  availableAt DateTime @default(now()) @db.Timestamptz(3)
+  attempts Int @default(0)
+  @@index([completedAt, availableAt])
 }
 
 // No content, recipients or credentials. PostgreSQL remains authoritative if

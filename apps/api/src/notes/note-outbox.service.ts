@@ -19,13 +19,13 @@ export class NoteOutboxService {
       // Same lock order as HTTP mutations. A queued event is not an authority.
       await tx.$queryRaw`SELECT id FROM "Couple" WHERE id = ${identity.coupleId}::uuid FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM "NoteOutbox" WHERE id = ${eventId}::uuid FOR UPDATE`;
-      const event = await tx.noteOutbox.findUnique({ where: { id: eventId }, include: { note: { select: { id: true, authorUserId: true, visibility: true, revealAt: true, updatedAt: true, discussion: { select: { id: true } } } } } });
+      const event = await tx.noteOutbox.findUnique({ where: { id: eventId }, include: { note: { select: { id: true, authorUserId: true, visibility: true, revealAt: true, updatedAt: true, discussion: { select: { id: true, state: true } } } } } });
       if (!event || event.completedAt) return null;
       const time = await now(tx);
       if (event.dueAt > time) return null;
       const couple = await tx.couple.findUnique({ where: { id: event.coupleId }, include: { memberships: true, nicknames: true } });
       const note = event.note;
-      if ((note.visibility !== 'PRIVATE' && !note.discussion) || !readyCouple(couple) || !couple.memberships.some((member) => member.userId === note.authorUserId && !member.endedAt)
+      if ((note.visibility !== 'PRIVATE' && !note.discussion) || note.discussion?.state === 'DELETING' || !readyCouple(couple) || !couple.memberships.some((member) => member.userId === note.authorUserId && !member.endedAt)
         || (event.kind === 'REVEAL' && (!note.discussion || note.discussion.id !== event.discussionId
           || !note.revealAt || note.revealAt.getTime() !== event.dueAt.getTime() || note.visibility === 'PRIVATE'))) {
         await tx.noteOutbox.update({ where: { id: event.id }, data: { completedAt: time, leaseId: null, leaseUntil: null } });

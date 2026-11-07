@@ -26,3 +26,7 @@ cleanup() {
 trap cleanup EXIT
 "${test_compose[@]}" config --quiet
 "${test_compose[@]}" up --abort-on-container-exit --exit-code-from tests
+export MEDIA_TEST_PREFIX="v3/test/${APP_REVISION:0:12}-$(cat /proc/sys/kernel/random/uuid)/"
+test_compose+=(-f "$script_dir/../compose/media-integration.yml")
+"${test_compose[@]}" config --quiet
+"${test_compose[@]}" up --abort-on-container-exit --exit-code-from tests

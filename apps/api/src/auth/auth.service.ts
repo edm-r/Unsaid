@@ -8,6 +8,7 @@ import { BootstrapService } from '../couples/bootstrap.service.js';
 import { DomainError } from '../common/domain-error.js';
 import { AuthConfig } from './auth-config.js';
 import { IdempotencyService } from './idempotency.service.js';
+import { RevocationService } from './revocation.service.js';
 
 type Failure = { ok: false; code: ApiErrorCode; status: number };
 type Issued = { ok: true; userId: string; sessionId: string; response: RefreshResponse };
@@ -16,7 +17,8 @@ const invalidOtp = (): Failure => ({ ok: false, code: 'OTP_INVALID_OR_EXPIRED', 
 @Injectable()
 export class AuthService {
   constructor(private readonly database: DatabaseService, private readonly config: AuthConfig,
-    private readonly idempotency: IdempotencyService, private readonly bootstrap: BootstrapService) {}
+    private readonly idempotency: IdempotencyService, private readonly bootstrap: BootstrapService,
+    private readonly revocation: RevocationService) {}
 
   private challengeResponse(challenge: OtpChallenge, time: Date): ChallengeResponse {
     return {
@@ -163,6 +165,7 @@ export class AuthService {
 
   async logout(sessionId: string): Promise<void> {
     await this.database.client.session.updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: new Date() } });
+    this.revocation.revokeSession(sessionId);
   }
   async revoke(refreshToken: string): Promise<void> {
     const token = await this.database.client.refreshToken.findUnique({ where: { digest: this.config.crypto.tokenHash(refreshToken) } });

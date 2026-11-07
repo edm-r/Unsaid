@@ -10,6 +10,22 @@ struct VoiceCaptureRequest: Decodable {
   var scope: VoiceScope { VoiceScope(accountId: accountId, coupleId: coupleId, discussionId: discussionId) }
 }
 
+// BEGIN CAPTURE_BUFFER_PERMIT_COMPONENT
+/// Each queued buffer owns its permit independently of the weak capture owner.
+/// In particular, dropping a cancelled capture must not destroy a semaphore
+/// whose queued callbacks have not yet returned their permits.
+final class VoiceCaptureBufferPermit {
+  private let semaphore: DispatchSemaphore
+
+  init?(_ semaphore: DispatchSemaphore) {
+    guard semaphore.wait(timeout: .now()) == .success else { return nil }
+    self.semaphore = semaphore
+  }
+
+  deinit { semaphore.signal() }
+}
+// END CAPTURE_BUFFER_PERMIT_COMPONENT
+
 /// The tap only copies bounded PCM; conversion, codec and encrypted writes run serially off the audio thread.
 final class VoiceCapture {
   let request: VoiceCaptureRequest
@@ -61,23 +77,21 @@ final class VoiceCapture {
     input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
       guard let self else { return }
       guard buffer.frameLength <= 8192, buffer.format.channelCount <= 8,
-        self.pendingBuffers.wait(timeout: .now()) == .success else { self.rejectOverrun(); return }
+        let permit = VoiceCaptureBufferPermit(self.pendingBuffers) else { self.rejectOverrun(); return }
       guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else {
-        self.pendingBuffers.signal(); self.rejectOverrun(); return
+        self.rejectOverrun(); return
       }
       copy.frameLength = buffer.frameLength
       let source = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
       let destination = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
       for index in 0..<source.count {
         guard let from = source[index].mData, let to = destination[index].mData else {
-          self.pendingBuffers.signal(); self.rejectOverrun(); return
+          self.rejectOverrun(); return
         }
         memcpy(to, from, Int(source[index].mDataByteSize))
       }
-      self.queue.async { [weak self] in
-        guard let self else { return }
-        defer { self.pendingBuffers.signal() }
-        self.consume(copy)
+      self.queue.async { [weak self, permit] in
+        withExtendedLifetime(permit) { self?.consume(copy) }
       }
     }
     tapped = true

@@ -14,7 +14,7 @@ import { getOutboxStorage } from '@/features/outbox/storage-native';
 import { applyNote, clearPrivateNoteQueries, filterDiscussionCards, notesKey, type NotesData } from '@/features/notes/data';
 import { OutboxProvider } from '@/features/outbox/provider';
 import { applyMessage, messagesKey, type MessagesData } from '@/features/discussions/data';
-import { readVoiceRangeAsync, removeVoiceAsync, purgeVoiceScopeAsync, listDurableVoicesAsync } from '@/features/discussions/voice-native';
+import { readVoiceRangeAsync, removeVoiceAsync, removeAcknowledgedVoiceAsync, purgeVoiceScopeAsync, listDurableVoicesAsync } from '@/features/discussions/voice-native';
 
 export const transport = createTransport(process.env.EXPO_PUBLIC_API_URL ?? 'https://13.62.247.76');
 // Use the actual API, not Wi-Fi association or an unrelated Internet endpoint.
@@ -85,7 +85,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         }
       }
     },
-    voice: { readRange: readVoiceRangeAsync, remove: removeVoiceAsync, purgeScope: purgeVoiceScopeAsync, listDurable: listDurableVoicesAsync },
+    voice: { readRange: readVoiceRangeAsync, remove: removeVoiceAsync, removeAcknowledged: removeAcknowledgedVoiceAsync, purgeScope: purgeVoiceScopeAsync, listDurable: listDurableVoicesAsync },
     confirmedMessage: async (result, scope, isCurrent) => {
       const key = messagesKey(scope.generation, scope.coupleId, result.discussionId);
       await client.cancelQueries({ queryKey: key });

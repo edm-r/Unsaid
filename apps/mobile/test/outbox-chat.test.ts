@@ -16,7 +16,7 @@ const known=(id=discussionId):DiscussionResponse=>({coupleId,version:1,serverNow
 const voice=():DurableVoice=>({accountId,coupleId,discussionId,operationId:operation(),token:'a'.repeat(64),mime:'audio/ogg',codec:'opus',channels:1,byteSize:4,durationMs:100,sha256:'b'.repeat(64),chunks:[{index:0,byteSize:4,sha256:'b'.repeat(64)}]});
 function deferred<T>() { let resolve!:(value:T)=>void,reject!:(error:unknown)=>void;const promise=new Promise<T>((yes,no)=>{resolve=yes;reject=no;});return{promise,resolve,reject}; }
 const fixtures:{database:DatabaseSync;coordinator:OutboxCoordinator}[]=[];
-async function setup(options?:{listDurable:()=>Promise<DurableVoice[]>}){
+async function setup(options?:{listDurable?:()=>Promise<DurableVoice[]>;removeAcknowledged?:(scope:unknown,token:string)=>Promise<boolean>}){
  const database=new DatabaseSync(':memory:');const adapter:OutboxDatabase={execAsync:async sql=>{database.exec(sql);},runAsync:async(sql,...args)=>database.prepare(sql).run(...args),getFirstAsync:async<T,>(sql:string,...args:(string|number|null)[])=>(database.prepare(sql).get(...args)as T|undefined)??null,getAllAsync:async<T,>(sql:string,...args:(string|number|null)[])=>database.prepare(sql).all(...args)as T[],closeAsync:async()=>undefined};
  const storage=new SqliteOutboxStorage(async()=>adapter);let state:Bootstrap|undefined=bootstrap;let next=100,sequence=0;
  const message=(id:string,key:string,content:string):MessageResponse=>({coupleId,discussionId:id,serverNow:stamp(),lastSequence:String(++sequence),message:{id:operation(++next),discussionId:id,authorUserId:accountId,ownership:'AUTHOR',operationId:key,kind:'TEXT',content,sequence:String(sequence),createdAt:stamp()}});
@@ -95,6 +95,44 @@ test.each((['COUPLE_ACCESS_REVOKED','COUPLE_NOT_READY'] as const).flatMap(code=>
 
 function upload(message:ChatMessage|null=null,missing=[0]):VoiceUploadResponse{return{coupleId,discussionId,serverNow:stamp(),lastSequence:message?.sequence??'0',upload:{id:'88888888-8888-4888-8888-888888888888',operationId:operation(),status:message?'ACCEPTED':'UPLOADING',missingChunks:missing,message}};}
 function voiceMessage():ChatMessage{return{id:operation(98),discussionId,authorUserId:accountId,ownership:'AUTHOR',operationId:operation(),kind:'VOICE',sequence:'1',createdAt:stamp(),voice:{id:operation(97),contentType:'audio/ogg',codec:'opus',channels:1,byteSize:4,durationMs:100,sha256:'b'.repeat(64)}};}
+
+test('an ACK keeps a playing local voice and its durable cleanup job without blocking later sends',async()=>{
+ const removeAcknowledged=jest.fn(async()=>false);const f=await setup({removeAcknowledged});
+ await f.coordinator.enqueueVoice(discussionId,voice());
+ const canonical=voiceMessage();
+ await f.coordinator.reconcileMessages([canonical],f.coordinator.scope()!);
+ expect(f.remove).not.toHaveBeenCalled();expect(removeAcknowledged).toHaveBeenCalled();
+ expect(await f.storage.listVoiceCleanup(accountId)).toHaveLength(1);
+ expect(f.coordinator.snapshot().pendingMessages).toEqual([]);
+ await f.coordinator.enqueueText(discussionId,'After ACK',operation(2));
+ f.coordinator.setEnvironment(true,true);await tick(20);
+ expect(f.post).toHaveBeenCalledTimes(1);
+ expect((await f.storage.list(accountId)).find(row=>row.operationId===operation(2))?.state).toBe('ACKNOWLEDGED');
+ removeAcknowledged.mockResolvedValue(true);
+ await f.coordinator.cleanupVoiceFiles();
+ expect(await f.storage.listVoiceCleanup(accountId)).toEqual([]);
+ expect(f.remove).not.toHaveBeenCalled();
+});
+
+test('recovery of an acknowledged voice in use stays ready and never resends it',async()=>{
+ const removeAcknowledged=jest.fn(async()=>false);let durable:DurableVoice[]=[];
+ const f=await setup({removeAcknowledged,listDurable:async()=>durable});
+ await f.coordinator.enqueueVoice(discussionId,voice());
+ await f.coordinator.reconcileMessages([voiceMessage()],f.coordinator.scope()!);
+ durable=[voice()];await f.coordinator.scopeChanged();
+ expect(f.coordinator.snapshot().ready).toBe(true);expect(f.coordinator.snapshot().failure).toBeNull();
+ expect(f.coordinator.snapshot().pendingMessages).toEqual([]);
+ expect(await f.storage.listVoiceCleanup(accountId)).toHaveLength(1);
+ expect(f.post).not.toHaveBeenCalled();expect(f.remove).not.toHaveBeenCalled();
+});
+
+test('a failed voice still uses forced cleanup instead of the ACK playback exemption',async()=>{
+ const removeAcknowledged=jest.fn(async()=>false);const f=await setup({removeAcknowledged});
+ await f.coordinator.enqueueVoice(discussionId,voice());await f.storage.markFailed(operation(),'DISCUSSION_UNAVAILABLE');
+ await f.coordinator.cleanupVoiceFiles();
+ expect(f.remove).toHaveBeenCalledTimes(1);expect(removeAcknowledged).not.toHaveBeenCalled();
+ expect(await f.storage.listVoiceCleanup(accountId)).toEqual([]);
+});
 
 test('a slow voice cannot be overtaken by text in its lane while another discussion advances independently',async()=>{
  const f=await setup(),range=deferred<{base64:string;byteSize:number;sha256:string}>(),events:string[]=[];f.readRange.mockReturnValue(range.promise);

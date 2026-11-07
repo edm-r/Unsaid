@@ -21,10 +21,14 @@ export function useVoicePlayer(coupleId: string, discussionId: string) {
   const current = useRef(scope);
   useLayoutEffect(() => { current.current = scope; });
   const available = () => live.current && current.current.isCurrent() && outbox.allowsDiscussion(discussionId);
+  const release = async (playbackId: string) => {
+    await stopVoiceAsync(playbackId).catch(() => undefined);
+    await outbox.cleanupVoiceFiles().catch(() => undefined);
+  };
   const stop = async () => {
     const previous = active.current; active.current = null;
     if (live.current) { setState(null); setMessageId(null); }
-    if (previous) await stopVoiceAsync(previous.playbackId).catch(() => undefined);
+    if (previous) await release(previous.playbackId);
   };
   const start = async (request: NonNullable<typeof active.current>, renew = false) => {
     let source: VoicePlaybackSource;
@@ -45,7 +49,11 @@ export function useVoicePlayer(coupleId: string, discussionId: string) {
   const handle = (event: VoicePlaybackState) => {
     const request = active.current;
     if (!request || event.playbackId !== request.playbackId || !available()) return;
-    if (event.phase === 'finished' || event.phase === 'stopped') request.ended = true;
+    if (!request.ended && (event.phase === 'finished' || event.phase === 'stopped')) {
+      request.ended = true;
+      // Close/join the native reader before retrying its durable ACK cleanup.
+      void release(request.playbackId);
+    }
     setState(event);
     if (event.needsAuth && request.source.type === 'remote' && !request.refreshing && Date.now() - request.lastRefresh >= 30_000) {
       request.refreshing = true; request.lastRefresh = Date.now(); request.startAt = event.positionMs;

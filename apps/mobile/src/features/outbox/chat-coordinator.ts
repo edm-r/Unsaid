@@ -132,8 +132,13 @@ export class ChatOutbox {
   async cleanup(accountId: string) {
     if (!this.deps.voice) return;
     const store = await this.deps.storage();
+    const acknowledged = new Set((await store.list(accountId)).filter(row => row.state === 'ACKNOWLEDGED' && row.kind === 'SEND_VOICE').map(row => row.operationId));
     for (const row of await store.listVoiceCleanup(accountId)) {
-      await this.deps.voice.remove({ accountId: row.accountId, coupleId: row.coupleId, discussionId: row.discussionId }, row.token);
+      const scope = { accountId: row.accountId, coupleId: row.coupleId, discussionId: row.discussionId };
+      if (acknowledged.has(row.operationId) && this.deps.voice.removeAcknowledged) {
+        // A busy reader retains its durable cleanup job; it must not hold a send lane.
+        if (!await this.deps.voice.removeAcknowledged(scope, row.token)) continue;
+      } else await this.deps.voice.remove(scope, row.token);
       await store.finishVoiceCleanup(row.operationId);
     }
   }
@@ -153,7 +158,8 @@ export class ChatOutbox {
         const entries = await store.list(scope.accountId, scope.coupleId); if (!current()) return;
         const recorded = entries.find(entry => entry.operationId === voice.operationId);
         if (recorded) {
-          if (recorded.state === 'ACKNOWLEDGED' || recorded.state === 'FAILED') await adapter.remove(voice, voice.token);
+          if (recorded.state === 'ACKNOWLEDGED' && adapter.removeAcknowledged) await adapter.removeAcknowledged(voice, voice.token);
+          else if (recorded.state === 'ACKNOWLEDGED' || recorded.state === 'FAILED') await adapter.remove(voice, voice.token);
           continue;
         }
         const known = this.current(scope, revision, voice.discussionId) && await this.known(scope, voice.discussionId);

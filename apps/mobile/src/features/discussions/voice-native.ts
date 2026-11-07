@@ -29,6 +29,7 @@ type NativeVoice = {
   stopCaptureAsync(captureId: string, commit: boolean): Promise<string | null>;
   readRangeAsync(scope: string, token: string, offset: number, length: number): Promise<VoiceRange>;
   removeAsync(scope: string, token: string): Promise<void>;
+  removeAcknowledgedAsync(scope: string, token: string): Promise<boolean>;
   purgeScopeAsync(scope: string): Promise<void>;
   listDurableAsync(scope: string): Promise<string>;
   playAsync(request: string): Promise<void>;
@@ -141,6 +142,14 @@ export async function removeVoiceAsync(scope: VoiceScope, token: string): Promis
 export async function purgeVoiceScopeAsync(scope: VoicePurgeScope): Promise<void> {
   validateVoiceScope(scope, false);
   await invoke(() => native().purgeScopeAsync(JSON.stringify(scope)), 'VOICE_LOCAL_STORAGE_FAILED');
+}
+
+export async function removeAcknowledgedVoiceAsync(scope: VoiceScope, token: string): Promise<boolean> {
+  validateVoiceScope(scope);
+  if (!tokenPattern.test(token)) return invalid();
+  const removed = await invoke(() => native().removeAcknowledgedAsync(JSON.stringify(scope), token), 'VOICE_LOCAL_STORAGE_FAILED');
+  if (typeof removed !== 'boolean') return invalid();
+  return removed;
 }
 
 export async function listDurableVoicesAsync(scope: VoicePurgeScope): Promise<DurableVoice[]> {

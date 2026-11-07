@@ -75,6 +75,11 @@ class UnsaidVoiceModule:Module() {
       if(active!=null && active.scope==scope && active.request.getJSONObject("source").optString("token")==token){active.stop();active.awaitStopped();if(player===active)player=null}
       store().remove(scope,token);null
     }}
+    AsyncFunction("removeAcknowledgedAsync"){json:String,token:String,promise:Promise->respond(promise) {
+      val scope=VoiceScope.parse(JSONObject(json));val active=player
+      if(active!=null && !active.isFinished && active.scope==scope && active.request.getJSONObject("source").optString("type")=="local" && active.request.getJSONObject("source").optString("token")==token)false
+      else{store().remove(scope,token);true}
+    }}
     AsyncFunction("purgeScopeAsync"){json:String,promise:Promise->respond(promise) {
       val scope=VoicePurge.parse(JSONObject(json))
       synchronized(lock){val identity=listOfNotNull(scope.accountId,scope.coupleId,scope.discussionId).joinToString(":");versions[identity]=(versions[identity]?:0)+1}

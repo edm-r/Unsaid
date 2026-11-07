@@ -207,6 +207,12 @@ final class VoicePlayback {
   private var duration: Int64 = 0
   private var pending = 0
 
+  var isActive: Bool {
+    condition.lock()
+    defer { condition.unlock() }
+    return active
+  }
+
   init(request: VoicePlaybackRequest, store: VoiceStore, event: @escaping ([String: Any]) -> Void) throws {
     self.request = request; self.event = event
     try request.scope.validate(); guard UUID(uuidString: request.playbackId) != nil else { throw VoiceFailure.invalid }

@@ -5,7 +5,8 @@ import type { VoicePlaybackRequest, VoicePlaybackState } from '../src/features/d
 
 const mockPlay = jest.fn(async (_request: VoicePlaybackRequest) => undefined);
 const mockSeek = jest.fn(async (_id: string, _position: number) => undefined);
-const mockStop = jest.fn(async (_id: string) => undefined);
+const mockStop = jest.fn<Promise<void>, [string]>(async (_id: string) => undefined);
+const mockCleanup = jest.fn(async () => undefined);
 let mockListener: (event: VoicePlaybackState) => void;
 const mockCredential = jest.fn(async () => 'test-memory-credential');
 jest.mock('../src/features/discussions/voice-native', () => ({
@@ -16,7 +17,7 @@ jest.mock('../src/features/discussions/voice-native', () => ({
 }));
 jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn(async () => undefined) }) }));
 jest.mock('../src/auth/provider', () => ({ useAuth: () => ({
-  snapshot: { accountId: '11111111-1111-4111-8111-111111111111' }, outbox: { allowsDiscussion: () => true },
+  snapshot: { accountId: '11111111-1111-4111-8111-111111111111' }, outbox: { allowsDiscussion: () => true, cleanupVoiceFiles: () => mockCleanup() },
 }) }));
 jest.mock('../src/features/notes/queries', () => ({ useNoteScope: () => ({
   generation: 1, isCurrent: () => true, session: { realtimeCredential: mockCredential },
@@ -26,7 +27,7 @@ const source = { type: 'remote' as const, messageId: 'message', byteSize: 8192, 
 const emit = (id: string, phase: VoicePlaybackState['phase']) => mockListener({ playbackId: id, phase,
   positionMs: phase === 'finished' ? 3000 : 1000, durationMs: 3000, needsAuth: false });
 beforeEach(() => {
-  mockPlay.mockClear(); mockSeek.mockClear(); mockStop.mockClear(); mockCredential.mockClear();
+  mockPlay.mockClear(); mockSeek.mockClear(); mockStop.mockClear(); mockCredential.mockClear();mockCleanup.mockClear();
   jest.mocked(randomUUID).mockReset().mockReturnValueOnce('11111111-1111-4111-8111-111111111111').mockReturnValueOnce('22222222-2222-4222-8222-222222222222');
 });
 
@@ -62,4 +63,18 @@ test('seek during nonterminal playback keeps the existing native reader', async 
   expect(mockSeek).toHaveBeenCalledWith(id, 1500);
   expect(mockStop).not.toHaveBeenCalled();
   await view.unmount();
+});
+
+test('terminal playback closes its native reader before retrying retained ACK cleanup', async()=>{
+ const view=await renderHook(()=>useVoicePlayer('couple','discussion'));
+ await act(async()=>view.result.current.play('message',source));
+ const id=mockPlay.mock.calls[0][0].playbackId;
+ let close!:()=>void;mockStop.mockImplementationOnce(()=>new Promise<void>(resolve=>{close=resolve;}));
+ await act(async()=>emit(id,'finished'));
+ expect(mockStop).toHaveBeenCalledWith(id);expect(mockCleanup).not.toHaveBeenCalled();
+ await act(async()=>{close();await Promise.resolve();});
+ expect(mockCleanup).toHaveBeenCalledTimes(1);
+ await act(async()=>emit(id,'stopped'));
+ expect(mockCleanup).toHaveBeenCalledTimes(1);
+ await view.unmount();
 });

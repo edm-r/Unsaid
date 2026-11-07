@@ -164,6 +164,10 @@ export class OutboxCoordinator {
     if (current) void this.chat.cleanup(current.accountId).catch(() => undefined);
     this.wake();
   }
+  async cleanupVoiceFiles(): Promise<void> {
+    const scope = this.scope();
+    if (scope) await this.chat.cleanup(scope.accountId);
+  }
   setEnvironment(online: boolean, foreground: boolean) {
     const resumed = foreground && !this.foreground;
     this.online = online; this.foreground = foreground; this.chat.environment(online, foreground);

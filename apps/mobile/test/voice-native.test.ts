@@ -1,9 +1,9 @@
 const mockNative = {
-  readRangeAsync: jest.fn(), removeAsync: jest.fn(), purgeScopeAsync: jest.fn(), listDurableAsync: jest.fn(),
+  readRangeAsync: jest.fn(), removeAsync: jest.fn(), removeAcknowledgedAsync: jest.fn(), purgeScopeAsync: jest.fn(), listDurableAsync: jest.fn(),
 };
 jest.mock('expo', () => ({ requireNativeModule: () => mockNative }));
 
-import { listDurableVoicesAsync, readVoiceRangeAsync, removeVoiceAsync } from '../src/features/discussions/voice-native';
+import { listDurableVoicesAsync, readVoiceRangeAsync, removeVoiceAsync, removeAcknowledgedVoiceAsync } from '../src/features/discussions/voice-native';
 
 const scope = {
   accountId: '11111111-1111-4111-8111-111111111111',
@@ -14,6 +14,13 @@ const token = 'a'.repeat(64);
 const voice = { ...scope, token, operationId: '44444444-4444-4444-8444-444444444444', byteSize: 4,
   sha256: 'b'.repeat(64), durationMs: 20, mime: 'audio/ogg', codec: 'opus', channels: 1,
   chunks: [{ index: 0, byteSize: 4, sha256: 'b'.repeat(64) }] };
+
+it('keeps the native busy-reader result distinct from successful ACK deletion',async()=>{
+ mockNative.removeAcknowledgedAsync.mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValueOnce(undefined);
+ await expect(removeAcknowledgedVoiceAsync(scope,token)).resolves.toBe(false);
+ await expect(removeAcknowledgedVoiceAsync(scope,token)).resolves.toBe(true);
+ await expect(removeAcknowledgedVoiceAsync(scope,token)).rejects.toThrow('VOICE_INVALID_FILE');
+});
 
 it('rejects overlarge ranges before crossing the native boundary', async () => {
   await expect(readVoiceRangeAsync(scope, token, 0, 262145)).rejects.toThrow('VOICE_INVALID_FILE');

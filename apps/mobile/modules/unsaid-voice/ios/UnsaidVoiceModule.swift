@@ -128,6 +128,18 @@ public final class UnsaidVoiceModule: Module {
       }
     }.runOnQueue(queue)
 
+    AsyncFunction("removeAcknowledgedAsync") { (json: String, token: String) -> Bool in
+      try self.protected {
+        let scope = try voiceDecode(VoiceScope.self, json)
+        try scope.validate()
+        if let player = self.playback, player.isActive, player.request.scope == scope,
+          player.request.source.type == "local", player.request.source.token == token { return false }
+        try self.storage().remove(scope, token, allowRevoked: true)
+        self.completed = self.completed.filter { $0.value.token != token || $0.value.scope != scope }
+        return true
+      }
+    }.runOnQueue(queue)
+
     AsyncFunction("listDurableAsync") { (json: String) -> String in
       try self.protected { try voiceJSON(self.storage().list(voiceDecode([String: String].self, json))) }
     }.runOnQueue(queue)

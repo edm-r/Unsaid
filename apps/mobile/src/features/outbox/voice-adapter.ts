@@ -5,6 +5,8 @@ import type { DurableVoice, VoicePurgeScope, VoiceRange, VoiceScope } from '../d
 export type EncryptedVoiceAdapter = {
   readRange(scope: VoiceScope, token: string, offset: number, length: number): Promise<VoiceRange>;
   remove(scope: VoiceScope, token: string): Promise<void>;
+  /** Keep an acknowledged file while its already-started local reader needs it. */
+  removeAcknowledged?(scope: VoiceScope, token: string): Promise<boolean>;
   purgeScope(scope: VoicePurgeScope): Promise<void>;
   /** Only explicitly committed captures, never an unreleased recording stage. */
   listDurable?(scope: VoicePurgeScope): Promise<DurableVoice[]>;

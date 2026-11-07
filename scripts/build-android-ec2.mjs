@@ -9,6 +9,7 @@ import { stagingSshConfig } from './ssh-staging.mjs';
 import { safeGradleFailure } from '../infrastructure/android-build/gradle-failure.mjs';
 import { DIAGNOSTICS } from '../infrastructure/android-build/diagnostics.mjs';
 import { SDK_PACKAGES } from '../infrastructure/android-build/sdk-preflight.mjs';
+import { androidVariant } from '../infrastructure/android-build/build-settings.mjs';
 
 const FILES = ['Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'sdk-preflight.mjs', 'gradle-failure.mjs', 'ninja-single.sh'];
 export const ANDROID_SIGNER = '56241e908758432ee13d954a7a34bd69980b0047079a96e8c80b4fa66d1ac628';
@@ -19,6 +20,28 @@ const PHASES = new Set(['PREPARE_WORKINGDIR', 'READ_PACKAGE_JSON', 'READ_APP_CON
   'EAS_BUILD_POST_INSTALL_HOOK', 'EXPO_DOCTOR', 'PREBUILD', 'PREPARE_CREDENTIALS', 'INJECT_SIGNING_CONFIG',
   'RUN_GRADLEW', 'EAGER_BUNDLE', 'UPLOAD_APPLICATION_ARCHIVE']);
 const shell = text => "'" + text.replaceAll("'", "'\\''") + "'";
+const CACHE_BUCKETS = ['gradle-modules', 'gradle-wrapper', 'gradle-build', 'pnpm-store', 'npm-cacache'];
+
+export function buildConfigurationHash({ configurationHash, runnerHash, profile, variant }) {
+  androidVariant({ profile, variant });
+  if (![configurationHash, runnerHash].every(value => /^[a-f0-9]{64}$/.test(value))) throw Error('Configuration Android invalide.');
+  return createHash('sha256').update(JSON.stringify({ configurationHash, runnerHash, profile, variant })).digest('hex');
+}
+
+export function validateCacheMetadata(value, { commit, profile, variant, configurationHash, buildConfigurationHash: expectedHash }) {
+  if (value?.version !== 1 || value.key !== configurationHash || value.budgetBytes !== 8 * 1024 ** 3 ||
+      value.commit !== commit || value.profile !== profile || value.variant !== variant || value.buildConfigurationHash !== expectedHash) {
+    throw Error('Provenance du cache Android invalide.');
+  }
+  for (const name of ['beforeBytes', 'afterBytes']) {
+    const bucket = value[name];
+    if (!bucket || Object.keys(bucket).sort().join(',') !== [...CACHE_BUCKETS].sort().join(',') ||
+        !Object.values(bucket).every(bytes => Number.isSafeInteger(bytes) && bytes >= 0) ||
+        Object.values(bucket).reduce((sum, bytes) => sum + bytes, 0) > value.budgetBytes) throw Error('Budget du cache Android invalide.');
+  }
+  return { version: 1, key: value.key, budgetBytes: value.budgetBytes, commit, profile, variant,
+    buildConfigurationHash: expectedHash, beforeBytes: { ...value.beforeBytes }, afterBytes: { ...value.afterBytes } };
+}
 
 export function expoAuthentication({ env = process.env, home = homedir() } = {}) {
   if (env.EXPO_TOKEN) return checkedAuth('token', env.EXPO_TOKEN);
@@ -52,16 +75,20 @@ export function toolchainFiles(cwd) {
   return { files, configurationHash: hash.digest('hex') };
 }
 
-export function validateRemoteResult(message, { commit, attemptId, mode }) {
+export function validateRemoteResult(message, { commit, attemptId, mode, profile = 'preview', variant = 'universal', buildConfigurationHash: expectedHash }) {
   const result = message?.result;
   if (!result || message.temporaryCredentialsRemoved !== true) throw Error('Nettoyage distant non confirmé.');
   if (mode === 'preflight') {
     if (result.preflight !== true || !SHA.test(result.apiRevision)) throw Error('Préflight distant invalide.');
   } else {
     if (!/^sha256:[a-f0-9]{64}$/.test(result.imageId) || !/^[a-f0-9]{64}$/.test(result.configurationHash) ||
+        !/^sha256:[a-f0-9]{64}$/.test(result.sdkImageId) || !/^[a-f0-9]{64}$/.test(result.sdkConfigurationHash) || result.sdkLayersVerified !== true ||
         result.toolchain?.pnpm !== '10.34.9' || result.toolchain?.easCli !== '27.2.0' || result.toolchain?.buildTools !== '37.0.0' ||
         result.toolchain?.libraryBuildTools !== '36.0.0' || JSON.stringify(result.toolchain?.sdkPackages) !== JSON.stringify(SDK_PACKAGES)) {
       throw Error('Toolchain distante non vérifiée.');
+    }
+    if (mode === 'prepare' && (typeof result.preparation?.sdkImageReused !== 'boolean' || typeof result.preparation?.runtimeImageReused !== 'boolean')) {
+      throw Error('Préparation de toolchain distante non vérifiée.');
     }
     if (mode === 'build' && (result.commit !== commit || result.artifact !== `${REMOTE_ROOT}/${attemptId}.apk` ||
         !/^[a-f0-9]{64}$/.test(result.bundleSha256) ||
@@ -70,6 +97,15 @@ export function validateRemoteResult(message, { commit, attemptId, mode }) {
         result.execution.cpuLimit !== 1 || result.execution.memoryBytes !== 4 * 1024 ** 3 || result.execution.swapBytes !== 0 ||
         !SHA.test(result.execution.apiRevision))) {
       throw Error('Résultat du build distant invalide.');
+    }
+    if (mode === 'build') {
+      const selection = androidVariant({ profile, variant });
+      if (result.profile !== profile || result.variant !== variant || !/^[a-f0-9]{64}$/.test(expectedHash ?? '') ||
+          result.buildConfigurationHash !== expectedHash || JSON.stringify(result.abis) !== JSON.stringify([...selection.abis].sort())) {
+        throw Error('Variante ou configuration du build distant invalide.');
+      }
+      result.cache = validateCacheMetadata(result.cache, { commit, profile, variant,
+        configurationHash: result.configurationHash, buildConfigurationHash: expectedHash });
     }
   }
   return result;
@@ -88,6 +124,7 @@ export function remoteAndroid({ cwd, commit, run, signal, onPhase = () => {}, en
   const ssh = stagingSshConfig({ env: { ...env, UNSAID_SSH_TRANSPORT: 'ssm' } });
   const config = toolchainFiles(cwd);
   const source = readFileSync(join(cwd, 'infrastructure/android-build/remote-runner.py'), 'utf8');
+  const runnerHash = createHash('sha256').update(source).digest('hex');
   let prepared;
 
   async function invoke(mode, extra = {}, bundle) {
@@ -127,12 +164,15 @@ export function remoteAndroid({ cwd, commit, run, signal, onPhase = () => {}, en
       if (bundle) await pipeline(createReadStream(bundle), child.stdin);
       else child.stdin.end();
       await completion;
-      return validateRemoteResult(final, { commit, attemptId, mode });
+      return validateRemoteResult(final, { commit, attemptId, mode, profile: extra.profile, variant: extra.variant,
+        buildConfigurationHash: extra.buildConfigurationHash });
     } catch {
       child.kill('SIGTERM');
       await completion.catch(() => {});
       const reason = ['API_UNHEALTHY', 'API_REVISION_CHANGED', 'DISK_RESERVE', 'MEMORY_RESERVE', 'CONTAINER_OOM',
-        'CONTAINER_FAILED', 'INTERRUPTED_OR_DEADLINE', 'IMAGE_NOT_PREPARED', 'HOST_TOOL_MISSING'].includes(final?.error) ? ` (${final.error})` : '';
+        'CONTAINER_FAILED', 'INTERRUPTED_OR_DEADLINE', 'IMAGE_NOT_PREPARED', 'HOST_TOOL_MISSING',
+        'CACHE_BUDGET_EXCEEDED', 'CACHE_DIRECTORY_INVALID', 'CACHE_KEY_INVALID', 'CACHE_METADATA_INVALID',
+        'ARTIFACT_ABI_INVALID', 'BUILD_CONFIGURATION_INVALID', 'VARIANT_INVALID'].includes(final?.error) ? ` (${final.error})` : '';
       const diagnostics = safeFailureDiagnostics(final?.diagnostics);
       const error = Error(`Exécution Android AWS incomplète${reason}${diagnostics.length ? ' [' + diagnostics.join(', ') + ']' : ''} ; nettoyage requis si SSH a été interrompu.`);
       error.gradleFailures = safeGradleFailures(final?.gradleFailures);
@@ -152,10 +192,14 @@ export function remoteAndroid({ cwd, commit, run, signal, onPhase = () => {}, en
       await checkedSource();
       expoAuthentication({ env }); // fail before toolchain installation if no existing auth
       prepared = await invoke('prepare');
-      return { ...prepared.toolchain, executor: 'ec2', imageId: prepared.imageId, configurationHash: config.configurationHash };
+      return { ...prepared.toolchain, executor: 'ec2', imageId: prepared.imageId, configurationHash: config.configurationHash,
+        toolchainPreparation: { sdkConfigurationHash: prepared.sdkConfigurationHash, sdkImageId: prepared.sdkImageId,
+          sdkLayersVerified: true, ...prepared.preparation } };
     },
-    build: async ({ artifact, attemptId }) => {
+    build: async ({ artifact, attemptId, profile = 'preview', variant = 'universal' }) => {
       if (!prepared) throw Error('Préparation Android AWS requise.');
+      androidVariant({ profile, variant });
+      const buildHash = buildConfigurationHash({ configurationHash: config.configurationHash, runnerHash, profile, variant });
       await checkedSource();
       const temporary = mkdtempSync(join(tmpdir(), 'unsaid-android-source-'));
       const bundle = join(temporary, 'source.bundle');
@@ -163,7 +207,8 @@ export function remoteAndroid({ cwd, commit, run, signal, onPhase = () => {}, en
       try {
         await run('git', ['bundle', 'create', bundle, 'HEAD'], { cwd, quiet: true });
         const digest = await hashFile(bundle);
-        const result = await invoke('build', { attemptId, bundleBytes: digest.bytes, bundleSha256: digest.sha256,
+        const result = await invoke('build', { attemptId, profile, variant, runnerHash, buildConfigurationHash: buildHash,
+          bundleBytes: digest.bytes, bundleSha256: digest.sha256,
           auth: expoAuthentication({ env }) }, bundle);
         if (result.imageId !== prepared.imageId || result.configurationHash !== config.configurationHash || result.bundleSha256 !== digest.sha256) {
           throw Error('Image ou source Android modifiée.');
@@ -180,7 +225,10 @@ export function remoteAndroid({ cwd, commit, run, signal, onPhase = () => {}, en
         if (downloaded.sha256 !== result.sha256 || downloaded.bytes !== result.bytes) throw Error('Empreinte APK transféré incorrecte.');
         await run('ssh', [...ssh.options, '-T', ssh.host, `rm -- ${shell(remotePath)}`], { quiet: true, cleanup: true });
         return { executorHost: 'ec2', imageId: result.imageId, toolchain: result.toolchain,
-          sourceBundleSha256: result.bundleSha256, execution: result.execution, temporaryCredentialsRemoved: true };
+          sourceBundleSha256: result.bundleSha256, execution: result.execution, temporaryCredentialsRemoved: true,
+          profile, variant, abis: result.abis, buildConfigurationHash: buildHash, cache: result.cache,
+          toolchainPreparation: { sdkConfigurationHash: prepared.sdkConfigurationHash, sdkImageId: prepared.sdkImageId,
+            sdkLayersVerified: true, ...prepared.preparation } };
       } finally { rmSync(temporary, { recursive: true, force: true }); }
     },
   };

@@ -10,14 +10,27 @@ import re
 import selectors
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
 import urllib.request
+import zipfile
 
 ROOT = Path('/opt/unsaid/mobile-builds')
 GIB = 1024 ** 3
+CACHE_NAME = 'cache-v2'
+CACHE_LIMIT = 8 * GIB
+CACHE_BUCKETS = {
+    'gradle-modules': '/work/gradle/caches/modules-2',
+    'gradle-wrapper': '/work/gradle/wrapper/dists',
+    'gradle-build': '/work/gradle-build-cache',
+    'pnpm-store': '/work/pnpm-store',
+    # npm configuration, authentication and _logs are deliberately ephemeral.
+    'npm-cacache': '/work/npm-cache/_cacache',
+}
 FILES = ('Dockerfile', 'provision.sh', 'entrypoint.mjs', 'diagnostics.mjs', 'build-settings.mjs', 'java-preflight.mjs', 'sdk-preflight.mjs', 'gradle-failure.mjs', 'ninja-single.sh')
+SDK_INPUTS = ('Dockerfile', 'provision.sh', 'sdk-preflight.mjs', 'ninja-single.sh')
 BLOCKED = ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '100.64.0.0/10')
 PHASES = {'PREPARE_WORKINGDIR', 'READ_PACKAGE_JSON', 'READ_APP_CONFIG', 'INSTALL_DEPENDENCIES',
           'EAS_BUILD_POST_INSTALL_HOOK', 'EXPO_DOCTOR', 'PREBUILD', 'PREPARE_CREDENTIALS', 'INJECT_SIGNING_CONFIG',
@@ -36,6 +49,95 @@ DIAGNOSTICS = {'SDK_MISSING', 'BUILD_TOOLS_MISSING', 'NDK_MISSING', 'CMAKE_MISSI
                'GRADLE_EXEC_AAPT2', 'GRADLE_EXEC_CLANG', 'GRADLE_EXEC_HERMESC'}
 FAILURE_DIAGNOSTICS = set()
 GRADLE_FAILURES = []
+
+
+def checked_cache_directory(path, create=False):
+    if create:
+        path.mkdir(mode=0o700, exist_ok=True)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        fail('CACHE_DIRECTORY_INVALID')
+    return path
+
+
+def cache_directory(key, create=False):
+    if not isinstance(key, str) or not re.fullmatch('[a-f0-9]{64}', key):
+        fail('CACHE_KEY_INVALID')
+    base = checked_cache_directory(ROOT / CACHE_NAME, create=create)
+    return checked_cache_directory(base / key, create=create)
+
+
+def cache_metadata(key):
+    base = cache_directory(key)
+    if {item.name for item in base.iterdir()} - set(CACHE_BUCKETS):
+        fail('CACHE_DIRECTORY_INVALID')
+    result = {name: 0 for name in CACHE_BUCKETS}
+    present = []
+    for name in CACHE_BUCKETS:
+        directory = base / name
+        if directory.exists() or directory.is_symlink():
+            checked_cache_directory(directory)
+            present.append(name)
+    if present:
+        # A single bounded metadata scan; no filenames/content enter the protocol.
+        lines = run(['du', '-s', '-B1', '--', *[str(base / name) for name in present]], timeout=5).splitlines()
+        if len(lines) != len(present):
+            fail('CACHE_METADATA_INVALID')
+        for name, line in zip(present, lines):
+            measured = line.split()[0]
+            if not measured.isdigit():
+                fail('CACHE_METADATA_INVALID')
+            result[name] = int(measured)
+    return result
+
+
+def maintain_persistent_cache():
+    # Only under ROOT/lock and after labelled builders have been removed. The
+    # budget covers all toolchain keys, never API volumes, artifacts or sources.
+    base = ROOT / CACHE_NAME
+    if not base.exists() and not base.is_symlink():
+        return
+    checked_cache_directory(base)
+    keys = [item.name for item in base.iterdir()]
+    sizes = {key: sum(cache_metadata(key).values()) for key in keys}
+    if sum(sizes.values()) > CACHE_LIMIT or shutil.disk_usage(ROOT).free < 30 * GIB:
+        for key in keys:
+            shutil.rmtree(cache_directory(key))
+
+
+def persistent_cache_bytes():
+    base = checked_cache_directory(ROOT / CACHE_NAME)
+    return sum(sum(cache_metadata(item.name).values()) for item in base.iterdir())
+
+
+def prepare_persistent_cache(attempt, key):
+    base = cache_directory(key, create=True)
+    if {item.name for item in base.iterdir()} - set(CACHE_BUCKETS):
+        fail('CACHE_DIRECTORY_INVALID')
+    for name, target in CACHE_BUCKETS.items():
+        checked_cache_directory(base / name, create=True)
+        (attempt / target.removeprefix('/')).mkdir(mode=0o700, parents=True, exist_ok=True)
+    metadata = cache_metadata(key)
+    if sum(metadata.values()) > CACHE_LIMIT:
+        fail('CACHE_BUDGET_EXCEEDED')
+    return metadata
+
+
+def build_configuration_hash(request):
+    value = {name: request[name] for name in ('configurationHash', 'runnerHash', 'profile', 'variant')}
+    return hashlib.sha256(json.dumps(value, separators=(',', ':')).encode()).hexdigest()
+
+
+def artifact_abis(path, variant):
+    expected = {'arm64-v8a'} if variant == 'arm64' else {'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'}
+    with zipfile.ZipFile(path) as archive:
+        if len(archive.infolist()) > 100000:
+            fail('ARTIFACT_INVALID')
+        abis = {item.filename.split('/')[1] for item in archive.infolist()
+                if re.fullmatch(r'lib/[^/]+/[^/]+\.so', item.filename) and item.file_size > 0}
+    if abis != expected:
+        fail('ARTIFACT_ABI_INVALID')
+    return sorted(abis)
 
 
 def safe_gradle_failure(value):
@@ -178,6 +280,8 @@ def bounded_container(image, mode, attempt, revision, auth=None):
                  '--tmpfs', '/home/node:rw,nosuid,nodev,size=64m,uid=1000,gid=1000',
                  '--mount', 'type=bind,src=' + str(attempt / 'input') + ',dst=/input,readonly',
                  '--mount', 'type=bind,src=' + str(attempt / 'work') + ',dst=/work']
+        for name, target in CACHE_BUCKETS.items():
+            args += ['--mount', 'type=bind,src=' + str(cache_directory(REQUEST['configurationHash']) / name) + ',dst=' + target]
     else:
         args += ['--cap-drop=NET_RAW']
     run(args + [image, 'node', '/opt/unsaid-builder/entrypoint.mjs', mode])
@@ -196,7 +300,8 @@ def bounded_container(image, mode, attempt, revision, auth=None):
         firewall(pid)
         (control / 'ready').touch(mode=0o600)
         if mode == 'build':
-            child.stdin.write(json.dumps({'commit': REQUEST['commit'], 'auth': auth}).encode())
+            child.stdin.write(json.dumps({'commit': REQUEST['commit'], 'auth': auth,
+                                          'profile': REQUEST['profile'], 'variant': REQUEST['variant']}).encode())
         child.stdin.close()
         selector = selectors.DefaultSelector()
         selector.register(child.stdout, selectors.EVENT_READ)
@@ -213,6 +318,8 @@ def bounded_container(image, mode, attempt, revision, auth=None):
                 fail('INTERRUPTED_OR_DEADLINE')
             if time.monotonic() - checked > 15:
                 sample = resources()
+                if mode == 'build' and persistent_cache_bytes() > CACHE_LIMIT:
+                    fail('CACHE_BUDGET_EXCEEDED')
                 if health() != revision:
                     fail('API_REVISION_CHANGED')
                 emit({'heartbeat': True, 'mode': mode, **sample})
@@ -294,6 +401,89 @@ def recover_abandoned():
             shutil.rmtree(path)
 
 
+def sdk_configuration_hash(context):
+    digest = hashlib.sha256()
+    for name in SDK_INPUTS:
+        digest.update(name.encode() + b'\0' + (context / name).read_bytes())
+    return digest.hexdigest()
+
+
+def checked_image(proof, tag, configuration_hash):
+    image = run(['docker', 'image', 'inspect', '--format', '{{.Id}}', tag])
+    if not re.fullmatch('sha256:[a-f0-9]{64}', image) or image != proof.get('imageId') or proof.get('configurationHash') != configuration_hash:
+        fail('IMAGE_CHANGED')
+    return image
+
+
+def verify_sdk_layers(sdk_image, image):
+    lines = run(['docker', 'image', 'inspect', '--format', '{{json .RootFS.Layers}}', sdk_image, image]).splitlines()
+    if len(lines) != 2:
+        fail('IMAGE_CHANGED')
+    sdk_layers, layers = (json.loads(line) for line in lines)
+    if not all(isinstance(value, list) and value and all(isinstance(layer, str) and re.fullmatch('sha256:[a-f0-9]{64}', layer) for layer in value) for value in (sdk_layers, layers)):
+        fail('IMAGE_CHANGED')
+    if layers[:len(sdk_layers)] != sdk_layers or len(layers) not in (len(sdk_layers), len(sdk_layers) + 1):
+        fail('IMAGE_CHANGED')
+
+
+def prepare_image(context, attempt, revision, configuration_hash):
+    tag = 'unsaid-android-toolchain:' + configuration_hash[:24]
+    metadata = ROOT / (configuration_hash + '.json')
+    sdk_hash = sdk_configuration_hash(context)
+    if metadata.exists():
+        proof = json.loads(metadata.read_text())
+        checked_image(proof, tag, configuration_hash)
+        if proof.get('sdkConfigurationHash') != sdk_hash or not re.fullmatch('sha256:[a-f0-9]{64}', proof.get('sdkImageId', '')) or proof.get('sdkLayersVerified') is not True:
+            fail('IMAGE_CHANGED')
+        verify_sdk_layers(proof['sdkImageId'], proof['imageId'])
+        return {**proof, 'preparation': {'sdkImageReused': True, 'runtimeImageReused': True}}
+    sdk_tag = 'unsaid-android-sdk:' + sdk_hash[:24]
+    sdk_metadata = ROOT / ('sdk-' + sdk_hash + '.json')
+    reused = sdk_metadata.exists()
+    if reused:
+        sdk_proof = json.loads(sdk_metadata.read_text())
+        sdk_image = checked_image(sdk_proof, sdk_tag, sdk_hash)
+    else:
+        # The pinned base is already used by the API. Never pull/decompress a
+        # new base or execute installation in an unbounded Docker build step.
+        dockerfile = (context / 'Dockerfile').read_text()
+        if re.search(r'^\s*(RUN|ONBUILD|ADD)\b', dockerfile, re.I | re.M):
+            fail('UNBOUNDED_IMAGE_STEP')
+        base = re.search(r'^FROM (node:22-bookworm-slim@sha256:[a-f0-9]{64})$', dockerfile, re.M)
+        if not base:
+            fail('BASE_IMAGE_INVALID')
+        run(['docker', 'image', 'inspect', base[1]])
+        bootstrap = 'unsaid-android-bootstrap:' + sdk_hash[:24]
+        run(['docker', 'build', '--pull=false', '--network=none', '--tag', bootstrap, str(context)], timeout=600)
+        execution = bounded_container(bootstrap, 'provision', attempt, revision)
+        run(['docker', 'cp', CONTAINER + ':/opt/unsaid-builder/toolchain.json', str(attempt / 'toolchain.json')])
+        toolchain = json.loads((attempt / 'toolchain.json').read_text())
+        sdk_image = run(['docker', 'commit', CONTAINER, sdk_tag], timeout=180)
+        if not re.fullmatch('sha256:[a-f0-9]{64}', sdk_image):
+            fail('IMAGE_INVALID')
+        sdk_proof = {'imageId': sdk_image, 'configurationHash': sdk_hash, 'toolchain': toolchain, 'provisioning': execution}
+        sdk_metadata.write_text(json.dumps(sdk_proof))
+        sdk_metadata.chmod(0o600)
+    # Runtime helpers retain their complete byte hash and a distinct immutable
+    # image ID. Replacing helpers never silently reuses an older entrypoint.
+    runtime = context / 'Runtime.Dockerfile'
+    # BuildKit resolves local tags, not config digests as FROM image names. The
+    # tag is checked against its immutable ID before and after; the resulting
+    # rootfs layers must independently retain exactly that SDK base.
+    runtime.write_text('FROM ' + sdk_tag + '\nCOPY ' + ' '.join(FILES[1:]) + ' /opt/unsaid-builder/\n')
+    run(['docker', 'build', '--pull=false', '--network=none', '--file', str(runtime), '--tag', tag, str(context)], timeout=600)
+    image = run(['docker', 'image', 'inspect', '--format', '{{.Id}}', tag])
+    if not re.fullmatch('sha256:[a-f0-9]{64}', image):
+        fail('IMAGE_INVALID')
+    checked_image(sdk_proof, sdk_tag, sdk_hash)
+    verify_sdk_layers(sdk_image, image)
+    proof = {**sdk_proof, 'imageId': image, 'configurationHash': configuration_hash,
+             'sdkImageId': sdk_image, 'sdkConfigurationHash': sdk_hash, 'sdkLayersVerified': True}
+    metadata.write_text(json.dumps(proof))
+    metadata.chmod(0o600)
+    return {**proof, 'preparation': {'sdkImageReused': reused, 'runtimeImageReused': False}}
+
+
 def validate(request):
     if request.get('mode') not in ('preflight', 'prepare', 'build'):
         fail('MODE_INVALID')
@@ -306,6 +496,11 @@ def validate(request):
     if request['mode'] == 'build' and (not 1 <= request.get('bundleBytes', 0) <= 2 * GIB or
                                      not re.fullmatch('[a-f0-9]{64}', request.get('bundleSha256', ''))):
         fail('BUNDLE_INVALID')
+    if request['mode'] == 'build':
+        if (request.get('profile'), request.get('variant')) not in (('preview', 'universal'), ('preview-arm64', 'arm64')):
+            fail('VARIANT_INVALID')
+        if not re.fullmatch('[a-f0-9]{64}', request.get('runnerHash', '')) or request.get('buildConfigurationHash') != build_configuration_hash(request):
+            fail('BUILD_CONFIGURATION_INVALID')
 
 
 def main(request):
@@ -330,6 +525,7 @@ def locked_main(request):
     # An orphan may itself consume the reserve. Recover under the lock before
     # checking availability, including on preflight, or retries can deadlock.
     recover_abandoned()
+    maintain_persistent_cache()
     revision = health()
     sample = resources(initial=True)
     if request['mode'] == 'preflight':
@@ -352,43 +548,14 @@ def locked_main(request):
     output = attempt / 'work' / 'output' / 'app.apk'
     try:
         if request['mode'] == 'prepare':
-            if metadata.exists():
-                proof = json.loads(metadata.read_text())
-                image = run(['docker', 'image', 'inspect', '--format', '{{.Id}}', tag])
-                if image != proof['imageId']:
-                    fail('IMAGE_CHANGED')
-                return proof
-            bootstrap = 'unsaid-android-bootstrap:' + request['configurationHash'][:24]
-            # Dockerfile has no RUN. All expensive installation is in bounded_container.
-            dockerfile = (context / 'Dockerfile').read_text()
-            if re.search(r'^\s*(RUN|ONBUILD|ADD)\b', dockerfile, re.I | re.M):
-                fail('UNBOUNDED_IMAGE_STEP')
-            base = re.search(r'^FROM (node:22-bookworm-slim@sha256:[a-f0-9]{64})$', dockerfile, re.M)
-            if not base:
-                fail('BASE_IMAGE_INVALID')
-            # This pinned base already serves the API. Never pull/decompress an
-            # unbounded new base as a side effect of the mobile launcher.
-            run(['docker', 'image', 'inspect', base[1]])
-            run(['docker', 'build', '--pull=false', '--network=none', '--tag', bootstrap, str(context)], timeout=600)
-            execution = bounded_container(bootstrap, 'provision', attempt, revision)
-            run(['docker', 'cp', CONTAINER + ':/opt/unsaid-builder/toolchain.json', str(attempt / 'toolchain.json')])
-            toolchain = json.loads((attempt / 'toolchain.json').read_text())
-            image = run(['docker', 'commit', CONTAINER, tag], timeout=180)
-            if not re.fullmatch('sha256:[a-f0-9]{64}', image):
-                fail('IMAGE_INVALID')
-            proof = {'imageId': image, 'configurationHash': request['configurationHash'], 'toolchain': toolchain,
-                     'provisioning': execution}
-            metadata.write_text(json.dumps(proof))
-            metadata.chmod(0o600)
-            return proof
+            return prepare_image(context, attempt, revision, request['configurationHash'])
         if not metadata.exists():
             fail('IMAGE_NOT_PREPARED')
         proof = json.loads(metadata.read_text())
-        image = run(['docker', 'image', 'inspect', '--format', '{{.Id}}', tag])
-        if image != proof['imageId']:
-            fail('IMAGE_CHANGED')
+        image = checked_image(proof, tag, request['configurationHash'])
         (attempt / 'input').mkdir(mode=0o700)
         (attempt / 'work').mkdir(mode=0o700)
+        cache_before = prepare_persistent_cache(attempt, request['configurationHash'])
         output.parent.mkdir(mode=0o700)
         bundle = attempt / 'input' / 'source.bundle'
         digest = hashlib.sha256()
@@ -406,16 +573,26 @@ def locked_main(request):
         execution = bounded_container(image, 'build', attempt, revision, request.get('auth'))
         if output.is_symlink() or not output.is_file() or not 1 <= output.stat().st_size <= GIB:
             fail('ARTIFACT_INVALID')
+        abis = artifact_abis(output, request['variant'])
+        if persistent_cache_bytes() > CACHE_LIMIT:
+            fail('CACHE_BUDGET_EXCEEDED')
+        cache = {'version': 1, 'key': request['configurationHash'], 'budgetBytes': CACHE_LIMIT,
+                 'beforeBytes': cache_before, 'afterBytes': cache_metadata(request['configurationHash']),
+                 'commit': request['commit'], 'profile': request['profile'], 'variant': request['variant'],
+                 'buildConfigurationHash': request['buildConfigurationHash']}
         digest = hashlib.file_digest(output.open('rb'), 'sha256').hexdigest()
         artifact = ROOT / (request['attemptId'] + '.apk')
         output.rename(artifact)
         artifact.chmod(0o600)
         return {**proof, 'execution': execution, 'commit': request['commit'], 'bundleSha256': request['bundleSha256'],
-                'artifact': str(artifact), 'sha256': digest, 'bytes': artifact.stat().st_size}
+                'artifact': str(artifact), 'sha256': digest, 'bytes': artifact.stat().st_size,
+                'profile': request['profile'], 'variant': request['variant'], 'abis': abis,
+                'buildConfigurationHash': request['buildConfigurationHash'], 'cache': cache}
     finally:
         # A failed cleanup fails the operation; no success or credential-removal claim.
         remove_container()
         shutil.rmtree(attempt)
+        maintain_persistent_cache()
 
 
 if __name__ == '__main__':
@@ -430,7 +607,9 @@ if __name__ == '__main__':
         emit({'result': result, 'temporaryCredentialsRemoved': True})
     except Exception as error:
         allowed = {'API_UNHEALTHY', 'API_REVISION_CHANGED', 'DISK_RESERVE', 'MEMORY_RESERVE', 'CONTAINER_OOM',
-                   'CONTAINER_FAILED', 'INTERRUPTED_OR_DEADLINE', 'IMAGE_NOT_PREPARED', 'HOST_TOOL_MISSING'}
+                   'CONTAINER_FAILED', 'INTERRUPTED_OR_DEADLINE', 'IMAGE_NOT_PREPARED', 'HOST_TOOL_MISSING',
+                   'CACHE_BUDGET_EXCEEDED', 'CACHE_DIRECTORY_INVALID', 'CACHE_KEY_INVALID', 'CACHE_METADATA_INVALID',
+                   'ARTIFACT_ABI_INVALID', 'BUILD_CONFIGURATION_INVALID', 'VARIANT_INVALID'}
         emit({'error': str(error) if str(error) in allowed else 'REMOTE_BUILD_FAILED',
               'diagnostics': sorted(FAILURE_DIAGNOSTICS), 'gradleFailures': GRADLE_FAILURES})
         sys.exit(1)

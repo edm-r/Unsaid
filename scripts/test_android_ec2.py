@@ -67,7 +67,11 @@ class AndroidRunnerTest(unittest.TestCase):
                             patch.object(runner, 'firewall'), patch.object(runner, 'resources', return_value={}), \
                             patch.object(runner, 'health', return_value='a' * 40), patch.object(runner, 'emit'), \
                             patch.object(runner, 'CONTAINER', None), patch.object(runner, 'NETWORK', None), \
-                            patch.object(runner, 'REQUEST', {'commit': 'a' * 40}, create=True):
+                            patch.object(runner, 'cache_directory', return_value=Path(directory)), \
+                            patch.object(runner, 'cache_metadata', return_value={'synthetic': 0}), \
+                            patch.object(runner, 'persistent_cache_bytes', return_value=0), \
+                            patch.object(runner, 'REQUEST', {'commit': 'a' * 40, 'configurationHash': 'b' * 64,
+                                                            'profile': 'preview', 'variant': 'universal'}, create=True):
                         if confirmed and sdk_confirmed:
                             result = runner.bounded_container('test-image', 'build', Path(directory), 'a' * 40)
                             self.assertTrue(result['javaTemporaryExecutionVerified'])
@@ -194,13 +198,18 @@ class AndroidRunnerTest(unittest.TestCase):
     def test_private_bundle_bounds_and_file_allowlist_are_enforced_before_disk(self):
         request = {'mode': 'build', 'commit': 'a' * 40, 'attemptId': '12345678-1234-1234-1234-123456789abc',
                    'configurationHash': 'b' * 64, 'files': {name: '' for name in runner.FILES},
-                   'bundleBytes': 42, 'bundleSha256': 'c' * 64}
+                   'bundleBytes': 42, 'bundleSha256': 'c' * 64, 'runnerHash': 'd' * 64,
+                   'profile': 'preview', 'variant': 'universal'}
+        request['buildConfigurationHash'] = runner.build_configuration_hash(request)
         runner.validate(request)
         for value in (0, runner.GIB * 3):
             with self.assertRaisesRegex(RuntimeError, 'BUNDLE_INVALID'):
                 runner.validate({**request, 'bundleBytes': value})
         with self.assertRaisesRegex(RuntimeError, 'FILES_INVALID'):
             runner.validate({**request, 'files': {**request['files'], '../../secret': ''}})
+        for update in ({'variant': 'arm64'}, {'profile': 'production'}, {'runnerHash': '0' * 64}, {'buildConfigurationHash': '0' * 64}):
+            with self.assertRaises(RuntimeError):
+                runner.validate({**request, **update})
 
 
 if __name__ == '__main__':

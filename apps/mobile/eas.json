@@ -21,6 +21,12 @@
         "simulator": true
       }
     },
+    "preview-arm64": {
+      "extends": "preview",
+      "android": {
+        "gradleCommand": ":app:assembleRelease -PreactNativeArchitectures=arm64-v8a"
+      }
+    },
     "preview-device": {
       "extends": "preview",
       "ios": {

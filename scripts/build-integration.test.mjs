@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { options, checkConfiguration, selectBuild, pipeline, artifactHash, buildEnvironment, safeBuildPhases, androidMetadata, androidSigningCertificates, androidNetworkPolicy, iosToolchainVersions, checkPnpm, checkFreeSpace, createRunner } from './build-integration.mjs';
+import { options, checkConfiguration, selectBuild, pipeline, artifactHash, inspectArtifact, androidAbiVerification, buildEnvironment, safeBuildPhases, androidMetadata, androidSigningCertificates, androidNetworkPolicy, iosToolchainVersions, checkPnpm, checkFreeSpace, createBuildAdmission, createRunner } from './build-integration.mjs';
 
 const commit = 'a'.repeat(40);
 const project = { id: 'd4d529a7-d98a-4ddd-ab02-ea3a6ce43310', slug: 'unsaid', ownerAccount: { name: 'edmr' } };
@@ -51,10 +52,11 @@ test('local is default; a candidate requires an explicit published V3 branch and
   assert.throws(() => options(['--skip-tests']), /Unknown option/);
 });
 
-test('constrained iOS is an explicit local single-platform attempt, never a global or check-only waiver', () => {
+test('constrained iOS also supports parallel AWS Android, but never skips the local disk floor or checks', () => {
   assert.equal(options(['--platform', 'ios', '--constrained-ios'])['constrained-ios'], true);
   assert.equal(options(['--platform', 'ios'])['constrained-ios'], false);
-  for (const args of [[], ['--platform', 'android'], ['--platform', 'all'],
+  assert.equal(options(['--android-executor', 'aws', '--constrained-ios'])['constrained-ios'], true);
+  for (const args of [['--platform', 'android'],
     ['--mode', 'cloud', '--platform', 'ios'], ['--check-only', '--platform', 'ios']]) {
     assert.throws(() => options([...args, '--constrained-ios']), /constrained-ios exige/);
   }
@@ -62,6 +64,13 @@ test('constrained iOS is an explicit local single-platform attempt, never a glob
   assert.throws(() => checkFreeSpace('/unused', 'ios', disk), /minimum 15 Gio/);
   assert.equal(checkFreeSpace('/unused', 'ios', disk, true).requiredBytes, 12 * 1024 ** 3);
   assert.throws(() => checkFreeSpace('/unused', 'android', disk, true), /minimum 20 Gio/);
+});
+
+test('the ARM64 test build is explicit and requires the local AWS Android executor', () => {
+  assert.equal(options(['--android-executor', 'aws', '--include-android-test'])['include-android-test'], true);
+  for (const args of [[], ['--platform', 'ios'], ['--mode', 'cloud'], ['--check-only']]) {
+    assert.throws(() => options([...args, '--include-android-test']), /include-android-test exige/);
+  }
 });
 
 test('AWS is an explicit Android local executor with a smaller Mac budget, never an iOS or cloud fallback', () => {
@@ -88,6 +97,22 @@ test('the target is the owner-created edmr project while native application iden
     { ...app.expo, slug: 'Unsaid' },
     { ...app.expo, extra: { eas: { projectId: '7fcb10f9-54c9-4551-9f77-5f3d1f7d3d2b' } } },
   ]) assert.throws(() => checkConfiguration({ expo }, eas), /@edmr\/unsaid/);
+});
+
+test('the ARM64 profile preserves preview signing, identity and monotonic remote versions', () => {
+  const app = JSON.parse(readFileSync(new URL('../apps/mobile/app.json', import.meta.url)));
+  const eas = JSON.parse(readFileSync(new URL('../apps/mobile/eas.json', import.meta.url)));
+  checkConfiguration(app, eas, { includeAndroidTest: true });
+  for (const change of [
+    config => { config.build['preview-arm64'].credentialsSource = 'local'; },
+    config => { config.build['preview-arm64'].android.gradleCommand = ':app:assembleRelease'; },
+    config => { config.build['preview-arm64'].extends = 'preview-device'; },
+    config => { config.cli.appVersionSource = 'local'; },
+    config => { config.build.preview.autoIncrement = false; },
+  ]) {
+    const invalid = structuredClone(eas); change(invalid);
+    assert.throws(() => checkConfiguration(app, invalid, { includeAndroidTest: true }), /preview-arm64/);
+  }
 });
 
 test('reuses only the same platform, profile and exact commit; never a device IPA', () => {
@@ -195,12 +220,22 @@ test('polling never accepts a changed commit, profile or an iPhone IPA', async (
   }
 });
 
-function localHarness(t, { previous, failPlatform, missingPlatform, wrongHead = false, failCheck } = {}) {
+const abis = ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'];
+const fixtureAbiProof = variant => androidAbiVerification((variant === 'arm64' ? ['arm64-v8a'] : abis)
+  .map(abi => ({ name: `lib/${abi}/libreactnative.so`, bytes: 1 })), variant);
+const remoteResult = ({ profile = 'preview', variant = 'universal' } = {}) => ({
+  executorHost: 'ec2', temporaryCredentialsRemoved: true, imageId: 'sha256:' + 'a'.repeat(64),
+  profile, variant, abis: variant === 'arm64' ? ['arm64-v8a'] : abis, buildConfigurationHash: 'e'.repeat(64),
+});
+
+function localHarness(t, { previous, failPlatform, missingPlatform, wrongHead = false, failCheck, onBuild, onReport } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'unsaid-local-test-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const calls = [], reports = [];
   let inProgress = 0, maximum = 0;
-  const inspect = async (artifact, platform) => ({ ...await artifactHash(artifact), metadata: { platform, signatureVerified: true } });
+  const inspect = async (artifact, platform, task) => ({ ...await artifactHash(artifact),
+    metadata: { platform, signatureVerified: true, ...(platform === 'android' ? { versionCode: /versionCode:(\d+)/.exec(readFileSync(artifact, 'utf8'))?.[1] ?? '47' } : {}) },
+    ...(platform === 'android' ? { abiVerification: fixtureAbiProof(task?.variant ?? 'universal') } : {}) });
   const run = async (command, args, settings) => {
     calls.push({ command, args, settings });
     if (command === 'git') return args[0] === 'rev-parse' ? (wrongHead ? 'b'.repeat(40) : commit) : '';
@@ -214,6 +249,7 @@ function localHarness(t, { previous, failPlatform, missingPlatform, wrongHead = 
     const platform = args[args.indexOf('--platform') + 1];
     assert.notEqual(platform, 'all');
     inProgress++; maximum = Math.max(maximum, inProgress);
+    await onBuild?.(platform);
     await new Promise(resolve => setImmediate(resolve));
     inProgress--;
     if (failPlatform === platform) throw Error('build exited nonzero');
@@ -223,10 +259,10 @@ function localHarness(t, { previous, failPlatform, missingPlatform, wrongHead = 
   const local = { directory, configurationHash: 'c'.repeat(64), version: '3.0.0', previous, inspect };
   return { directory, calls, reports, local, maximum: () => maximum,
     run: extra => pipeline({ run, cwd: '/test-checkout', commit, mode: 'local', local,
-      save: value => reports.push(structuredClone(value)), now: Date.now, ...extra }) };
+      save: value => { reports.push(structuredClone(value)); onReport?.(value); }, now: Date.now, ...extra }) };
 }
 
-test('local compilation is sequential and both zero exits plus verified artifacts are required', async t => {
+test('two builds sharing the Mac retain the measured sequential disk budget and both verified artifacts are required', async t => {
   const h = localHarness(t); const report = await h.run();
   assert.equal(h.maximum(), 1);
   assert.equal(report.executor, 'eas-local');
@@ -279,6 +315,52 @@ test('finished artifacts are reused only after rechecking file hashes and native
   assert.equal(h.calls.filter(c => c.command === 'npx').length, 1);
 });
 
+test('an invalid cached iOS artifact cannot start a constrained retry without a new initial disk admission', async t => {
+  for (const invalid of ['missing', 'changed']) {
+    const h = localHarness(t);
+    h.local.previous = await h.run({ platform: 'ios' });
+    const artifact = h.local.previous.builds.ios.artifact;
+    if (invalid === 'missing') rmSync(artifact);
+    else writeFileSync(artifact, 'tampered fixture');
+    const admission = createBuildAdmission({ paths: () => ['/native-volume'], constrainedIos: true,
+      stat: () => ({ bavail: 9.7, bsize: 1024 ** 3 }) });
+    // A FINISHED record skips initial admission during preflight. prepare must
+    // admit the real compilation when inspection subsequently requires retry.
+    h.local.prepare = async platform => admission.beforeBuild(platform);
+    h.calls.length = 0;
+    await assert.rejects(h.run({ platform: 'ios', retryFailed: true }), /minimum 12 Gio/);
+    assert.equal(h.calls.some(call => call.command === 'npx'), false);
+    assert.equal(h.reports.at(-1).status, 'failed');
+  }
+});
+
+test('constrained iOS keeps an admission already obtained before dependency installation', async t => {
+  const h = localHarness(t), admissions = [];
+  let freeGiB = 13;
+  const admission = createBuildAdmission({ paths: () => ['/native-volume'], constrainedIos: true,
+    stat: () => ({ bavail: freeGiB, bsize: 1024 ** 3 }), onAdmission: proof => admissions.push(proof) });
+  h.local.preflight = async () => { admission.beforeInstall('ios'); freeGiB = 9.7; };
+  h.local.prepare = async platform => admission.beforeBuild(platform);
+  const report = await h.run({ platform: 'ios' });
+  assert.equal(report.builds.ios.status, 'FINISHED');
+  assert.equal(admissions.length, 1);
+  assert.equal(admissions[0].phase, 'before-install');
+  assert.equal(admissions[0].budgets['/native-volume'].requiredBytes, 12 * 1024 ** 3);
+});
+
+test('a valid cached iOS artifact under the build budget is re-inspected without new compilation admission', async t => {
+  const h = localHarness(t), admissions = [];
+  h.local.previous = await h.run({ platform: 'ios' });
+  const admission = createBuildAdmission({ paths: () => ['/native-volume'], constrainedIos: true,
+    stat: () => ({ bavail: 9.7, bsize: 1024 ** 3 }), onAdmission: proof => admissions.push(proof) });
+  h.local.prepare = async platform => admission.beforeBuild(platform);
+  h.calls.length = 0;
+  const report = await h.run({ platform: 'ios' });
+  assert.equal(report.builds.ios.status, 'FINISHED');
+  assert.equal(h.calls.some(call => call.command === 'npx'), false);
+  assert.deepEqual(admissions, []);
+});
+
 test('a validation failure preserves prior artifact provenance for a later retry', async t => {
   const h = localHarness(t); h.local.previous = await h.run();
   const original = h.local.previous.builds.android.sha256;
@@ -322,7 +404,7 @@ test('remote Android and local iOS share the same report and artifact inspection
   const h = localHarness(t); let remoteCalls = 0;
   h.local.remoteBuild = async ({ artifact }) => {
     remoteCalls++; writeFileSync(artifact, 'signed remote fixture');
-    return { executorHost: 'ec2', temporaryCredentialsRemoved: true, imageId: 'sha256:' + 'a'.repeat(64) };
+    return remoteResult();
   };
   const report = await h.run();
   assert.equal(report.status, 'finished');
@@ -335,6 +417,117 @@ test('remote Android and local iOS share the same report and artifact inspection
   h.local.previous = report;
   await h.run();
   assert.equal(remoteCalls, 1);
+});
+
+test('AWS Android and Mac iOS start together and interleaved report writes preserve both results', { timeout: 2_000 }, async t => {
+  const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
+  const androidStarted = deferred(), iosStarted = deferred(), finishAndroid = deferred(), finishIos = deferred(), iosFinished = deferred();
+  const h = localHarness(t, { onBuild: async platform => {
+    assert.equal(platform, 'ios'); iosStarted.resolve(); await finishIos.promise;
+  }, onReport: report => { if (report.builds.ios?.status === 'FINISHED') iosFinished.resolve(); } });
+  h.local.remoteBuild = async ({ artifact, ...task }) => {
+    androidStarted.resolve(); await finishAndroid.promise; writeFileSync(artifact, 'remote signed fixture');
+    return remoteResult(task);
+  };
+  const running = h.run();
+  await Promise.all([androidStarted.promise, iosStarted.promise]);
+  assert.equal(h.reports.at(-1).builds.android.status, 'RUNNING');
+  assert.equal(h.reports.at(-1).builds.ios.status, 'RUNNING');
+  assert.notEqual(h.reports.at(-1).builds.android.artifact, h.reports.at(-1).builds.ios.artifact);
+  finishIos.resolve(); await iosFinished.promise;
+  assert.equal(h.reports.at(-1).builds.ios.status, 'FINISHED');
+  assert.equal(h.reports.at(-1).builds.android.status, 'RUNNING');
+  finishAndroid.resolve();
+  const report = await running;
+  assert.equal(report.scheduling, 'parallel-mac-ios-aws-android');
+  assert.equal(report.status, 'finished');
+  assert.equal(report.builds.android.status, 'FINISHED');
+  assert.equal(report.builds.ios.status, 'FINISHED');
+});
+
+test('ARM64 is a separate full build before universal delivery while iOS runs independently', async t => {
+  const h = localHarness(t), order = [];
+  h.local.includeAndroidTest = true;
+  h.local.remoteBuild = async ({ artifact, ...task }) => {
+    order.push(task.variant);
+    writeFileSync(artifact, `compiled versionCode:${task.variant === 'arm64' ? 49 : 50}`);
+    return remoteResult(task);
+  };
+  const report = await h.run();
+  assert.deepEqual(order, ['arm64', 'universal']);
+  assert.equal(report.testBuilds.androidArm64.profile, 'preview-arm64');
+  assert.equal(report.testBuilds.androidArm64.variant, 'arm64');
+  assert.equal(report.testBuilds.androidArm64.status, 'FINISHED');
+  assert.equal(report.testBuilds.androidArm64.metadata.versionCode, '49');
+  assert.equal(report.builds.android.profile, 'preview');
+  assert.equal(report.builds.android.variant, 'universal');
+  assert.equal(report.builds.android.metadata.versionCode, '50');
+  assert.notEqual(report.testBuilds.androidArm64.artifact, report.builds.android.artifact);
+  assert.equal(report.status, 'finished');
+  h.local.previous = report; order.length = 0; h.calls.length = 0;
+  await h.run();
+  assert.deepEqual(order, []);
+  assert.equal(h.calls.some(call => call.command === 'npx'), false);
+});
+
+test('a newer ARM64 test regenerates an older cached universal APK without losing its provenance', async t => {
+  const h = localHarness(t); let nextVersion = 48;
+  h.local.remoteBuild = async ({ artifact, ...task }) => {
+    writeFileSync(artifact, `compiled versionCode:${nextVersion++}`); return remoteResult(task);
+  };
+  h.local.previous = await h.run();
+  const oldUniversal = structuredClone(h.local.previous.builds.android);
+  h.local.includeAndroidTest = true;
+  const report = await h.run();
+  assert.equal(report.testBuilds.androidArm64.metadata.versionCode, '49');
+  assert.equal(report.builds.android.metadata.versionCode, '50');
+  assert.equal(report.attempts.length, 1);
+  assert.equal(report.attempts[0].sha256, oldUniversal.sha256);
+  assert.equal(report.attempts[0].attemptId, oldUniversal.attemptId);
+  assert.equal(report.attempts[0].supersededReason, 'ANDROID_VERSION_BELOW_TEST_VARIANT');
+});
+
+test('a test APK never satisfies the universal gate, and a wrong remote profile is never accepted', async t => {
+  for (const failure of ['profile', 'abis', 'version']) {
+    const h = localHarness(t); h.local.includeAndroidTest = true;
+    h.local.remoteBuild = async ({ artifact, ...task }) => {
+      writeFileSync(artifact, `compiled versionCode:${task.variant === 'arm64' ? 49 : failure === 'version' ? 48 : 50}`);
+      return { ...remoteResult(task), ...(task.variant !== 'universal' ? {} :
+        failure === 'profile' ? { profile: 'preview-arm64' } : failure === 'abis' ? { abis: ['arm64-v8a'] } : {}) };
+    };
+    await assert.rejects(h.run(), /Build local incomplet/);
+    const report = h.reports.at(-1);
+    assert.equal(report.status, 'failed');
+    assert.equal(report.testBuilds.androidArm64.status, 'FINISHED');
+    assert.equal(report.builds.android.status, 'ERRORED');
+    assert.equal(report.builds.ios.status, 'FINISHED');
+  }
+});
+
+test('an ARM64 failure stops its dependent universal build while allowing iOS to finish', async t => {
+  const h = localHarness(t), submitted = [];
+  h.local.includeAndroidTest = true;
+  h.local.remoteBuild = async ({ variant }) => { submitted.push(variant); throw Error('ARM64 compilation failed'); };
+  await assert.rejects(h.run(), /Build local incomplet/);
+  const report = h.reports.at(-1);
+  assert.deepEqual(submitted, ['arm64']);
+  assert.equal(report.testBuilds.androidArm64.status, 'ERRORED');
+  assert.equal(report.testBuilds.androidArm64.temporaryCredentialsRemoved, false);
+  assert.equal(report.builds.android, undefined);
+  assert.equal(report.builds.ios.status, 'FINISHED');
+});
+
+test('legacy universal reports gain independently verified ABI proof without replacing their compile provenance', async t => {
+  const h = localHarness(t); h.local.previous = await h.run();
+  delete h.local.previous.builds.android.abiVerification;
+  delete h.local.previous.builds.android.variant;
+  const oldBuild = structuredClone(h.local.previous.builds.android);
+  h.calls.length = 0;
+  const report = await h.run();
+  assert.equal(h.calls.some(call => call.command === 'npx'), false);
+  assert.deepEqual(report.builds.android.metadata, oldBuild.metadata);
+  for (const key of ['attemptId', 'artifact', 'executorHost', 'startedAt', 'completedAt', 'sha256']) assert.equal(report.builds.android[key], oldBuild[key]);
+  assert.deepEqual(report.builds.android.abiVerification.abis, abis);
 });
 
 test('remote interruption cannot claim cleanup or become a finished build', async t => {
@@ -394,6 +587,40 @@ test('APK metadata refuses wrong identity/version, debug builds and missing laun
   assert.equal(androidMetadata(good, '3.0.0').versionCode, '37');
   for (const bad of [good.replace('com.merh.unsaid', 'another.app'), good.replace('3.0.0', '2.0.0'),
     `${good}\napplication-debuggable`, good.replace('launchable-activity:', 'other:')]) assert.throws(() => androidMetadata(bad, '3.0.0'));
+});
+
+test('APK ABI verification rejects partial universal, foreign, duplicate and empty native libraries', () => {
+  const libraries = abis.map(abi => ({ name: `lib/${abi}/libreactnative.so`, bytes: 12 }));
+  assert.deepEqual(androidAbiVerification(libraries).abis, abis);
+  assert.deepEqual(androidAbiVerification(libraries.slice(0, 1), 'arm64').abis, ['arm64-v8a']);
+  for (const bad of [libraries.slice(0, 1), [...libraries, libraries[0]],
+    [...libraries, { name: 'lib/mips/libreactnative.so', bytes: 12 }],
+    libraries.map(library => ({ ...library, bytes: 0 })),
+    [...libraries, { name: 'lib/arm64-v8a/../private.so', bytes: 12 }]]) {
+    assert.throws(() => androidAbiVerification(bad), /ABI|Bibliothèque/);
+  }
+  assert.throws(() => androidAbiVerification(libraries, 'arm64'), /ABI APK/);
+});
+
+test('artifact inspection reads the actual APK ZIP instead of trusting its requested architecture', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'unsaid-apk-abi-test-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const artifact = join(directory, 'fixture.apk');
+  execFileSync('python3', ['-c', 'import sys,zipfile\nwith zipfile.ZipFile(sys.argv[1],"w") as z:\n z.writestr("lib/arm64-v8a/libreactnative.so",b"fixture")', artifact]);
+  const run = async (command, args) => {
+    if (command === 'aapt2') return args.includes('badging')
+      ? "package: name='com.merh.unsaid' versionCode='49' versionName='3.0.0'\nlaunchable-activity: name='Main'\ntargetSdkVersion:'36'"
+      : 'E: manifest\n E: application';
+    if (command === 'apksigner') return `Signer #1 certificate SHA-256 digest: ${'a'.repeat(64)}`;
+    assert.equal(command, 'python3'); return execFileSync(command, args, { encoding: 'utf8' });
+  };
+  const inspect = variant => inspectArtifact({ run, artifact, platform: 'android', version: '3.0.0',
+    tools: { aapt2: 'aapt2', apksigner: 'apksigner' }, variant });
+  await assert.rejects(inspect('universal'), /ABI APK/);
+  const proof = await inspect('arm64');
+  assert.deepEqual(proof.abiVerification, { version: 1, variant: 'arm64', abis: ['arm64-v8a'], libraryCounts: { 'arm64-v8a': 1 } });
+  assert.equal(proof.metadata.package, 'com.merh.unsaid');
+  assert.equal(proof.metadata.abiVerification, undefined);
 });
 
 test('official build-tools37 output retains minSdk and the V2 certificate fingerprint', () => {

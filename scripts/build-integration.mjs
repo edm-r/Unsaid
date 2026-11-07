@@ -14,6 +14,8 @@ const PROJECT_OWNER = 'edmr';
 const PROJECT_SLUG = 'unsaid';
 const ACTIVE = new Set(['NEW', 'IN_QUEUE', 'IN_PROGRESS', 'PENDING_CANCEL']);
 const EAS = ['--yes', 'eas-cli@latest'];
+const UNIVERSAL_ABIS = ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'];
+const ARM64_GRADLE_COMMAND = ':app:assembleRelease -PreactNativeArchitectures=arm64-v8a';
 
 export function options(args) {
   const { values } = parseArgs({ args, options: {
@@ -26,6 +28,7 @@ export function options(args) {
     candidate: { type: 'boolean', default: false },
     'constrained-ios': { type: 'boolean', default: false },
     'android-executor': { type: 'string', default: 'local' },
+    'include-android-test': { type: 'boolean', default: false },
     help: { type: 'boolean', default: false },
   } });
   if (!['local', 'cloud'].includes(values.mode)) throw Error('--mode doit être local ou cloud.');
@@ -34,8 +37,11 @@ export function options(args) {
   if (values['android-executor'] === 'aws' && (values.mode !== 'local' || values.platform === 'ios' || values['check-only'])) {
     throw Error('--android-executor aws exige un build Android en mode local.');
   }
-  if (values['constrained-ios'] && (values.mode !== 'local' || values.platform !== 'ios' || values['check-only'])) {
-    throw Error('--constrained-ios exige --mode local --platform ios, sans --check-only.');
+  if (values['constrained-ios'] && (values.mode !== 'local' || values.platform === 'android' || values['check-only'])) {
+    throw Error('--constrained-ios exige --mode local avec iOS sélectionné, sans --check-only.');
+  }
+  if (values['include-android-test'] && (values.mode !== 'local' || values['android-executor'] !== 'aws' || values.platform === 'ios' || values['check-only'])) {
+    throw Error('--include-android-test exige un build Android local avec --android-executor aws.');
   }
   if (!values['check-only'] && values.ref !== 'v3/base' && !values.candidate) throw Error('Une branche exige --candidate --ref BRANCHE --commit SHA.');
   if (values.candidate && (values.ref === 'v3/base' || !/^codex\/v3-[a-z0-9-]+$/.test(values.ref) || !values.commit)) throw Error('--candidate exige une branche codex/v3-* et --commit SHA.');
@@ -43,7 +49,7 @@ export function options(args) {
   return values;
 }
 
-export function checkConfiguration(app, eas) {
+export function checkConfiguration(app, eas, { includeAndroidTest = false } = {}) {
   const preview = eas.build?.preview;
   if (app.expo?.owner !== PROJECT_OWNER || app.expo?.slug !== PROJECT_SLUG ||
       app.expo?.extra?.eas?.projectId !== PROJECT_ID ||
@@ -54,6 +60,12 @@ export function checkConfiguration(app, eas) {
       preview?.env?.EXPO_PUBLIC_API_URL !== 'https://13.62.247.76' ||
       preview?.extends || preview?.android?.gradleCommand || preview?.config) {
     throw Error('Configuration attendue : @edmr/unsaid, preview APK + iOS Simulator.');
+  }
+  const arm64 = eas.build?.['preview-arm64'];
+  if (includeAndroidTest && (eas.cli?.appVersionSource !== 'remote' || preview.autoIncrement !== true ||
+      !arm64 || Object.keys(arm64).sort().join(',') !== 'android,extends' || arm64.extends !== 'preview' ||
+      Object.keys(arm64.android ?? {}).join(',') !== 'gradleCommand' || arm64.android.gradleCommand !== ARM64_GRADLE_COMMAND)) {
+    throw Error('preview-arm64 doit seulement étendre preview et compiler exclusivement arm64-v8a, avec version distante auto-incrémentée.');
   }
 }
 
@@ -166,9 +178,24 @@ function androidTools(env = process.env) {
   return { aapt2: join(directory, 'aapt2'), apksigner: join(directory, 'apksigner') };
 }
 
-export async function inspectArtifact({ run, artifact, platform, version, tools, inspector }) {
+export function androidAbiVerification(libraries, variant = 'universal') {
+  if (!['universal', 'arm64'].includes(variant) || !Array.isArray(libraries) || !libraries.length) throw Error('ABI Android non vérifiable.');
+  const seen = new Set(), libraryCounts = {};
+  for (const entry of libraries) {
+    const match = /^lib\/(arm64-v8a|armeabi-v7a|x86|x86_64)\/[^/]+\.so$/.exec(entry?.name ?? '');
+    if (!match || seen.has(entry.name) || !Number.isSafeInteger(entry.bytes) || entry.bytes <= 0) throw Error('Bibliothèque native APK inattendue ou dupliquée.');
+    seen.add(entry.name);
+    libraryCounts[match[1]] = (libraryCounts[match[1]] ?? 0) + 1;
+  }
+  const abis = Object.keys(libraryCounts).sort();
+  const expected = variant === 'arm64' ? ['arm64-v8a'] : UNIVERSAL_ABIS;
+  if (JSON.stringify(abis) !== JSON.stringify(expected)) throw Error(`ABI APK incorrectes pour ${variant}.`);
+  return { version: 1, variant, abis, libraryCounts: Object.fromEntries(abis.map(abi => [abi, libraryCounts[abi]])) };
+}
+
+export async function inspectArtifact({ run, artifact, platform, version, tools, inspector, variant = 'universal' }) {
   const digest = await artifactHash(artifact);
-  let metadata;
+  let metadata, abiVerification;
   if (platform === 'android') {
     const badging = await run(tools.aapt2, ['dump', 'badging', artifact], { capture: true, quiet: true });
     metadata = androidMetadata(badging, version);
@@ -177,11 +204,19 @@ export async function inspectArtifact({ run, artifact, platform, version, tools,
     const signing = await run(tools.apksigner, ['verify', '--print-certs', artifact], { capture: true, quiet: true });
     const certificates = androidSigningCertificates(signing);
     Object.assign(metadata, { signatureVerified: true, certificateSha256: certificates });
+    // Inspect the signed archive itself; an aapt label or a requested Gradle
+    // architecture alone does not prove which native libraries were delivered.
+    const listing = await run('python3', ['-c', 'import json,sys,zipfile\nwith zipfile.ZipFile(sys.argv[1]) as z:\n print(json.dumps([{"name":i.filename,"bytes":i.file_size} for i in z.infolist() if i.filename.startswith("lib/") and not i.is_dir()]))', artifact], { capture: true, quiet: true });
+    abiVerification = androidAbiVerification(JSON.parse(listing), variant);
   } else {
     metadata = JSON.parse(await run('python3', [inspector, artifact, version], { capture: true, quiet: true }));
   }
   chmodSync(artifact, 0o600);
-  return { ...digest, metadata };
+  const after = await artifactHash(artifact);
+  if (after.sha256 !== digest.sha256 || after.bytes !== digest.bytes) throw Error('Artefact modifié pendant son inspection.');
+  // Keep historical metadata stable: ABI proof is a versioned addition, not a
+  // rewrite of the original compilation provenance.
+  return { ...digest, metadata, ...(abiVerification ? { abiVerification } : {}) };
 }
 
 // Local logs can contain a job payload or signing credentials. Only these fixed
@@ -211,43 +246,101 @@ export function checkFreeSpace(path, platform, stat = statfsSync, constrainedIos
   return { freeBytes: free, requiredBytes: required };
 }
 
+export function createBuildAdmission({ paths, constrainedIos = false, androidExecutor = 'local', stat = statfsSync,
+  onDiskSample = () => {}, onAdmission = () => {} }) {
+  const admitted = new Set();
+  const check = (platform, phase) => {
+    const budgets = {};
+    for (const path of paths()) {
+      const disk = stat(path);
+      onDiskSample(path, Number(disk.bavail) * Number(disk.bsize));
+      budgets[path] = checkFreeSpace(path, platform, () => disk, constrainedIos, androidExecutor);
+    }
+    admitted.add(platform);
+    onAdmission({ platform, phase, budgets });
+  };
+  return {
+    beforeInstall: platform => check(platform, 'before-install'),
+    beforeBuild: platform => {
+      // The reduced iOS estimate includes installation. Reuse that admission
+      // only if it was actually obtained in this invocation. A cached artifact
+      // that fails inspection and becomes a retry has no such admission.
+      if (platform === 'ios' && constrainedIos && admitted.has(platform)) return;
+      check(platform, 'before-build');
+    },
+  };
+}
+
 export async function localBuilds({ run, cwd, commit, platforms, retryFailed, report, persist, now,
-  directory, configurationHash, version, previous, inspect, diskBudget, prepare = async () => {}, remoteBuild }) {
+  directory, configurationHash, version, previous, inspect, diskBudget, includeAndroidTest = false,
+  prepare = async () => {}, remoteBuild }) {
   if (!directory || !configurationHash || !version || !inspect) throw Error('Contexte local incomplet.');
   if (previous && (previous.commit !== commit || previous.executor !== 'eas-local' ||
       previous.profile !== 'preview' || previous.configurationHash !== configurationHash)) {
     throw Error('Le rapport local ne correspond pas au commit ou à la configuration vérifiés.');
   }
+  if (includeAndroidTest && (!platforms.includes('android') || !remoteBuild)) throw Error('Le build de test ARM64 exige le compilateur Android AWS.');
   report.configurationHash = configurationHash;
   report.builds = structuredClone(previous?.builds ?? {});
+  report.testBuilds = structuredClone(previous?.testBuilds ?? {});
   report.attempts = structuredClone(previous?.attempts ?? []);
   const verified = new Set();
-  for (const platform of platforms) {
+  const taskFor = (platform, test = false) => ({ platform, profile: test ? 'preview-arm64' : 'preview',
+    variant: platform === 'android' ? test ? 'arm64' : 'universal' : undefined,
+    key: test ? 'androidArm64' : platform, ledger: test ? report.testBuilds : report.builds,
+    folder: test ? 'android-arm64' : platform, label: test ? 'android ARM64' : platform });
+  const provenance = (build, task) => {
+    if (build.executor !== 'eas-local' || build.commit !== commit || build.platform !== task.platform || build.profile !== task.profile ||
+        (build.variant !== undefined && build.variant !== task.variant) || (task.variant === 'arm64' && build.variant !== 'arm64') ||
+        !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(build.attemptId) ||
+        build.artifact !== join(directory, task.folder, build.attemptId, task.platform === 'android' ? 'app.apk' : 'app.tar.gz')) {
+      throw Error('Provenance de l’artefact local incohérente.');
+    }
+  };
+  const cleanWork = build => {
+    // Paths have already been checked against our own attempt directory. Never
+    // delete a sibling platform's workspace or retain temporary signing files.
+    const work = join(dirname(build.artifact), 'work');
+    rmSync(work, { recursive: true, force: true });
+    if (existsSync(work)) throw Error('Nettoyage de la tentative précédente non confirmé.');
+    if (build.executorHost !== 'ec2') build.temporaryCredentialsRemoved = true;
+  };
+  const inspectBuild = async (build, task, reuse = false) => {
+    if (build.executorHost === 'ec2' && build.temporaryCredentialsRemoved !== true) throw Error('Nettoyage distant précédent non confirmé.');
+    const proof = await inspect(build.artifact, task.platform, task);
+    if (task.variant && (proof.abiVerification?.variant !== task.variant ||
+        JSON.stringify(proof.abiVerification.abis) !== JSON.stringify(task.variant === 'arm64' ? ['arm64-v8a'] : UNIVERSAL_ABIS))) {
+      throw Error('Preuve des ABI APK absente ou incompatible.');
+    }
+    if (reuse && (proof.sha256 !== build.sha256 || proof.bytes !== build.bytes || JSON.stringify(proof.metadata) !== JSON.stringify(build.metadata) ||
+        (build.abiVerification && JSON.stringify(proof.abiVerification) !== JSON.stringify(build.abiVerification)))) {
+      throw Error('SHA-256, taille ou métadonnées de l’artefact enregistré modifié.');
+    }
+    if (task.variant && build.abis && JSON.stringify(build.abis) !== JSON.stringify(proof.abiVerification.abis)) throw Error('Les ABI distantes diffèrent de l’APK téléchargé.');
+    Object.assign(build, proof, { status: 'FINISHED', verifiedAt: new Date(now()).toISOString() });
+    verified.add(task.key); persist();
+    return build;
+  };
+  const buildTask = async task => {
     try {
-      let build = report.builds[platform];
+      let build = task.ledger[task.key];
       if (build) {
-        if (build.commit !== commit || build.platform !== platform || build.profile !== 'preview' ||
-            !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(build.attemptId) ||
-            build.artifact !== join(directory, platform, build.attemptId, platform === 'android' ? 'app.apk' : 'app.tar.gz')) {
-          throw Error('Provenance de l’artefact local incohérente.');
-        }
-        // A machine crash can bypass EAS/finally cleanup. The validated attempt
-        // path is ours; remove only its temporary build tree, never its artifact.
-        const abandonedWork = join(dirname(build.artifact), 'work');
-        rmSync(abandonedWork, { recursive: true, force: true });
-        if (existsSync(abandonedWork)) throw Error('Nettoyage de la tentative précédente non confirmé.');
-        if (build.executorHost !== 'ec2') build.temporaryCredentialsRemoved = true;
+        provenance(build, task); cleanWork(build);
         if (build.status === 'FINISHED' && build.exitCode === 0 && /^[a-f0-9]{64}$/.test(build.sha256) && build.metadata) {
           try {
-            if (build.executorHost === 'ec2' && build.temporaryCredentialsRemoved !== true) throw Error('Nettoyage distant précédent non confirmé.');
-            const proof = await inspect(build.artifact, platform);
-            if (proof.sha256 !== build.sha256 || proof.bytes !== build.bytes || JSON.stringify(proof.metadata) !== JSON.stringify(build.metadata)) {
-              throw Error('SHA-256 ou taille de l’artefact enregistré modifié.');
+            await inspectBuild(build, task, true);
+            const testVersion = report.testBuilds.androidArm64?.metadata?.versionCode;
+            const newerTest = task.key === 'android' && testVersion !== undefined &&
+              /^\d+$/.test(String(testVersion)) && /^\d+$/.test(String(build.metadata.versionCode)) && BigInt(testVersion) > BigInt(build.metadata.versionCode);
+            if (!newerTest) {
+              console.log(`${task.label} : artefact local vérifié, réutilisé (${build.sha256}).`);
+              return;
             }
-            Object.assign(build, proof, { status: 'FINISHED', verifiedAt: new Date(now()).toISOString() });
-            verified.add(platform); persist();
-            console.log(`${platform} : artefact local vérifié, réutilisé (${proof.sha256}).`);
-            continue;
+            // The native test build consumed a newer remote versionCode. Keep
+            // its provenance, then compile a delivery update rather than asking
+            // Android to downgrade or resetting Expo's monotonic counter.
+            verified.delete(task.key);
+            build.supersededReason = 'ANDROID_VERSION_BELOW_TEST_VARIANT';
           } catch (error) {
             if (!retryFailed) throw Error(`${error.message} Examiner puis utiliser --retry-failed.`);
           }
@@ -256,74 +349,86 @@ export async function localBuilds({ run, cwd, commit, platforms, retryFailed, re
         }
         report.attempts.push(build);
       }
-      const toolchain = await prepare(platform);
+      const toolchain = await prepare(task.platform, task);
       const attemptId = randomUUID();
-      const attempt = join(directory, platform, attemptId);
+      const attempt = join(directory, task.folder, attemptId);
       mkdirSync(attempt, { recursive: true, mode: 0o700 });
       const work = join(attempt, 'work');
-      const artifact = join(attempt, platform === 'android' ? 'app.apk' : 'app.tar.gz');
-      build = { executor: 'eas-local', executorHost: platform === 'android' && remoteBuild ? 'ec2' : 'local',
-        platform, profile: 'preview', commit, attemptId, artifact, toolchain,
+      const artifact = join(attempt, task.platform === 'android' ? 'app.apk' : 'app.tar.gz');
+      build = { executor: 'eas-local', executorHost: task.platform === 'android' && remoteBuild ? 'ec2' : 'local',
+        platform: task.platform, profile: task.profile, ...(task.variant ? { variant: task.variant } : {}), commit, attemptId, artifact, toolchain,
         constrainedIos: Boolean(diskBudget?.constrainedIos), diskBudget,
         status: 'RUNNING', startedAt: new Date(now()).toISOString() };
-      report.builds[platform] = build; persist();
-      console.log(`${platform} : compilation locale, tentative ${attemptId}.`);
+      task.ledger[task.key] = build; persist();
+      console.log(`${task.label} : compilation locale, tentative ${attemptId}.`);
       try {
-        if (platform === 'android' && remoteBuild) {
+        if (task.platform === 'android' && remoteBuild) {
           build.temporaryCredentialsRemoved = false; persist();
-          Object.assign(build, await remoteBuild({ artifact, attemptId }));
+          const result = await remoteBuild({ artifact, attemptId, profile: task.profile, variant: task.variant });
+          if (result.profile !== task.profile || result.variant !== task.variant || !/^[a-f0-9]{64}$/.test(result.buildConfigurationHash ?? '')) {
+            throw Error('Configuration du build Android distant incompatible.');
+          }
+          Object.assign(build, result);
           if (build.temporaryCredentialsRemoved !== true) throw Error('Nettoyage des credentials AWS non confirmé.');
         } else {
-          await run('npx', [...EAS, 'build', '--local', '--platform', platform, '--profile', 'preview',
+          await run('npx', [...EAS, 'build', '--local', '--platform', task.platform, '--profile', task.profile,
             '--non-interactive', '--freeze-credentials', '--output', artifact], {
-            cwd: join(cwd, 'apps/mobile'), quiet: true, localProgress: platform,
+            cwd: join(cwd, 'apps/mobile'), quiet: true, localProgress: task.label,
             env: { EAS_LOCAL_BUILD_WORKINGDIR: work, EAS_LOCAL_BUILD_ARTIFACTS_DIR: attempt },
           });
         }
-        // Recovery needs the complete FINISHED proof (including digest/manifest),
-        // not just an output file or even a zero exit observed before a crash.
         Object.assign(build, { status: 'BUILT', exitCode: 0, completedAt: new Date(now()).toISOString() }); persist();
-        Object.assign(build, await inspect(artifact, platform), { status: 'FINISHED', verifiedAt: new Date(now()).toISOString() });
-        verified.add(platform); persist();
+        await inspectBuild(build, task);
+        if (task.key === 'android' && includeAndroidTest) {
+          const testVersion = report.testBuilds.androidArm64?.metadata?.versionCode;
+          if (!/^\d+$/.test(String(testVersion)) || !/^\d+$/.test(String(build.metadata.versionCode)) ||
+              BigInt(build.metadata.versionCode) < BigInt(testVersion)) throw Error('La livraison Android doit avoir un versionCode au moins égal au test ARM64.');
+        }
       } catch (error) {
+        verified.delete(task.key);
         build.status = 'ERRORED'; build.error = error.message;
         if (build.executorHost === 'ec2') build.gradleFailures = safeGradleFailures(error.gradleFailures);
         persist(); throw error;
       } finally {
-        // EAS normally removes this directory; also clean on failure/interruption.
-        // It may temporarily contain signing credentials, so never retain it as logs.
-        try {
-          rmSync(work, { recursive: true, force: true });
-          if (existsSync(work)) throw Error('Répertoire temporaire encore présent.');
-          if (build.executorHost !== 'ec2') build.temporaryCredentialsRemoved = true;
-          persist();
-        } catch {
+        try { cleanWork(build); persist(); }
+        catch {
+          verified.delete(task.key);
           build.status = 'ERRORED'; build.error = 'Nettoyage des fichiers temporaires non confirmé.'; persist();
           throw Error(build.error);
         }
       }
-    } catch (error) { report.errors.push(`${platform} : ${error.message}`); persist(); }
+    } catch (error) { report.errors.push(`${task.label} : ${error.message}`); persist(); }
+  };
+  // One parent owns the global lock and the mutable report. Atomic synchronous
+  // writes serialize both jobs' updates; platform workspaces are disjoint.
+  // Android's optional full ARM64 compilation precedes its universal release,
+  // while the independent iOS compilation starts without waiting for either.
+  const platformJob = async platform => {
+    if (platform === 'android' && includeAndroidTest) {
+      await buildTask(taskFor('android', true));
+      if (!verified.has('androidArm64')) return;
+    }
+    await buildTask(taskFor(platform));
+  };
+  report.scheduling = remoteBuild ? 'parallel-mac-ios-aws-android' : 'sequential-shared-mac-disk-budget'; persist();
+  if (remoteBuild) await Promise.all(platforms.map(platformJob));
+  else {
+    if (platforms.length > 1) console.log('Android et iOS sur le même Mac : compilation séquentielle pour préserver le budget disque ; --android-executor aws permet le parallélisme.');
+    for (const platform of platforms) await platformJob(platform);
   }
-  if (report.errors.length || platforms.some(p => !verified.has(p))) throw Error(`Build local incomplet. ${report.errors.join(' ')}`);
+  const required = [...platforms, ...(includeAndroidTest ? ['androidArm64'] : [])];
+  if (report.errors.length || required.some(key => !verified.has(key))) throw Error(`Build local incomplet. ${report.errors.join(' ')}`);
   for (const platform of ['android', 'ios'].filter(p => !platforms.includes(p))) {
-    const build = report.builds[platform];
-    if (!build) continue;
-    if (build.status === 'FINISHED' && build.exitCode === 0 && build.commit === commit && build.platform === platform &&
-        build.profile === 'preview' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(build.attemptId) &&
-        build.artifact === join(directory, platform, build.attemptId, platform === 'android' ? 'app.apk' : 'app.tar.gz')) {
-      const abandonedWork = join(dirname(build.artifact), 'work');
-      rmSync(abandonedWork, { recursive: true, force: true });
-      if (existsSync(abandonedWork)) throw Error('Nettoyage de la tentative précédente non confirmé.');
-      if (build.executorHost === 'ec2' && build.temporaryCredentialsRemoved !== true) throw Error('Nettoyage distant précédent non confirmé.');
-      build.temporaryCredentialsRemoved = true;
-      const proof = await inspect(build.artifact, platform);
-      if (proof.sha256 !== build.sha256 || proof.bytes !== build.bytes || JSON.stringify(proof.metadata) !== JSON.stringify(build.metadata)) {
-        throw Error(`${platform} : artefact non sélectionné modifié ; reprendre explicitement cette plateforme.`);
-      }
-      verified.add(platform);
+    const task = taskFor(platform), build = report.builds[platform];
+    if (!build || build.status !== 'FINISHED' || build.exitCode !== 0) continue;
+    provenance(build, task); cleanWork(build);
+    await inspectBuild(build, task, true);
+    if (platform === 'android' && report.testBuilds.androidArm64?.metadata?.versionCode !== undefined &&
+        BigInt(build.metadata.versionCode) < BigInt(report.testBuilds.androidArm64.metadata.versionCode)) {
+      throw Error('L’APK universel conservé précède le test ARM64 ; reprendre Android pour produire une mise à jour.');
     }
   }
-  report.status = verified.size === 2 ? 'finished' : 'partial'; persist();
+  report.status = ['android', 'ios'].every(platform => verified.has(platform)) ? 'finished' : 'partial'; persist();
 }
 
 export async function pipeline({ run, cwd, commit, checkOnly, retryFailed, save, pause, now = Date.now,
@@ -335,8 +440,9 @@ export async function pipeline({ run, cwd, commit, checkOnly, retryFailed, save,
     throw Error('Le rapport local ne correspond pas au commit ou à la configuration vérifiés.');
   }
   const report = { integrationBranch: 'v3/base', ref, candidate, executor: mode === 'local' ? 'eas-local' : 'eas-cloud',
-    requestedPlatforms: platforms, commit, profile: 'preview', startedAt: new Date(now()).toISOString(), validation: [],
-    builds: structuredClone(previous?.builds ?? {}), attempts: structuredClone(previous?.attempts ?? []), errors: [],
+    requestedPlatforms: platforms, includeAndroidTest: mode === 'local' && Boolean(local?.includeAndroidTest),
+    commit, profile: 'preview', startedAt: new Date(now()).toISOString(), validation: [],
+    builds: structuredClone(previous?.builds ?? {}), testBuilds: structuredClone(previous?.testBuilds ?? {}), attempts: structuredClone(previous?.attempts ?? []), errors: [],
     ...(mode === 'local' && local ? { configurationHash: local.configurationHash, diskBudget: local.diskBudget } : {}) };
   const persist = () => save(report);
   const mobile = join(cwd, 'apps/mobile');
@@ -458,7 +564,7 @@ export function createRunner({ repo, abort, sourceEnv = process.env, diskStat = 
 export async function main(args = process.argv.slice(2)) {
   const opts = options(args);
   if (opts.help) {
-    console.log('node scripts/build-integration.mjs [--mode local|cloud] [--platform all|android|ios] [--commit SHA] [--retry-failed]\nnode scripts/build-integration.mjs --candidate --ref codex/v3-PARCOURS --commit SHA [--platform ios --constrained-ios]\nnode scripts/build-integration.mjs --platform android --android-executor aws\nnode scripts/build-integration.mjs --check-only [--ref BRANCHE] [--commit SHA]\nValide le SHA GitHub exact puis compile localement par défaut, Android puis iOS.');
+    console.log('node scripts/build-integration.mjs [--mode local|cloud] [--platform all|android|ios] [--commit SHA] [--retry-failed]\nnode scripts/build-integration.mjs --candidate --ref codex/v3-PARCOURS --commit SHA --android-executor aws --constrained-ios [--include-android-test]\nnode scripts/build-integration.mjs --platform android --android-executor aws\nnode scripts/build-integration.mjs --check-only [--ref BRANCHE] [--commit SHA]\nValide le SHA GitHub exact puis lance iOS sur le Mac et Android sur AWS en parallèle. Sans AWS, les compilations partagent le budget disque du Mac et restent séquentielles.');
     return;
   }
   if (Number(process.versions.node.split('.')[0]) !== 22) throw Error('Utiliser Node.js 22, comme .nvmrc.');
@@ -499,7 +605,7 @@ export async function main(args = process.argv.slice(2)) {
     const app = JSON.parse(readFileSync(join(checkout, 'apps/mobile/app.json')));
     const eas = JSON.parse(readFileSync(join(checkout, 'apps/mobile/eas.json')));
     const workspace = JSON.parse(readFileSync(join(checkout, 'package.json')));
-    checkConfiguration(app, eas);
+    checkConfiguration(app, eas, { includeAndroidTest: opts['include-android-test'] });
     const directory = join(reports, 'local');
     if (opts.mode === 'local' && !opts['check-only']) {
       // Watch source/install, artifact/native work, temporary and user cache
@@ -516,20 +622,23 @@ export async function main(args = process.argv.slice(2)) {
     let tools;
     const androidRemote = opts['android-executor'] === 'aws' ? remoteAndroid({ cwd: checkout, commit, run, signal: abort.signal,
       onPhase: phase => console.log(`android EC2 : ${phase}`) }) : undefined;
+    const admission = createBuildAdmission({ paths: () => watchedPaths, constrainedIos: opts['constrained-ios'],
+      androidExecutor: opts['android-executor'], onDiskSample: recordDiskSample,
+      onAdmission: proof => {
+        if (diskBudget) (diskBudget.admissions ??= []).push(proof);
+        if (currentReport && saveReport) saveReport(currentReport);
+      } });
     const local = {
-      directory, version: app.expo.version, diskBudget,
+      directory, version: app.expo.version, diskBudget, includeAndroidTest: opts['include-android-test'],
       configurationHash: createHash('sha256').update(JSON.stringify({ app, eas })).digest('hex'),
       previous: opts.mode === 'local' && !opts['check-only'] && existsSync(reportFile) ? JSON.parse(readFileSync(reportFile)) : undefined,
       preflight: async () => {
         // Avoid spending disk on installation when a new build cannot fit.
         // Reused artifacts still undergo every source check and native inspection.
         for (const platform of opts.platform === 'all' ? ['android', 'ios'] : [opts.platform]) {
-          if (opts['constrained-ios'] || local.previous?.builds?.[platform]?.status !== 'FINISHED') {
-            for (const path of watchedPaths) {
-              const disk = statfsSync(path);
-              recordDiskSample(path, Number(disk.bavail) * Number(disk.bsize));
-              checkFreeSpace(path, platform, () => disk, opts['constrained-ios'], opts['android-executor']);
-            }
+          if (local.previous?.builds?.[platform]?.status !== 'FINISHED' ||
+              (platform === 'android' && opts['include-android-test'] && local.previous?.testBuilds?.androidArm64?.status !== 'FINISHED')) {
+            admission.beforeInstall(platform);
           }
         }
         // EAS invokes pnpm directly, even though our source checks use Corepack.
@@ -539,8 +648,9 @@ export async function main(args = process.argv.slice(2)) {
           await androidRemote.preflight();
         }
       },
-      inspect: async (artifact, platform) => {
+      inspect: async (artifact, platform, task) => {
         const proof = await inspectArtifact({ run, artifact, platform, version: app.expo.version,
+          variant: task?.variant,
           tools: platform === 'android' ? tools ??= androidTools() : undefined, inspector: join(repo, 'scripts/inspect-ios-artifact.py') });
         if (platform === 'android' && (proof.metadata.certificateSha256.length !== 1 || proof.metadata.certificateSha256[0] !== ANDROID_SIGNER)) {
           throw Error('Le certificat APK diffère de la signature existante vérifiée.');
@@ -549,10 +659,8 @@ export async function main(args = process.argv.slice(2)) {
       },
       remoteBuild: androidRemote?.build,
       prepare: async platform => {
-        // The constrained budget already includes installation; do not demand
-        // the initial 12 GiB again after consuming it. The 4 GiB guard stays on.
+        admission.beforeBuild(platform);
         if (platform === 'android' && androidRemote) return androidRemote.prepare();
-        if (!opts['constrained-ios']) for (const path of watchedPaths) checkFreeSpace(path, platform);
         const easVersion = await run('npx', [...EAS, '--version'], { cwd: join(checkout, 'apps/mobile'), capture: true, quiet: true });
         const cliVersion = /eas-cli\/([\d.]+)/.exec(easVersion)?.[1];
         if (!cliVersion) throw Error('Impossible de vérifier la version EAS CLI.');

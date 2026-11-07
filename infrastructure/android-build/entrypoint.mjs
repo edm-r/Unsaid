@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { homedir } from 'node:os';
 import { lookup } from 'node:dns/promises';
 import { failureClassifier } from './diagnostics.mjs';
-import { gradleProperties, JAVA_TOOL_OPTIONS, gradleDiagnosticInit } from './build-settings.mjs';
+import { androidVariant, gradleProperties, JAVA_TOOL_OPTIONS, gradleDiagnosticInit, gradleCacheInit } from './build-settings.mjs';
 import { verifyJavaTemporaryExecution } from './java-preflight.mjs';
 import { verifyAndroidSdk } from './sdk-preflight.mjs';
 import { gradleFailureCollector } from './gradle-failure.mjs';
@@ -85,6 +85,7 @@ try {
     let raw = '';
     for await (const chunk of process.stdin) { raw += chunk; if (raw.length > 32768) throw Error('AUTH_INVALID'); }
     const input = JSON.parse(raw); raw = '';
+    const selection = androidVariant(input);
     if (!/^[a-f0-9]{40}$/.test(input.commit) || !['token', 'session'].includes(input.auth?.kind) ||
         typeof input.auth.value !== 'string' || input.auth.value.length < 8 || input.auth.value.length > 16384) throw Error('AUTH_INVALID');
     if (input.auth.kind === 'token') env.EXPO_TOKEN = input.auth.value;
@@ -99,13 +100,14 @@ try {
     if (head !== input.commit) throw Error('SOURCE_MISMATCH');
     await run('git', ['remote', 'remove', 'origin'], { cwd: '/work/source', env });
     mkdirSync(env.GRADLE_USER_HOME, { recursive: true });
-    writeFileSync('/work/gradle/gradle.properties', gradleProperties());
+    writeFileSync('/work/gradle/gradle.properties', gradleProperties(selection), { mode: 0o600 });
     mkdirSync('/work/gradle/init.d', { mode: 0o700 });
     writeFileSync('/work/gradle/init.d/unsaid-diagnostics.gradle', gradleDiagnosticInit(), { mode: 0o600 });
+    writeFileSync('/work/gradle/init.d/unsaid-cache.gradle', gradleCacheInit(), { mode: 0o600 });
     await run('corepack', ['pnpm', 'install', '--frozen-lockfile'], { cwd: '/work/source', env });
     const clean = await run('git', ['status', '--porcelain', '--untracked-files=normal'], { cwd: '/work/source', env, capture: true });
     if (clean) throw Error('SOURCE_CHANGED');
-    await run('eas', ['build', '--local', '--platform', 'android', '--profile', 'preview', '--non-interactive',
+    await run('eas', ['build', '--local', '--platform', 'android', '--profile', selection.profile, '--non-interactive',
       '--freeze-credentials', '--output', '/work/output/app.apk'], { cwd: '/work/source/apps/mobile', env, gradleDiagnostics: true });
   } else throw Error('MODE_INVALID');
   process.stdout.write(JSON.stringify({ complete: true }) + '\n');
@@ -114,6 +116,8 @@ try {
 } finally {
   if (mode === 'build') {
     rmSync('/home/node/.expo/state.json', { force: true });
-    for (const path of ['/work/eas', '/work/source', '/work/gradle']) rmSync(path, { recursive: true, force: true });
+    // Gradle has individual cache submounts. Its properties/init scripts remain
+    // in the private attempt and are removed by the host after container removal.
+    for (const path of ['/work/eas', '/work/source']) rmSync(path, { recursive: true, force: true });
   }
 }

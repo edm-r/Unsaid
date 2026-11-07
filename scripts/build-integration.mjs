@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { safeGradleFailures, remoteAndroid, ANDROID_SIGNER } from './build-android-ec2.mjs';
+import { safeCommandFailures, safeGradleFailures, remoteAndroid, ANDROID_SIGNER } from './build-android-ec2.mjs';
 
 const PROJECT_ID = 'd4d529a7-d98a-4ddd-ab02-ea3a6ce43310';
 const PROJECT_OWNER = 'edmr';
@@ -387,7 +387,10 @@ export async function localBuilds({ run, cwd, commit, platforms, retryFailed, re
       } catch (error) {
         verified.delete(task.key);
         build.status = 'ERRORED'; build.error = error.message;
-        if (build.executorHost === 'ec2') build.gradleFailures = safeGradleFailures(error.gradleFailures);
+        if (build.executorHost === 'ec2') {
+          build.gradleFailures = safeGradleFailures(error.gradleFailures);
+          build.commandFailures = safeCommandFailures(error.commandFailures);
+        }
         persist(); throw error;
       } finally {
         try { cleanWork(build); persist(); }

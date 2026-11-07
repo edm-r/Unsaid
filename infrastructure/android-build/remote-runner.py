@@ -49,6 +49,12 @@ DIAGNOSTICS = {'SDK_MISSING', 'BUILD_TOOLS_MISSING', 'NDK_MISSING', 'CMAKE_MISSI
                'GRADLE_EXEC_AAPT2', 'GRADLE_EXEC_CLANG', 'GRADLE_EXEC_HERMESC'}
 FAILURE_DIAGNOSTICS = set()
 GRADLE_FAILURES = []
+COMMAND_FAILURES = []
+COMMAND_STAGE = 'WORK'
+COMMAND_FAMILIES = {'du', 'df', 'docker', 'sudo', 'nsenter', 'python3', 'iptables', 'ip6tables', 'other'}
+DOCKER_OPERATIONS = {'info', 'inspect', 'create', 'start', 'rm', 'network', 'image', 'build', 'commit', 'cp'}
+COMMAND_FAILURE_LIMIT = 8
+COMMAND_MILLISECONDS_LIMIT = 24 * 60 * 60 * 1000
 
 
 def checked_cache_directory(path, create=False):
@@ -191,12 +197,77 @@ def emit(value):
     print(json.dumps(value, separators=(',', ':')), flush=True)
 
 
+def safe_command_failure(value):
+    if not isinstance(value, dict) or value.get('version') != 1 or type(value.get('version')) is not int:
+        return None
+    if any(type(value.get(key)) is not str for key in ('family', 'kind', 'stage')):
+        return None
+    if value['family'] not in COMMAND_FAMILIES or value['kind'] not in {'TIMEOUT', 'EXIT', 'OS'} or value['stage'] not in {'WORK', 'CLEANUP'}:
+        return None
+    if any(type(value.get(key)) is not int or not 0 <= value[key] <= COMMAND_MILLISECONDS_LIMIT for key in ('timeoutMs', 'elapsedMs')):
+        return None
+    result = {key: value[key] for key in ('version', 'family', 'kind', 'stage', 'timeoutMs', 'elapsedMs')}
+    if value['family'] == 'docker' and type(value.get('operation')) is str and value['operation'] in DOCKER_OPERATIONS:
+        result['operation'] = value['operation']
+    if value['kind'] == 'EXIT':
+        code = value.get('exitCode')
+        if type(code) is not int or not -255 <= code <= 255 or code == 0:
+            return None
+        result['exitCode'] = code
+    if value['kind'] == 'OS' and type(value.get('errno')) is int and 1 <= value['errno'] <= 255:
+        result['errno'] = value['errno']
+    return result
+
+
+def record_command_failure(args, kind, timeout, started, **numbers):
+    # Reconstruct metadata from fixed literals and bounded numbers. Never retain
+    # argv, paths, input/output, environment or an exception's text/attributes.
+    if type(timeout) not in (int, float) or not 0 <= timeout <= COMMAND_MILLISECONDS_LIMIT / 1000:
+        return
+    family = args[0] if args and type(args[0]) is str and args[0] in COMMAND_FAMILIES else 'other'
+    if args[:3] == ['sudo', '-n', 'nsenter']:
+        family = 'nsenter'
+    value = {'version': 1, 'family': family, 'kind': kind, 'stage': COMMAND_STAGE,
+             'timeoutMs': round(timeout * 1000),
+             'elapsedMs': max(0, min(COMMAND_MILLISECONDS_LIMIT, round((time.monotonic() - started) * 1000))),
+             **numbers}
+    if family == 'docker' and len(args) > 1 and type(args[1]) is str and args[1] in DOCKER_OPERATIONS:
+        value['operation'] = args[1]
+    projected = safe_command_failure(value)
+    if projected is not None:
+        COMMAND_FAILURES.append(projected)
+        del COMMAND_FAILURES[:-COMMAND_FAILURE_LIMIT]
+
+
+def failure_response(error):
+    allowed = {'API_UNHEALTHY', 'API_REVISION_CHANGED', 'DISK_RESERVE', 'MEMORY_RESERVE', 'CONTAINER_OOM',
+               'CONTAINER_FAILED', 'INTERRUPTED_OR_DEADLINE', 'IMAGE_NOT_PREPARED', 'HOST_TOOL_MISSING',
+               'CACHE_BUDGET_EXCEEDED', 'CACHE_DIRECTORY_INVALID', 'CACHE_KEY_INVALID', 'CACHE_METADATA_INVALID',
+               'ARTIFACT_ABI_INVALID', 'BUILD_CONFIGURATION_INVALID', 'VARIANT_INVALID'}
+    # Only fail(CODE)'s exact RuntimeError argument can become a public code.
+    # Never stringify an exception, including TimeoutExpired's sensitive argv.
+    code = error.args[0] if type(error) is RuntimeError and len(error.args) == 1 and type(error.args[0]) is str else None
+    return {'error': code if code in allowed else 'REMOTE_BUILD_FAILED',
+            'diagnostics': sorted(FAILURE_DIAGNOSTICS), 'gradleFailures': GRADLE_FAILURES,
+            'commandFailures': [projected for value in COMMAND_FAILURES if (projected := safe_command_failure(value)) is not None]}
+
+
 def run(args, timeout=60, input_data=None):
+    command = args
     if args[0] == 'docker':
         args = ['sudo', '-n', *args]
-    result = subprocess.run(args, input=input_data, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, timeout=timeout, check=False)
+    started = time.monotonic()
+    try:
+        result = subprocess.run(args, input=input_data, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired:
+        record_command_failure(command, 'TIMEOUT', timeout, started)
+        raise
+    except OSError as error:
+        record_command_failure(command, 'OS', timeout, started, errno=error.errno)
+        raise
     if result.returncode:
+        record_command_failure(command, 'EXIT', timeout, started, exitCode=result.returncode)
         fail('HOST_COMMAND_FAILED')
     return result.stdout.decode().strip()
 
@@ -517,6 +588,7 @@ def main(request):
 
 
 def locked_main(request):
+    global COMMAND_STAGE
     for command in ('docker', 'sudo', 'nsenter', 'iptables', 'ip6tables'):
         if not shutil.which(command):
             fail('HOST_TOOL_MISSING')
@@ -590,9 +662,14 @@ def locked_main(request):
                 'buildConfigurationHash': request['buildConfigurationHash'], 'cache': cache}
     finally:
         # A failed cleanup fails the operation; no success or credential-removal claim.
-        remove_container()
-        shutil.rmtree(attempt)
-        maintain_persistent_cache()
+        previous_stage = COMMAND_STAGE
+        COMMAND_STAGE = 'CLEANUP'
+        try:
+            remove_container()
+            shutil.rmtree(attempt)
+            maintain_persistent_cache()
+        finally:
+            COMMAND_STAGE = previous_stage
 
 
 if __name__ == '__main__':
@@ -606,10 +683,5 @@ if __name__ == '__main__':
         result = main(REQUEST)
         emit({'result': result, 'temporaryCredentialsRemoved': True})
     except Exception as error:
-        allowed = {'API_UNHEALTHY', 'API_REVISION_CHANGED', 'DISK_RESERVE', 'MEMORY_RESERVE', 'CONTAINER_OOM',
-                   'CONTAINER_FAILED', 'INTERRUPTED_OR_DEADLINE', 'IMAGE_NOT_PREPARED', 'HOST_TOOL_MISSING',
-                   'CACHE_BUDGET_EXCEEDED', 'CACHE_DIRECTORY_INVALID', 'CACHE_KEY_INVALID', 'CACHE_METADATA_INVALID',
-                   'ARTIFACT_ABI_INVALID', 'BUILD_CONFIGURATION_INVALID', 'VARIANT_INVALID'}
-        emit({'error': str(error) if str(error) in allowed else 'REMOTE_BUILD_FAILED',
-              'diagnostics': sorted(FAILURE_DIAGNOSTICS), 'gradleFailures': GRADLE_FAILURES})
+        emit(failure_response(error))
         sys.exit(1)

@@ -558,6 +558,27 @@ test('a failed remote build keeps only the redacted Gradle projection in the com
   assert.ok(!JSON.stringify(attempt).includes('private-secret'));
 });
 
+test('failed remote command metadata reaches the common manifest without upgrading status or cleanup', async t => {
+  const h = localHarness(t);
+  h.local.remoteBuild = async () => {
+    const error = Error('REMOTE_BUILD_FAILED');
+    error.commandFailures = [{ version: 1, family: 'du', kind: 'TIMEOUT', stage: 'WORK', timeoutMs: 5000, elapsedMs: 5012,
+      args: ['private-secret'], path: '/private-secret', input: 'private-secret', output: 'private-secret', env: { EXPO_TOKEN: 'private-secret' } },
+    { version: 1, family: 'docker', operation: 'rm', kind: 'EXIT', stage: 'CLEANUP', timeoutMs: 60000, elapsedMs: 20, exitCode: 1 },
+    { version: 1, family: 'private-secret', kind: 'TIMEOUT', stage: 'WORK', timeoutMs: 5000, elapsedMs: 5012 }];
+    throw error;
+  };
+  await assert.rejects(h.run({ platform: 'android' }), /REMOTE_BUILD_FAILED/);
+  const attempt = h.reports.at(-1).builds.android;
+  assert.equal(attempt.status, 'ERRORED');
+  assert.equal(attempt.temporaryCredentialsRemoved, false);
+  assert.deepEqual(attempt.commandFailures, [
+    { version: 1, family: 'du', kind: 'TIMEOUT', stage: 'WORK', timeoutMs: 5000, elapsedMs: 5012 },
+    { version: 1, family: 'docker', operation: 'rm', kind: 'EXIT', stage: 'CLEANUP', timeoutMs: 60000, elapsedMs: 20, exitCode: 1 },
+  ]);
+  assert.ok(!JSON.stringify(attempt).includes('private-secret'));
+});
+
 test('the selected local attempt records constrained mode and the unchanged disk floor', async t => {
   const h = localHarness(t);
   h.local.diskBudget = { constrainedIos: true, initialRequiredFreeBytes: { ios: 12 * 1024 ** 3 },

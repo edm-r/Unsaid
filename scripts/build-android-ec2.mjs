@@ -169,14 +169,7 @@ export function remoteAndroid({ cwd, commit, run, signal, onPhase = () => {}, en
     } catch {
       child.kill('SIGTERM');
       await completion.catch(() => {});
-      const reason = ['API_UNHEALTHY', 'API_REVISION_CHANGED', 'DISK_RESERVE', 'MEMORY_RESERVE', 'CONTAINER_OOM',
-        'CONTAINER_FAILED', 'INTERRUPTED_OR_DEADLINE', 'IMAGE_NOT_PREPARED', 'HOST_TOOL_MISSING',
-        'CACHE_BUDGET_EXCEEDED', 'CACHE_DIRECTORY_INVALID', 'CACHE_KEY_INVALID', 'CACHE_METADATA_INVALID',
-        'ARTIFACT_ABI_INVALID', 'BUILD_CONFIGURATION_INVALID', 'VARIANT_INVALID'].includes(final?.error) ? ` (${final.error})` : '';
-      const diagnostics = safeFailureDiagnostics(final?.diagnostics);
-      const error = Error(`Exécution Android AWS incomplète${reason}${diagnostics.length ? ' [' + diagnostics.join(', ') + ']' : ''} ; nettoyage requis si SSH a été interrompu.`);
-      error.gradleFailures = safeGradleFailures(final?.gradleFailures);
-      throw error;
+      throw remoteBuildFailure(final);
     }
   }
 
@@ -241,4 +234,42 @@ export function safeFailureDiagnostics(value) {
 
 export function safeGradleFailures(value) {
   return Array.isArray(value) ? value.slice(0, 2).map(safeGradleFailure).filter(Boolean) : [];
+}
+
+const COMMAND_FAMILIES = new Set(['du', 'df', 'docker', 'sudo', 'nsenter', 'python3', 'iptables', 'ip6tables', 'other']);
+const DOCKER_OPERATIONS = new Set(['info', 'inspect', 'create', 'start', 'rm', 'network', 'image', 'build', 'commit', 'cp']);
+const COMMAND_MILLISECONDS_LIMIT = 24 * 60 * 60 * 1000;
+
+export function safeCommandFailures(value) {
+  if (!Array.isArray(value)) return [];
+  const bounded = (number, minimum, maximum) => Number.isSafeInteger(number) && number >= minimum && number <= maximum;
+  return value.slice(0, 8).flatMap(item => {
+    if (!item || item.version !== 1 || !COMMAND_FAMILIES.has(item.family) ||
+        !['TIMEOUT', 'EXIT', 'OS'].includes(item.kind) || !['WORK', 'CLEANUP'].includes(item.stage) ||
+        !bounded(item.timeoutMs, 0, COMMAND_MILLISECONDS_LIMIT) || !bounded(item.elapsedMs, 0, COMMAND_MILLISECONDS_LIMIT)) return [];
+    const result = { version: 1, family: item.family, kind: item.kind, stage: item.stage,
+      timeoutMs: item.timeoutMs, elapsedMs: item.elapsedMs };
+    if (item.family === 'docker' && DOCKER_OPERATIONS.has(item.operation)) result.operation = item.operation;
+    if (item.kind === 'EXIT') {
+      if (!bounded(item.exitCode, -255, 255) || item.exitCode === 0) return [];
+      result.exitCode = item.exitCode;
+    }
+    if (item.kind === 'OS' && bounded(item.errno, 1, 255)) result.errno = item.errno;
+    return [result];
+  });
+}
+
+export function remoteBuildFailure(final) {
+  const reason = ['API_UNHEALTHY', 'API_REVISION_CHANGED', 'DISK_RESERVE', 'MEMORY_RESERVE', 'CONTAINER_OOM',
+    'CONTAINER_FAILED', 'INTERRUPTED_OR_DEADLINE', 'IMAGE_NOT_PREPARED', 'HOST_TOOL_MISSING',
+    'CACHE_BUDGET_EXCEEDED', 'CACHE_DIRECTORY_INVALID', 'CACHE_KEY_INVALID', 'CACHE_METADATA_INVALID',
+    'ARTIFACT_ABI_INVALID', 'BUILD_CONFIGURATION_INVALID', 'VARIANT_INVALID'].includes(final?.error) ? ` (${final.error})` : '';
+  const diagnostics = safeFailureDiagnostics(final?.diagnostics);
+  const commandFailures = safeCommandFailures(final?.commandFailures);
+  const command = commandFailures.findLast(item => item.stage === 'WORK') ?? commandFailures.at(-1);
+  const commandSummary = command ? ` [${command.family}${command.operation ? ':' + command.operation : ''} ${command.kind}, délai ${command.timeoutMs} ms, durée ${command.elapsedMs} ms]` : '';
+  const error = Error(`Exécution Android AWS incomplète${reason}${diagnostics.length ? ' [' + diagnostics.join(', ') + ']' : ''}${commandSummary} ; nettoyage requis si SSH a été interrompu.`);
+  error.gradleFailures = safeGradleFailures(final?.gradleFailures);
+  error.commandFailures = commandFailures;
+  return error;
 }

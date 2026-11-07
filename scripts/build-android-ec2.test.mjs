@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expoAuthentication, validateRemoteResult, toolchainFiles, safeFailureDiagnostics, buildConfigurationHash, validateCacheMetadata } from './build-android-ec2.mjs';
+import { expoAuthentication, validateRemoteResult, toolchainFiles, safeFailureDiagnostics, safeCommandFailures, remoteBuildFailure, buildConfigurationHash, validateCacheMetadata } from './build-android-ec2.mjs';
 import { failureClassifier } from '../infrastructure/android-build/diagnostics.mjs';
 import { androidVariant, gradleProperties, gradleCacheInit, JAVA_TOOL_OPTIONS } from '../infrastructure/android-build/build-settings.mjs';
 import { verifyJavaTemporaryExecution } from '../infrastructure/android-build/java-preflight.mjs';
@@ -57,6 +57,43 @@ test('remote success requires matching source, bounded execution, cleanup, and a
     const changed = message(); change(changed);
     assert.throws(() => validateRemoteResult(changed, context));
   }
+});
+
+test('host command failures rebuild only literal families and bounded numeric metadata', () => {
+  const secret = 'synthetic-private-command-data';
+  const event = { version: 1, family: 'du', kind: 'TIMEOUT', stage: 'WORK', timeoutMs: 5000, elapsedMs: 5012,
+    args: [secret], path: secret, input: secret, output: secret, env: { EXPO_TOKEN: secret }, exception: secret };
+  assert.deepEqual(safeCommandFailures([event]), [{ version: 1, family: 'du', kind: 'TIMEOUT', stage: 'WORK', timeoutMs: 5000, elapsedMs: 5012 }]);
+  const exit = { ...event, family: 'docker', operation: 'rm', kind: 'EXIT', stage: 'CLEANUP', exitCode: -9 };
+  assert.equal(safeCommandFailures([exit])[0].exitCode, -9);
+  assert.equal(safeCommandFailures([exit])[0].operation, 'rm');
+  assert.equal(safeCommandFailures([{ ...exit, operation: secret }])[0].operation, undefined);
+  assert.equal(safeCommandFailures([{ ...event, kind: 'OS', errno: 13 }])[0].errno, 13);
+  assert.equal(safeCommandFailures([{ ...event, kind: 'OS', errno: 999 }])[0].errno, undefined);
+  for (const [key, value] of [['version', true], ['family', secret], ['family', {}], ['kind', secret], ['stage', secret],
+    ['timeoutMs', -1], ['timeoutMs', 86400001], ['elapsedMs', NaN], ['elapsedMs', true]]) {
+    assert.deepEqual(safeCommandFailures([{ ...event, [key]: value }]), []);
+  }
+  for (const code of [0, 256, -256, '1', true]) assert.deepEqual(safeCommandFailures([{ ...exit, exitCode: code }]), []);
+  assert.deepEqual(safeCommandFailures(secret), []);
+  assert.equal(safeCommandFailures(Array(20).fill(event)).length, 8);
+  assert.ok(!JSON.stringify(safeCommandFailures([event, exit])).includes(secret));
+});
+
+test('remote error propagation keeps primary and cleanup diagnostics without claiming cleanup or exposing exception text', () => {
+  const secret = 'synthetic-private-command-data';
+  const work = { version: 1, family: 'du', kind: 'TIMEOUT', stage: 'WORK', timeoutMs: 5000, elapsedMs: 5012, args: [secret] };
+  const cleanup = { ...work, family: 'docker', operation: 'rm', kind: 'EXIT', stage: 'CLEANUP', exitCode: 1 };
+  const error = remoteBuildFailure({ error: secret, rawLog: secret, diagnostics: ['JAVA_HEAP_OOM', secret],
+    commandFailures: [work, cleanup], temporaryCredentialsRemoved: true });
+  assert.match(error.message, /du TIMEOUT, délai 5000 ms, durée 5012 ms/);
+  assert.match(error.message, /JAVA_HEAP_OOM/);
+  assert.equal(error.commandFailures.length, 2);
+  assert.equal(error.commandFailures[1].stage, 'CLEANUP');
+  assert.equal(error.temporaryCredentialsRemoved, undefined);
+  assert.ok(!JSON.stringify({ message: error.message, commandFailures: error.commandFailures }).includes(secret));
+  assert.match(remoteBuildFailure({ error: 'CONTAINER_FAILED' }).message, /CONTAINER_FAILED/);
+  assert.deepEqual(remoteBuildFailure(undefined).commandFailures, []);
 });
 
 test('ARM64 is a separate profile and cannot substitute a universal artifact', () => {

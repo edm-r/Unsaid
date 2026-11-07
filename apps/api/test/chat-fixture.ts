@@ -39,7 +39,8 @@ export async function chatFixture() {
     return transaction(db.client, async (tx) => {
       const time = new Date(Date.now() - 1000);
       const note = await tx.note.create({ data: { coupleId, authorUserId: author.userId, content: 'Synthetic chat origin',
-        visibility: 'SHARED', revealAt: time, sharedAt: time } });
+        visibility: 'SHARED', revealAt: time, sharedAt: time, sharingKey: randomUUID(),
+        sharingRequestDigest: config.crypto.digest('fixture-note-sharing', randomUUID()) } });
       await tx.noteCreationReceipt.create({ data: { authorUserId: author.userId, noteId: note.id, key: randomUUID(), requestDigest: 'a'.repeat(64) } });
       return tx.discussion.create({ data: { coupleId, noteId: note.id, openedAt: time } });
     });

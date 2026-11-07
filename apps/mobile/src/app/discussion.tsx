@@ -1,6 +1,6 @@
 import { Redirect, router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { randomUUID } from 'expo-crypto';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, FlatList, View, useWindowDimensions } from 'react-native';
 import { z } from 'zod';
 import { ApiFailure, isTemporaryFailure } from '@/api/client';
@@ -62,7 +62,23 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
   const savingRef = useRef(false);
   const textOperation = useRef<{ content: string; operationId: string } | null>(null);
   const nearBottom = useRef(true);
+  const userScrolling = useRef(false);
   const list = useRef<FlatList>(null);
+  const listSize = useRef({ content: 0, viewport: 0 });
+  const scrollFrame = useRef<number | null>(null);
+  const scrollToLatest = useCallback(() => {
+    if (!nearBottom.current) return;
+    if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = null;
+      const { content, viewport } = listSize.current;
+      if (!nearBottom.current || !content || !viewport) return;
+      // scrollToEnd estimates unmeasured rows. Actual content/viewport sizes
+      // also include the padding and composer/keyboard layout changes.
+      list.current?.scrollToOffset({ offset: Math.max(0, content - viewport), animated: false });
+    });
+  }, []);
+  useEffect(() => () => { if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current); }, []);
   const latest = useRef({ scope, snapshot, discussion, queue });
   useLayoutEffect(() => { latest.current = { scope, snapshot, discussion, queue }; });
   const active = () => alive.current && latest.current.scope.isCurrent() && !!latest.current.discussion && outbox.allowsDiscussion(discussionId);
@@ -87,7 +103,10 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
   };
   const saveVoice = async (voice: DurableVoice) => {
     if (!active() || voice.accountId !== latest.current.snapshot.accountId || voice.coupleId !== coupleId || voice.discussionId !== discussionId) throw new Error('VOICE_ACCESS_REVOKED');
-    try { await outbox.enqueueVoice(discussionId, voice, voice.operationId); nearBottom.current = true; }
+    try {
+      await outbox.enqueueVoice(discussionId, voice, voice.operationId);
+      if (active()) { nearBottom.current = true; scrollToLatest(); }
+    }
     catch {
       // Navigation can finish while SQLite commits. The next scoped recovery
       // owns this explicit send; an inactive screen must never discard it.
@@ -100,7 +119,7 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
         if (state === 'PENDING' || state === 'SENDING' || state === 'ACKNOWLEDGED') {
           // A lost SQLite COMMIT response is not evidence that the send failed.
           // Keep its only encrypted file and reconcile the original operation.
-          nearBottom.current = true; await outbox.scopeChanged(); return;
+          nearBottom.current = true; scrollToLatest(); await outbox.scopeChanged(); return;
         }
       }
       // A definite SQL failure must not later resend a vocal the UI told the
@@ -147,7 +166,12 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
     if (textOperation.current?.content !== content) textOperation.current = { content, operationId: randomUUID() };
     try {
       await outbox.enqueueText(discussionId, content, textOperation.current.operationId);
-      if (active()) { textOperation.current = null; setDraft(''); nearBottom.current = true; }
+      if (active()) {
+        textOperation.current = null; setDraft(''); nearBottom.current = true;
+        // The outbox may have published the pending row or ACK before this
+        // promise resolves, with no further row-count change to trigger a scroll.
+        scrollToLatest();
+      }
     } catch {
       if (active()) setError('L’enregistrement de ton message n’a pas pu être confirmé sur cet appareil. Libère de l’espace ou réessaie. Ton texte est encore ici.');
     } finally { savingRef.current = false; if (alive.current) setSaving(false); }
@@ -177,10 +201,8 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
     ...pending.map(message => ({ key: `operation:${message.operationId}`, pending: true as const, message }))];
   const rowCount = rows.length;
   useEffect(() => {
-    if (!nearBottom.current || !discussion) return;
-    const frame = requestAnimationFrame(() => list.current?.scrollToEnd({ animated: false }));
-    return () => cancelAnimationFrame(frame);
-  }, [rowCount, discussion]);
+    if (discussion) scrollToLatest();
+  }, [rowCount, discussion, scrollToLatest]);
   return <NotesFrame>
     <View style={{ minHeight: Math.max(64, avatarSize + 16), paddingHorizontal: 24, gap: 12, flexDirection: 'row', alignItems: 'center' }}>
       <IconButton name="back" label="Retour" onPress={leave} />
@@ -189,8 +211,18 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
     </View>
     {discussion ? <FlatList ref={list} testID="discussion-content" data={rows} keyExtractor={row => row.key} style={{ flex: 1 }}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 12, paddingBottom: 24 }}
-      onScroll={({ nativeEvent }) => { nearBottom.current = nativeEvent.contentOffset.y + nativeEvent.layoutMeasurement.height >= nativeEvent.contentSize.height - 80; }} scrollEventThrottle={100}
-      onLayout={() => { if (nearBottom.current) list.current?.scrollToEnd({ animated: false }); }}
+      onScrollBeginDrag={() => { userScrolling.current = true; nearBottom.current = false; }}
+      onScrollEndDrag={() => { userScrolling.current = false; }}
+      onMomentumScrollBegin={() => { userScrolling.current = true; }}
+      onMomentumScrollEnd={() => { userScrolling.current = false; }}
+      onScroll={({ nativeEvent }) => {
+        const atBottom = nativeEvent.contentOffset.y + nativeEvent.layoutMeasurement.height >= nativeEvent.contentSize.height - 80;
+        // A passive resize/content event has an old offset; it is not an
+        // instruction to stop following the message the user just sent.
+        if (userScrolling.current || atBottom) nearBottom.current = atBottom;
+      }} scrollEventThrottle={100}
+      onLayout={({ nativeEvent }) => { listSize.current.viewport = nativeEvent.layout.height; scrollToLatest(); }}
+      onContentSizeChange={(_width, height) => { listSize.current.content = height; scrollToLatest(); }}
       maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
       ListHeaderComponent={<View style={{ gap: 20, marginBottom: 20 }}>
         <DayLabel date={discussion.openedAt} />

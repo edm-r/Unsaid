@@ -1,13 +1,14 @@
 import { QueryClient, QueryClientProvider as MockQueryProvider, onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
-import type { Bootstrap, DiscussionResponse } from '@unsaid/contracts';
+import type { Bootstrap, ChatMessage, DiscussionResponse } from '@unsaid/contracts';
 import { renderRouter, screen } from 'expo-router/testing-library';
 import { useSyncExternalStore as mockUseSyncExternalStore, type PropsWithChildren } from 'react';
-import { Text } from 'react-native';
+import { FlatList, Text } from 'react-native';
 import { ApiFailure } from '../src/api/client';
 import RootLayout from '../src/app/_layout';
 import DiscussionRoute from '../src/app/discussion';
 import { clearPrivateNoteQueries } from '../src/features/notes/data';
+import { messagesKey, type MessagesData } from '../src/features/discussions/data';
 import type { VoiceCaptureCallbacks, VoicePermission } from '../src/features/discussions/voice-types';
 import { author, bootstrap as fixture, coupleId, deferred, noteId, now, operationId, otherCouple, partner } from './notes-fixtures';
 
@@ -352,4 +353,155 @@ test('a screen leaving during an ambiguous SQL commit never discards its explici
   await act(async () => { commit.reject(new ApiFailure('LOCAL_STORAGE_UNAVAILABLE')); await settled; });
   expect(mockRemoveVoice).not.toHaveBeenCalled();
   expect(mockOutbox.operationState).not.toHaveBeenCalled();
+});
+
+function observeDiscussionScroll() {
+  let next = 0;
+  const frames = new Map<number, (time: number) => void>();
+  const request = jest.spyOn(global, 'requestAnimationFrame').mockImplementation(callback => {
+    const id = ++next; frames.set(id, callback); return id;
+  });
+  const cancel = jest.spyOn(global, 'cancelAnimationFrame').mockImplementation(id => { if (typeof id === 'number') frames.delete(id); });
+  const scroll = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => undefined);
+  return { scroll, flush: async () => {
+    await act(async () => { const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback(0)); });
+  }, restore: () => { request.mockRestore(); cancel.mockRestore(); scroll.mockRestore(); } };
+}
+function historyMessage(sequence: number): ChatMessage {
+  return { id: `11111111-1111-4111-8111-${String(sequence).padStart(12, '0')}`, discussionId,
+    authorUserId: fixture.couple!.partner!.id, ownership: 'PARTNER', kind: 'TEXT', sequence: String(sequence),
+    createdAt: now, content: `Message précédent ${sequence}` };
+}
+const scrollEvent = (y: number, height: number, contentHeight: number) => ({ nativeEvent: {
+  contentOffset: { x: 0, y }, layoutMeasurement: { width: 360, height }, contentSize: { width: 360, height: contentHeight },
+} });
+const listLayout = (height: number) => ({ nativeEvent: { layout: { x: 0, y: 0, width: 360, height } } });
+async function openOlderHistory(scroll: ReturnType<typeof observeDiscussionScroll>) {
+  mockRequest.mockResolvedValue(response());
+  mockMessagesRequest.mockImplementation(async (path: string) => {
+    const older = path.includes('before=6');
+    return { coupleId, discussionId, serverNow: now, lastSequence: '35',
+      items: Array.from({ length: older ? 5 : 30 }, (_, index) => historyMessage(index + (older ? 1 : 6))),
+      nextBefore: older ? null : '6', nextAfter: null, hasMore: !older };
+  });
+  await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Voir les messages précédents' })).toBeVisible());
+  const list = screen.getByTestId('discussion-content');
+  await fireEvent(list, 'layout', listLayout(600));
+  await fireEvent(list, 'contentSizeChange', 360, 3600);
+  await scroll.flush(); scroll.scroll.mockClear();
+  await fireEvent(list, 'scrollBeginDrag', scrollEvent(500, 600, 3600));
+  await fireEvent.scroll(list, scrollEvent(500, 600, 3600));
+  await fireEvent(list, 'scrollEndDrag', scrollEvent(500, 600, 3600));
+  await fireEvent.press(screen.getByRole('button', { name: 'Voir les messages précédents' }));
+  await waitFor(() => expect(mockClient.getQueryData<MessagesData>(messagesKey(1, coupleId, discussionId))?.items).toHaveLength(35));
+  await fireEvent(list, 'contentSizeChange', 360, 4200);
+  await scroll.flush();
+  expect(scroll.scroll).not.toHaveBeenCalled();
+  return list;
+}
+
+test('an own ACK published before enqueue resolves is revealed above the composer after reading older history', async () => {
+  const scroll = observeDiscussionScroll();
+  try {
+    const list = await openOlderHistory(scroll);
+    const commit = deferred<void>(); mockOutbox.enqueueText.mockReturnValueOnce(commit.promise);
+    await fireEvent.changeText(screen.getByTestId('chat-message-input'), 'Une seule intention texte');
+    await fireEvent.press(screen.getByRole('button', { name: 'Envoyer le message' }));
+    const operation = mockOutbox.enqueueText.mock.calls[0][2]!;
+    await act(async () => mockClient.setQueryData<MessagesData>(messagesKey(1, coupleId, discussionId), previous => ({
+      ...previous!, lastSequence: '36', items: [...previous!.items, { ...historyMessage(36),
+        authorUserId: fixture.self.id, ownership: 'AUTHOR', operationId: operation, content: 'Une seule intention texte' }],
+    })));
+    await fireEvent(list, 'contentSizeChange', 360, 4380);
+    await scroll.flush();
+    expect(scroll.scroll).not.toHaveBeenCalled();
+    await act(async () => commit.resolve());
+    await scroll.flush();
+    expect(scroll.scroll).toHaveBeenLastCalledWith({ offset: 3780, animated: false });
+    expect(screen.getByTestId('chat-message-input')).toHaveProp('value', '');
+    // A delayed native scroll notification must not cancel following while the
+    // final bubble/pending replacement is still being measured.
+    await fireEvent.scroll(list, scrollEvent(3500, 600, 4400));
+    await fireEvent(list, 'contentSizeChange', 360, 4400);
+    await scroll.flush();
+    expect(scroll.scroll).toHaveBeenLastCalledWith({ offset: 3800, animated: false });
+    expect(mockOutbox.enqueueText).toHaveBeenCalledTimes(1);
+  } finally { scroll.restore(); }
+});
+
+test('passive keyboard viewport changes keep the measured latest message in view', async () => {
+  const scroll = observeDiscussionScroll();
+  try {
+    mockRequest.mockResolvedValue(response());
+    await renderRouter(routes, { initialUrl: route });
+    await waitFor(() => expect(screen.getByTestId('chat-message-input')).toBeVisible());
+    const list = screen.getByTestId('discussion-content');
+    await fireEvent(list, 'layout', listLayout(600));
+    await fireEvent(list, 'contentSizeChange', 360, 1400);
+    await scroll.flush();
+    expect(scroll.scroll).toHaveBeenLastCalledWith({ offset: 800, animated: false });
+    await fireEvent.scroll(list, scrollEvent(800, 340, 1400));
+    await fireEvent(list, 'layout', listLayout(340));
+    await scroll.flush();
+    expect(scroll.scroll).toHaveBeenLastCalledWith({ offset: 1060, animated: false });
+    await fireEvent(list, 'layout', listLayout(600));
+    await scroll.flush();
+    expect(scroll.scroll).toHaveBeenLastCalledWith({ offset: 800, animated: false });
+  } finally { scroll.restore(); }
+});
+
+test('older-history reading is not pulled to the bottom by a partner message or passive relayout', async () => {
+  const scroll = observeDiscussionScroll();
+  try {
+    const list = await openOlderHistory(scroll);
+    await act(async () => mockClient.setQueryData<MessagesData>(messagesKey(1, coupleId, discussionId), previous => ({
+      ...previous!, lastSequence: '36', items: [...previous!.items, historyMessage(36)],
+    })));
+    await fireEvent(list, 'contentSizeChange', 360, 4380);
+    await fireEvent(list, 'layout', listLayout(340));
+    await scroll.flush();
+    expect(scroll.scroll).not.toHaveBeenCalled();
+  } finally { scroll.restore(); }
+});
+
+test('returning to the bottom by gesture resumes following newly measured messages', async () => {
+  const scroll = observeDiscussionScroll();
+  try {
+    const list = await openOlderHistory(scroll);
+    await fireEvent(list, 'scrollBeginDrag', scrollEvent(3600, 600, 4200));
+    await fireEvent.scroll(list, scrollEvent(3600, 600, 4200));
+    await fireEvent(list, 'scrollEndDrag', scrollEvent(3600, 600, 4200));
+    await fireEvent(list, 'contentSizeChange', 360, 4380);
+    await scroll.flush();
+    expect(scroll.scroll).toHaveBeenLastCalledWith({ offset: 3780, animated: false });
+  } finally { scroll.restore(); }
+});
+
+test('a committed own voice published before enqueue resolves is revealed after reading older history', async () => {
+  const scroll = observeDiscussionScroll();
+  try {
+    const list = await openOlderHistory(scroll);
+    await fireEvent(screen.getByTestId('chat-microphone'), 'pressIn');
+    await waitFor(() => expect(mockCaptureCallbacks).not.toBeNull());
+    const commit = deferred<void>(); mockOutbox.enqueueVoice.mockReturnValueOnce(commit.promise);
+    const voice = { accountId: fixture.self.id, coupleId, discussionId, operationId, token: 'a'.repeat(64),
+      byteSize: 12000, durationMs: 4000, sha256: 'b'.repeat(64), mime: 'audio/ogg' as const, codec: 'opus' as const,
+      channels: 1 as const, chunks: [{ index: 0, byteSize: 12000, sha256: 'b'.repeat(64) }] };
+    let settled: Promise<unknown> | undefined;
+    await act(async () => { settled = Promise.resolve(mockCaptureCallbacks!.onCommitted(voice)); });
+    await act(async () => mockClient.setQueryData<MessagesData>(messagesKey(1, coupleId, discussionId), previous => ({
+      ...previous!, lastSequence: '36', items: [...previous!.items, { ...historyMessage(36),
+        authorUserId: fixture.self.id, ownership: 'AUTHOR', operationId, kind: 'VOICE',
+        voice: { id: '22222222-2222-4222-8222-222222222222', byteSize: voice.byteSize, durationMs: voice.durationMs,
+          sha256: voice.sha256, contentType: voice.mime, codec: voice.codec, channels: voice.channels } }],
+    })));
+    await fireEvent(list, 'contentSizeChange', 360, 4380);
+    await scroll.flush();
+    expect(scroll.scroll).not.toHaveBeenCalled();
+    await act(async () => { commit.resolve(); await settled; });
+    await scroll.flush();
+    expect(scroll.scroll).toHaveBeenLastCalledWith({ offset: 3780, animated: false });
+    expect(mockOutbox.enqueueVoice).toHaveBeenCalledTimes(1);
+  } finally { scroll.restore(); }
 });

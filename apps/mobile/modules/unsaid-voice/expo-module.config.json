@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["UnsaidVoiceModule"], "podspecPath": "UnsaidVoice.podspec" },
+  "android": { "modules": ["com.merh.unsaid.voice.UnsaidVoiceModule"] }
+}

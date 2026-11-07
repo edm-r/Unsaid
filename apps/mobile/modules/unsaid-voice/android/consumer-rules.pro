@@ -1,0 +1,5 @@
+-keep class com.merh.unsaid.voice.VoiceCodec { *; }
+-keep interface com.merh.unsaid.voice.CodecSink { *; }
+-keep interface com.merh.unsaid.voice.CodecSource { *; }
+-keepclassmembers class * implements com.merh.unsaid.voice.CodecSink { public boolean write(byte[]); }
+-keepclassmembers class * implements com.merh.unsaid.voice.CodecSource { public byte[] readAt(long,int); }

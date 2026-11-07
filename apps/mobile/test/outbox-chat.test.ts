@@ -134,6 +134,19 @@ test('a failed voice still uses forced cleanup instead of the ACK playback exemp
  expect(await f.storage.listVoiceCleanup(accountId)).toEqual([]);
 });
 
+test('an ACK committed while cleanup reads its jobs never forces removal of a playing voice',async()=>{
+ const removeAcknowledged=jest.fn(async()=>false);const f=await setup({removeAcknowledged});
+ await f.coordinator.enqueueVoice(discussionId,voice());
+ const list=f.storage.listVoiceCleanup.bind(f.storage);
+ jest.spyOn(f.storage,'listVoiceCleanup').mockImplementationOnce(async account=>{
+   await f.storage.acknowledge(operation());
+   return list(account);
+ });
+ await f.coordinator.cleanupVoiceFiles();
+ expect(f.remove).not.toHaveBeenCalled();expect(removeAcknowledged).toHaveBeenCalledTimes(1);
+ expect(await f.storage.listVoiceCleanup(accountId)).toHaveLength(1);
+});
+
 test('a slow voice cannot be overtaken by text in its lane while another discussion advances independently',async()=>{
  const f=await setup(),range=deferred<{base64:string;byteSize:number;sha256:string}>(),events:string[]=[];f.readRange.mockReturnValue(range.promise);
  f.post.mockImplementation(async(path,options)=>{

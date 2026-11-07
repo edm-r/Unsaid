@@ -132,8 +132,12 @@ export class ChatOutbox {
   async cleanup(accountId: string) {
     if (!this.deps.voice) return;
     const store = await this.deps.storage();
+    // Capture jobs first: a newly committed ACK must never be classified using
+    // an older PENDING snapshot and sent through forced removal.
+    const cleanup = await store.listVoiceCleanup(accountId);
+    if (!cleanup.length) return;
     const acknowledged = new Set((await store.list(accountId)).filter(row => row.state === 'ACKNOWLEDGED' && row.kind === 'SEND_VOICE').map(row => row.operationId));
-    for (const row of await store.listVoiceCleanup(accountId)) {
+    for (const row of cleanup) {
       const scope = { accountId: row.accountId, coupleId: row.coupleId, discussionId: row.discussionId };
       if (acknowledged.has(row.operationId) && this.deps.voice.removeAcknowledged) {
         // A busy reader retains its durable cleanup job; it must not hold a send lane.

@@ -53,11 +53,14 @@ export class OutboxCoordinator {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private now: () => number;
   private chat: ChatOutbox;
-  private hydrating = 0;
+  private recoveryAttempt = 0;
+  private recoveryPending = false;
+  private verifiedRecovery: string | null = null;
   constructor(private deps: Dependencies) {
     this.now = deps.now ?? Date.now;
     this.chat = new ChatOutbox({ session: deps.session, storage: deps.storage, uuid: deps.uuid, now: this.now,
       scope: () => this.scope(), revision: () => this.epoch, current: (scope, revision) => this.current(scope, revision),
+      canDrain: () => this.recoveryReady(),
       exclusive: (work) => this.exclusive(work), reload: () => this.reload(),
       queued: (entry) => this.publishQueuedMessage(entry), failure: () => this.publish({ failure: impossible }),
       suspendedFailure: () => this.publish({ failure: accessSuspended }),
@@ -118,13 +121,16 @@ export class OutboxCoordinator {
     return epoch === this.epoch && session.status === 'signedIn' && session.generation === scope.generation && session.accountId === scope.accountId;
   }
   private assert(scope: OutboxScope, epoch: number) { if (!this.current(scope, epoch)) throw new ApiFailure('STALE_SESSION'); }
+  private recoveryReady(scope = this.scope(), epoch = this.epoch) {
+    return !!scope && !this.recoveryPending && (!this.deps.voice?.listDurable || this.verifiedRecovery === `${epoch}:${scopeKey(scope)}`);
+  }
   private async reload() {
     const scope = this.scope(); const epoch = this.epoch;
     if (!scope) { this.publish({ pendingMessages: [], pendingNotes: [], scope: '', ready: false }); return; }
     const store = await this.deps.storage();
     const entries = await store.list(scope.accountId, scope.coupleId);
     if (!this.current(scope, epoch)) return;
-    this.publish({ ready: this.hydrating === 0, scope: scopeKey(scope), pendingMessages: entries.filter(entry => !!entry.discussionId && this.chat.allows(entry.discussionId)).map(pendingMessage).filter((item): item is PendingMessage => item !== null), pendingNotes: entries.filter((entry) => entry.kind === 'CREATE_NOTE' && entry.content !== null && (entry.state === 'PENDING' || entry.state === 'SENDING')).map((entry) => ({
+    this.publish({ ready: this.recoveryReady(scope, epoch), scope: scopeKey(scope), pendingMessages: entries.filter(entry => !!entry.discussionId && this.chat.allows(entry.discussionId)).map(pendingMessage).filter((item): item is PendingMessage => item !== null), pendingNotes: entries.filter((entry) => entry.kind === 'CREATE_NOTE' && entry.content !== null && (entry.state === 'PENDING' || entry.state === 'SENDING')).map((entry) => ({
       operationId: entry.operationId, coupleId: entry.coupleId, content: entry.content!, excerpt: noteExcerpt(entry.content!), createdAt: entry.createdAt, state: entry.state as 'PENDING' | 'SENDING',
     })) });
   }
@@ -133,16 +139,27 @@ export class OutboxCoordinator {
       this.chat.stop(); this.epoch++;
       this.publish({ pendingMessages: [], pendingNotes: [], ready: false, scope: scopeKey(this.scope()), ...(this.deps.session.snapshot().status !== 'signedIn' ? { failure: null } : {}) });
     }
-    this.hydrating++; this.publish({ ready: false });
+    const attempt = ++this.recoveryAttempt;
+    const epoch = this.epoch;
+    const identity = `${epoch}:${scopeKey(this.scope())}`;
+    const recoveryCurrent = () => attempt === this.recoveryAttempt && identity === `${this.epoch}:${scopeKey(this.scope())}`;
+    this.recoveryPending = true; this.verifiedRecovery = null; this.publish({ ready: false });
     let recoveryFailed = false;
     try { await this.chat.recoverCommitted(); }
     catch { recoveryFailed = true; }
-    finally { this.hydrating--; }
+    finally { if (recoveryCurrent()) this.recoveryPending = false; }
+    // An older recovery must not reopen, block or display an error in a newer scope.
+    if (!recoveryCurrent()) return;
     try {
       if (recoveryFailed) throw new Error();
-      await this.exclusive(() => this.reload());
+      this.verifiedRecovery = identity;
+      await this.exclusive(async () => { if (recoveryCurrent()) await this.reload(); });
+      if (!recoveryCurrent()) return;
       if (this.state.failure === localUnavailable && this.state.ready) this.publish({ failure: null });
-    } catch { this.publish({ ready: false, failure: localUnavailable }); }
+    } catch {
+      if (!recoveryCurrent()) return;
+      this.publish({ ready: false, failure: localUnavailable });
+    }
     const current = this.scope();
     if (current) void this.chat.cleanup(current.accountId).catch(() => undefined);
     this.wake();
@@ -175,7 +192,7 @@ export class OutboxCoordinator {
         const previous = this.state.scope === scopeKey(scope) ? this.state.pendingNotes : [];
         const pendingNotes = previous.some((note) => note.operationId === entry.operationId)
           ? previous.map((note) => note.operationId === entry.operationId ? pending : note) : [...previous, pending];
-        this.publish({ ready: true, scope: scopeKey(scope), pendingNotes });
+        this.publish({ ready: this.recoveryReady(scope, epoch), scope: scopeKey(scope), pendingNotes });
       });
     } catch (error) {
       if (error instanceof ApiFailure && error.code === 'STALE_SESSION') throw error;
@@ -316,7 +333,7 @@ export class OutboxCoordinator {
   }
   private wake() {
     this.chat.wake();
-    if (this.draining || this.timer || !this.online || !this.foreground || !this.scope() || this.suspendedGeneration === this.scope()?.generation) return;
+    if (this.draining || this.timer || !this.online || !this.foreground || !this.recoveryReady() || this.suspendedGeneration === this.scope()?.generation) return;
     const delay = Math.max(0, this.nextAttempt - this.now());
     this.timer = setTimeout(() => {
       this.timer = undefined;
@@ -325,7 +342,7 @@ export class OutboxCoordinator {
     }, Math.min(delay, 2_147_483_647));
   }
   private async drain() {
-    if (this.draining || !this.online || !this.foreground) return;
+    if (this.draining || !this.online || !this.foreground || !this.recoveryReady()) return;
     this.draining = true;
     let retry = false;
     let retryNotBefore = 0;
@@ -340,14 +357,16 @@ export class OutboxCoordinator {
       const bootstrap = await this.deps.session.request<Bootstrap>('/me/bootstrap');
       this.assert(scope, epoch);
       await this.acceptBootstrap(bootstrap, scope.generation);
-      if (!this.current(scope, epoch)) return;
+      if (!this.current(scope, epoch) || !this.recoveryReady(scope, epoch)) return;
       scope = this.scope()!;
       entries = await store.list(scope.accountId, scope.coupleId);
       for (const entry of entries) {
         if (entry.kind !== 'CREATE_NOTE' || !entry.content || !['PENDING', 'SENDING'].includes(entry.state)) continue;
         this.assert(scope, epoch);
+        if (!this.recoveryReady(scope, epoch)) break;
         if (!this.online || !this.foreground) { retry = true; break; }
         await this.exclusive(async () => { this.assert(scope!, epoch); await store.markSending(entry.operationId); await this.reload(); });
+        if (!this.recoveryReady(scope, epoch)) break;
         try {
           const response = await this.deps.session.request(`/couples/${encodeURIComponent(scope.coupleId)}/notes`, { method: 'POST', key: entry.operationId, body: { content: entry.content } });
           this.assert(scope, epoch);

@@ -20,6 +20,7 @@ export function pendingMessage(entry: OutboxEntry): PendingMessage | null {
 type Dependencies = {
   session: SessionStore; storage: () => Promise<OutboxStorage>; uuid: () => string; now: () => number;
   scope: () => OutboxScope | null; current: (scope: OutboxScope, revision: number) => boolean; revision: () => number;
+  canDrain: () => boolean;
   exclusive: <T>(work: () => Promise<T>) => Promise<T>; refreshBootstrap: (scope: OutboxScope) => Promise<void>;
   reload: () => Promise<void>; queued: (entry: OutboxEntry) => void; failure: () => void; suspendedFailure: () => void;
   confirmed?: (result: MessageResponse, scope: OutboxScope, current: () => boolean) => Promise<void>;
@@ -140,7 +141,7 @@ export class ChatOutbox {
     const scope = this.deps.scope(); const revision = this.deps.revision();
     const adapter = this.deps.voice;
     if (!scope || !adapter?.listDurable) return Promise.resolve();
-    const recoveryKey = `${scope.generation}:${scope.accountId}:${scope.coupleId}`;
+    const recoveryKey = `${revision}:${scope.generation}:${scope.accountId}:${scope.coupleId}`;
     const existing = this.recoveries.get(recoveryKey); if (existing) return existing;
     const task = (async () => {
       const current = () => this.deps.current(scope, revision);
@@ -193,7 +194,7 @@ export class ChatOutbox {
     return message.voice.sha256 === voice.sha256 && message.voice.byteSize === voice.byteSize && message.voice.durationMs === voice.durationMs;
   }
   wake() {
-    if (!this.online || !this.foreground || !this.deps.scope() || this.suspendedGeneration === this.deps.scope()?.generation) return;
+    if (!this.online || !this.foreground || !this.deps.canDrain() || !this.deps.scope() || this.suspendedGeneration === this.deps.scope()?.generation) return;
     // A future backoff in one lane must not delay a newly queued independent
     // thread. The per-lane due dates still prevent its own premature retry.
     clearTimeout(this.timer); this.timer = undefined;
@@ -201,7 +202,7 @@ export class ChatOutbox {
     this.timer = setTimeout(() => { this.timer = undefined; void this.pump(); }, 0);
   }
   private async pump() {
-    if (this.pumping || !this.online || !this.foreground) return;
+    if (this.pumping || !this.online || !this.foreground || !this.deps.canDrain()) return;
     this.pumping = true;
     let nextDue = Infinity;
     try {
@@ -232,7 +233,7 @@ export class ChatOutbox {
   }
   private async send(entry: OutboxEntry, scope: OutboxScope, revision: number, controller: AbortController) {
     const discussionId = entry.discussionId!; const lane = key(scope, discussionId);
-    const current = () => this.current(scope, revision, discussionId) && !controller.signal.aborted;
+    const current = () => this.current(scope, revision, discussionId) && this.deps.canDrain() && !controller.signal.aborted;
     const store = await this.deps.storage();
     const check = async () => {
       if (!current()) throw new SettledOperation();
@@ -296,7 +297,7 @@ export class ChatOutbox {
       this.attempts.delete(lane); this.due.delete(lane);
       await this.cleanup(scope.accountId).catch(() => undefined);
     } catch (error) {
-      if (error instanceof SettledOperation || controller.signal.aborted || !this.current(scope, revision, discussionId)) return;
+      if (error instanceof SettledOperation || !current()) return;
       if (error instanceof ApiFailure && ['SESSION_EXPIRED', 'SESSION_REVOKED', 'REFRESH_ALREADY_ROTATED', 'STALE_SESSION'].includes(error.code)) { this.suspendedGeneration = scope.generation; return; }
       if (error instanceof ApiFailure && ['COUPLE_ACCESS_REVOKED', 'COUPLE_NOT_READY'].includes(error.code)) { await this.deps.denyCouple(scope, revision); return; }
       if (error instanceof ApiFailure && error.code === 'DISCUSSION_UNAVAILABLE') { await this.deny(discussionId, scope, revision); return; }

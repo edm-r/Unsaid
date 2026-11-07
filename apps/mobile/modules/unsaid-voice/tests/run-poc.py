@@ -73,6 +73,11 @@ if options.include_swift:
     run(['xcrun', 'swiftc', '-O', '-module-cache-path', str(output / 'swift-host-cache'),
          str(root / 'ios/VoiceCipher.swift'), str(root / 'tests/crypto.swift'), '-o', str(output / 'crypto-poc')])
     receipt['crypto'] = json.loads(run([str(output / 'crypto-poc')]))
+    run(['xcrun', 'swiftc', '-O', '-whole-module-optimization', '-Xlinker', '-dead_strip',
+         '-module-cache-path', str(output / 'swift-host-cache'), '-import-objc-header', str(root / 'common/UnsaidVoiceCodec.h'),
+         str(root / 'ios/VoiceCipher.swift'), str(root / 'ios/VoiceStore.swift'), str(root / 'tests/protection.swift'),
+         '-o', str(output / 'protection-poc')])
+    receipt['protectionPolicy'] = json.loads(run([str(output / 'protection-poc')]))
     sdk = run(['xcrun', '--sdk', 'iphonesimulator', '--show-sdk-path']).strip()
     receipt['swiftDiagnostics'] = run(['xcrun', 'swiftc', '-typecheck', '-swift-version', '5', '-target',
          'arm64-apple-ios16.4-simulator', '-sdk', sdk, '-module-cache-path', str(output / 'swift-module-cache'),
@@ -87,7 +92,7 @@ inputs = ['codec-sources.json', 'vendor-manifest.json', 'common/UnsaidVoiceCodec
           'common/OpusVersioned.c', 'common/OpusEncVersioned.c',
           'ios/VoiceAudioSession.swift',
           'ios/VoiceCipher.swift', 'ios/VoiceStore.swift', 'ios/VoiceCapture.swift', 'ios/VoicePlayback.swift',
-          'tests/codec.c', 'tests/crypto.swift', 'tests/run-poc.py']
+          'tests/codec.c', 'tests/crypto.swift', 'tests/protection.swift', 'tests/run-poc.py']
 receipt['inputSha256'] = {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in inputs}
 receipt['outputBytes'] = sum(file.stat().st_size for file in output.rglob('*') if file.is_file())
 if receipt['outputBytes'] >= 1024 ** 3:

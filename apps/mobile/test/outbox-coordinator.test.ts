@@ -4,7 +4,7 @@ import type { AuthorNoteResponse, Bootstrap, RefreshResponse } from '@unsaid/con
 import { ApiFailure, type RequestOptions, type Transport } from '../src/api/client';
 import { SessionStore } from '../src/auth/session-store';
 import { OutboxCoordinator, type OutboxScope } from '../src/features/outbox/coordinator';
-import { OutboxStorageError, SqliteOutboxStorage, type OutboxDatabase } from '../src/features/outbox/storage';
+import { OutboxStorageError, SqliteOutboxStorage, type DurableVoice, type OutboxDatabase } from '../src/features/outbox/storage';
 
 const accountId = '11111111-1111-4111-8111-111111111111';
 const otherAccount = '22222222-2222-4222-8222-222222222222';
@@ -30,7 +30,7 @@ function deferred<T>() {
 }
 
 const fixtures: { database: DatabaseSync; coordinator: OutboxCoordinator }[] = [];
-async function setup() {
+async function setup(listDurable?: () => Promise<DurableVoice[]>) {
   const database = new DatabaseSync(':memory:');
   const adapter: OutboxDatabase = {
     execAsync: async (sql) => { database.exec(sql); },
@@ -54,7 +54,8 @@ async function setup() {
     getBootstrap: (generation) => generation === bootstrapGeneration ? currentBootstrap : undefined,
     setBootstrap: (value, generation) => { currentBootstrap = value; bootstrapGeneration = generation; },
     clearBootstrap: (generation) => { if (bootstrapGeneration === generation) currentBootstrap = undefined; },
-    confirmed, clearNotes, uuid: () => operationId(++next), now: Date.now });
+    confirmed, clearNotes, uuid: () => operationId(++next), now: Date.now,
+    ...(listDurable ? { voice: { listDurable, readRange: async () => { throw new Error('unused native range'); }, remove: async () => undefined, purgeScope: async () => undefined } } : {}) });
   await coordinator.scopeChanged();
   const fixture = { database, adapter, coordinator, session, confirmed, clearNotes, post, readBootstrap, transport,
     storage: () => storage,
@@ -392,4 +393,54 @@ test('a direct POST access refusal blocks the cached READY couple and purges onl
   expect(f.coordinator.scope()).toBeNull();
   await expect(f.coordinator.enqueueNote('Cannot queue into the former couple', operationId(2))).rejects.toMatchObject({ code: 'STALE_SESSION' });
   await tick(120_000); expect(f.post).toHaveBeenCalledTimes(1);
+});
+
+test('pending notes also wait for native recovery despite a fresh READY response, then resume without another send', async () => {
+  const native = jest.fn<Promise<DurableVoice[]>, []>(async () => []);
+  const f = await setup(native);
+  await f.coordinator.enqueueNote('Private queued note', operationId());
+  native.mockRejectedValue(new Error('synthetic unavailable encrypted files'));
+  await f.coordinator.scopeChanged();
+  f.coordinator.setEnvironment(true, true); await tick(60_000);
+  await f.coordinator.acceptBootstrap(bootstrap(), f.session.snapshot().generation); await tick(60_000);
+  expect(f.coordinator.snapshot().ready).toBe(false);
+  expect(f.post).not.toHaveBeenCalled(); expect(f.readBootstrap).not.toHaveBeenCalled();
+  native.mockResolvedValue([]); await f.coordinator.scopeChanged(); await tick();
+  expect(f.coordinator.snapshot()).toMatchObject({ ready: true, failure: null, pendingNotes: [] });
+  expect(f.post).toHaveBeenCalledTimes(1); expect(f.confirmed).toHaveBeenCalledTimes(1);
+  expect((await f.storage().list(accountId))[0].state).toBe('ACKNOWLEDGED');
+});
+
+test('an in-flight note ACK is retained while a new recovery failure blocks the next note until recovery succeeds', async () => {
+  const native = jest.fn<Promise<DurableVoice[]>, []>(async () => []);
+  const f = await setup(native);
+  const first = deferred<unknown>();
+  f.post.mockReturnValueOnce(first.promise);
+  await f.coordinator.enqueueNote('First before recovery failed', operationId());
+  await f.coordinator.enqueueNote('Second waits for recovery', operationId(2));
+  f.coordinator.setEnvironment(true, true); await tick();
+  expect(f.post).toHaveBeenCalledTimes(1);
+  expect(f.post.mock.calls[0][1].key).toBe(operationId());
+
+  native.mockRejectedValue(new Error('synthetic native key unavailable during POST'));
+  await f.coordinator.scopeChanged();
+  expect(f.coordinator.snapshot().ready).toBe(false);
+  first.resolve(result(operationId(), 'First before recovery failed'));
+  await tick(60_000);
+  expect(f.confirmed).toHaveBeenCalledTimes(1);
+  expect(f.confirmed.mock.calls[0][0].note.operationId).toBe(operationId());
+  expect(f.post).toHaveBeenCalledTimes(1);
+  expect((await f.storage().list(accountId)).map(row => ({ operationId: row.operationId, state: row.state }))).toEqual([
+    { operationId: operationId(), state: 'ACKNOWLEDGED' },
+    { operationId: operationId(2), state: 'PENDING' },
+  ]);
+  await f.coordinator.acceptBootstrap(bootstrap(), f.session.snapshot().generation); await tick(60_000);
+  expect(f.coordinator.snapshot().ready).toBe(false);
+  expect(f.post).toHaveBeenCalledTimes(1);
+
+  native.mockResolvedValue([]); await f.coordinator.scopeChanged(); await tick();
+  expect(f.post.mock.calls.map(([, options]) => options.key)).toEqual([operationId(), operationId(2)]);
+  expect(f.confirmed).toHaveBeenCalledTimes(2);
+  expect(f.coordinator.snapshot()).toMatchObject({ ready: true, failure: null, pendingNotes: [] });
+  expect((await f.storage().list(accountId)).map(row => row.state)).toEqual(['ACKNOWLEDGED', 'ACKNOWLEDGED']);
 });

@@ -273,6 +273,54 @@ test('native enumeration is completed before the composer becomes ready, preserv
  expect(f.coordinator.snapshot().pendingMessages.map(message=>message.kind)).toEqual(['VOICE','TEXT']);
 });
 
+test('a successful bootstrap cannot reopen chat sends after native recovery failed; successful recovery resumes automatically',async()=>{
+ const native=jest.fn<Promise<DurableVoice[]>,[]>(async()=>[]);const f=await setup({listDurable:native});
+ await f.coordinator.enqueueText(discussionId,'Wait for encrypted recovery',operation());
+ native.mockRejectedValue(new Error('synthetic native storage unavailable'));
+ await f.coordinator.scopeChanged();expect(f.coordinator.snapshot().ready).toBe(false);
+ f.coordinator.setEnvironment(true,true);await tick(60000);
+ await f.coordinator.acceptBootstrap(bootstrap,0);await tick(60000);
+ expect(f.coordinator.snapshot().ready).toBe(false);expect(f.coordinator.snapshot().failure).not.toBeNull();
+ expect(f.post).not.toHaveBeenCalled();expect(f.readDiscussion).not.toHaveBeenCalled();
+ native.mockResolvedValue([]);await f.coordinator.scopeChanged();await tick();
+ expect(f.coordinator.snapshot()).toMatchObject({ready:true,failure:null,pendingMessages:[]});
+ expect(f.post).toHaveBeenCalledTimes(1);expect(f.confirmedMessage).toHaveBeenCalledTimes(1);
+ expect((await f.storage.list(accountId))[0].state).toBe('ACKNOWLEDGED');
+});
+
+test('concurrent recovery checks stay closed until their shared native enumeration completes',async()=>{
+ const native=jest.fn<Promise<DurableVoice[]>,[]>(async()=>[]);const f=await setup({listDurable:native});native.mockClear();
+ const pending=deferred<DurableVoice[]>();native.mockReturnValueOnce(pending.promise);
+ const first=f.coordinator.scopeChanged(),second=f.coordinator.scopeChanged();
+ await f.coordinator.acceptBootstrap(bootstrap,0);
+ expect(f.coordinator.snapshot().ready).toBe(false);expect(native).toHaveBeenCalledTimes(1);
+ pending.resolve([]);await Promise.all([first,second]);
+ expect(f.coordinator.snapshot()).toMatchObject({ready:true,failure:null});
+});
+
+test('a late recovery failure before account purge cannot block or contaminate a verified new revision',async()=>{
+ const native=jest.fn<Promise<DurableVoice[]>,[]>(async()=>[]);const f=await setup({listDurable:native});
+ const pending=deferred<DurableVoice[]>();native.mockReturnValueOnce(pending.promise);
+ const old=f.coordinator.scopeChanged();
+ await f.coordinator.purgeAccount(accountId);f.coordinator.resume();await tick();
+ expect(f.coordinator.snapshot()).toMatchObject({ready:true,failure:null});
+ pending.reject(new Error('late old native failure'));await old;
+ expect(f.coordinator.snapshot()).toMatchObject({ready:true,failure:null});
+});
+
+test('an old SQL hydration failure after the purge barrier cannot publish a storage alert in that newer revision',async()=>{
+ const native=jest.fn<Promise<DurableVoice[]>,[]>(async()=>[]);const f=await setup({listDurable:native});
+ const pending=deferred<import('../src/features/outbox/storage').OutboxEntry[]>();
+ const read=jest.spyOn(f.storage,'list').mockReturnValueOnce(pending.promise);
+ const old=f.coordinator.scopeChanged();await tick();expect(read).toHaveBeenCalledTimes(1);
+ const purging=f.coordinator.purgeAccount(accountId);
+ const failures:(string|null)[]=[];const unsubscribe=f.coordinator.subscribe(()=>failures.push(f.coordinator.snapshot().failure));
+ pending.reject(new Error('old SQL read failed after the new barrier'));
+ await Promise.all([old,purging]);unsubscribe();
+ expect(failures.every(failure=>failure===null)).toBe(true);
+ expect(f.coordinator.snapshot()).toMatchObject({ready:false,failure:null,pendingMessages:[]});
+});
+
 test('logout counts a native release interrupted before SQL, deduplicates it after enqueue, and excludes an accepted operation',async()=>{
  const native=jest.fn<Promise<DurableVoice[]>,[]>(async()=>[]);const f=await setup({listDurable:native});native.mockResolvedValue([voice()]);
  expect(await f.coordinator.pendingCount(accountId)).toBe(1);

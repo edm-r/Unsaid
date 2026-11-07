@@ -36,6 +36,15 @@ func voiceSHA(_ data: Data) -> String { SHA256.hash(data: data).map { String(for
 func voiceJSON<T: Encodable>(_ value: T) throws -> String { String(decoding: try JSONEncoder().encode(value), as: UTF8.self) }
 func voiceDecode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T { try JSONDecoder().decode(type, from: Data(json.utf8)) }
 
+func voiceHasRequiredFileProtection(_ value: Any?) -> Bool {
+  #if targetEnvironment(simulator)
+  // Simulator Foundation omits this device-only attribute. A present value
+  // remains subject to the same strict protection check as a physical device.
+  if value == nil { return true }
+  #endif
+  return value as? FileProtectionType == .complete
+}
+
 /// Every payload record is independently authenticated; no plaintext file is created.
 final class VoiceStore {
   static let chunkBytes = 262_144
@@ -68,8 +77,8 @@ final class VoiceStore {
     var values = URLResourceValues(); values.isExcludedFromBackup = true
     try directory.setResourceValues(values)
     try verifyDirectory(directory)
-    let protection = try manager.attributesOfItem(atPath: directory.path)[.protectionKey] as? FileProtectionType
-    guard protection == .complete else { throw VoiceFailure.storage }
+    let protection = try manager.attributesOfItem(atPath: directory.path)[.protectionKey]
+    guard voiceHasRequiredFileProtection(protection) else { throw VoiceFailure.storage }
     for path in [directory, directory.deletingLastPathComponent()] {
       let descriptor = open(path.path, O_RDONLY)
       guard descriptor >= 0 else { throw VoiceFailure.storage }

@@ -1,0 +1,27 @@
+appId: com.merh.unsaid
+name: V3 04 — Texte explicitement envoyé pendant la panne bornée
+# @render-journey04-parameters
+---
+- assertTrue: ${JOURNEY04_RENDERED === 'yes'}
+- assertVisible:
+    id: discussion-content
+- assertVisible:
+    id: chat-microphone
+- assertNotVisible:
+    id: "pending-message-.*"
+- assertNotVisible: ${BODY}
+- tapOn:
+    id: chat-message-input
+    retryTapIfNoChange: false
+- inputText: ${BODY}
+- tapOn:
+    id: chat-send
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "pending-message-[a-f0-9-]{36}"
+    timeout: 30000
+- assertVisible: ${BODY}
+- assertNotVisible: "Réessayer"
+- assertNotVisible: "Connexion indisponible.*"
+- takeScreenshot: j04-text-pending

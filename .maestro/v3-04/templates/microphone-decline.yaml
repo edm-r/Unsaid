@@ -1,0 +1,22 @@
+appId: com.merh.unsaid
+name: V3 04 — Refuser la demande applicative de microphone
+# @render-journey04-parameters
+---
+- assertTrue: ${JOURNEY04_RENDERED === 'yes'}
+# The owner must first observe microphone != granted; this flow changes no OS permission.
+- assertVisible:
+    id: chat-message-input
+- longPressOn:
+    id: chat-microphone
+    retryTapIfNoChange: false
+- assertVisible: "Autoriser le microphone ?"
+- tapOn:
+    text: "Pas maintenant"
+    retryTapIfNoChange: false
+- assertVisible:
+    id: chat-message-input
+- assertVisible:
+    id: chat-microphone
+- assertNotVisible:
+    id: voice-capture-state
+- takeScreenshot: j04-microphone-declined

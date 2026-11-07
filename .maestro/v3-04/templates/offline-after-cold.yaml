@@ -1,0 +1,27 @@
+appId: com.merh.unsaid
+name: V3 04 — Même intention après le redémarrage coordonné
+# @render-journey04-parameters
+---
+- assertTrue: ${JOURNEY04_RENDERED === 'yes'}
+# Restart is performed by the device owner before this phase; no permission reset here.
+- assertVisible: "Notre espace, ouvrir le profil"
+- scrollUntilVisible:
+    element:
+      id: "note-open-${NOTE_ID}"
+    direction: __SEARCH_DIRECTION__
+    timeout: 30000
+    speed: 50
+- tapOn:
+    id: "note-open-${NOTE_ID}"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: chat-message-input
+    timeout: 30000
+- assertVisible:
+    id: discussion-content
+- assertVisible: ${BODY}
+- assertVisible:
+    id: "pending-message-${OPERATION_ID}"
+- assertNotVisible: "Réessayer"
+- takeScreenshot: j04-pending-after-cold

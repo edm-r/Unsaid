@@ -1,0 +1,24 @@
+appId: com.merh.unsaid
+name: V3 04 — Nouveau maintien réel puis relâchement
+# @render-journey04-parameters
+---
+- assertTrue: ${JOURNEY04_RENDERED === 'yes'}
+# The real OS permission must already be granted; longPressOn is fixed at 3 seconds.
+- assertVisible:
+    id: discussion-content
+- assertVisible:
+    id: chat-message-input
+- assertVisible:
+    id: chat-microphone
+- assertNotVisible:
+    id: voice-capture-state
+- longPressOn:
+    id: chat-microphone
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: chat-message-input
+    timeout: 30000
+- assertNotVisible: "Autoriser le microphone ?"
+- assertNotVisible: "Ce vocal est vide.*"
+- takeScreenshot: j04-voice-release-observed

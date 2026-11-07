@@ -1,0 +1,38 @@
+appId: com.merh.unsaid
+name: V3 04 — Lire et rechercher dans le vocal canonique ciblé
+# @render-journey04-parameters
+---
+- assertTrue: ${JOURNEY04_RENDERED === 'yes'}
+- assertVisible:
+    id: discussion-content
+- assertVisible:
+    id: "voice-play-${MESSAGE_ID}"
+- assertVisible:
+    id: "voice-seek-${MESSAGE_ID}"
+- tapOn:
+    id: "voice-play-${MESSAGE_ID}"
+    text: "Écouter le vocal"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "voice-play-${MESSAGE_ID}"
+      text: "Arrêter la lecture du vocal"
+    timeout: 30000
+- takeScreenshot: j04-voice-playing-before-seek
+- assertTrue: ${Date.now() <= Number(SEEK_OBSERVED_UNTIL_MS)}
+- tapOn:
+    id: "voice-seek-${MESSAGE_ID}"
+    point: __OBSERVED_SEEK_POINT__
+    retryTapIfNoChange: false
+- assertVisible:
+    id: "voice-position-${MESSAGE_ID}"
+- takeScreenshot: j04-voice-after-seek
+- runFlow:
+    when:
+      visible:
+        id: "voice-play-${MESSAGE_ID}"
+        text: "Arrêter la lecture du vocal"
+    commands:
+      - tapOn:
+          id: "voice-play-${MESSAGE_ID}"
+          retryTapIfNoChange: false

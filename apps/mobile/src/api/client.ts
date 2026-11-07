@@ -25,9 +25,10 @@ const publicCodes = new Set<ApiErrorCode>([
   'NOT_FOUND', 'REQUEST_FAILED',
   'NOTE_UNAVAILABLE', 'NOTE_ACTION_FORBIDDEN', 'NOTE_VERSION_CONFLICT', 'NOTE_NOT_EDITABLE',
   'NOTE_NOT_SHAREABLE', 'SCHEDULE_NOT_FUTURE', 'SCHEDULE_TIME_INVALID', 'DISCUSSION_UNAVAILABLE',
+  'MESSAGE_UNAVAILABLE', 'VOICE_UPLOAD_UNAVAILABLE', 'VOICE_UPLOAD_CONFLICT', 'VOICE_UPLOAD_INCOMPLETE', 'VOICE_INVALID', 'MEDIA_RANGE_INVALID',
 ]);
 
-export type RequestOptions = { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; token?: string; key?: string };
+export type RequestOptions = { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; binary?: Uint8Array; signal?: AbortSignal; token?: string; key?: string };
 export type Transport = <T>(path: string, options?: RequestOptions) => Promise<T>;
 
 export function createTransport(baseUrl: string, fetcher: typeof fetch = fetch): Transport {
@@ -37,18 +38,22 @@ export function createTransport(baseUrl: string, fetcher: typeof fetch = fetch):
   }
   return async <T>(path: string, options: RequestOptions = {}): Promise<T> => {
     if (!path.startsWith('/') || path.includes('://')) throw new Error('INVALID_API_PATH');
+    if (options.binary && (options.body !== undefined || options.binary.byteLength < 1 || options.binary.byteLength > 262_144)) throw new ApiFailure('INVALID_RESPONSE');
     const controller = new AbortController();
+    const cancel = () => controller.abort();
+    options.signal?.addEventListener('abort', cancel, { once: true });
+    if (options.signal?.aborted) controller.abort();
     const timeout = setTimeout(() => controller.abort(), 15_000);
     try {
       const response = await fetcher(`${baseUrl.replace(/\/$/, '')}/v1${path}`, {
         method: options.method ?? 'GET',
         headers: {
           Accept: 'application/json',
-          ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(options.binary ? { 'Content-Type': 'application/octet-stream' } : options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
           ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
           ...(options.key ? { 'Idempotency-Key': options.key } : {}),
         },
-        ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+        ...(options.binary ? { body: Uint8Array.from(options.binary).buffer } : options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
         signal: controller.signal,
       });
       if (response.status === 204 && response.ok) return undefined as T;
@@ -66,6 +71,7 @@ export function createTransport(baseUrl: string, fetcher: typeof fetch = fetch):
       throw new ApiFailure('NETWORK_UNAVAILABLE');
     } finally {
       clearTimeout(timeout);
+      options.signal?.removeEventListener('abort', cancel);
     }
   };
 }

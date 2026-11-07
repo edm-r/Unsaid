@@ -8,21 +8,45 @@ import { ApiFailure } from '../src/api/client';
 import RootLayout from '../src/app/_layout';
 import DiscussionRoute from '../src/app/discussion';
 import { clearPrivateNoteQueries } from '../src/features/notes/data';
-import { author, bootstrap as fixture, coupleId, deferred, noteId, now, otherCouple, partner } from './notes-fixtures';
+import type { VoiceCaptureCallbacks, VoicePermission } from '../src/features/discussions/voice-types';
+import { author, bootstrap as fixture, coupleId, deferred, noteId, now, operationId, otherCouple, partner } from './notes-fixtures';
 
-// Real route, guards, query/schema and screen; only external auth/network/font
+// Real route, guards, query/schema and screen; only external auth/network/font/native
 // boundaries are replaced. These synthetic fixtures are not native evidence.
 jest.unmock('expo-router');
 jest.mock('@expo-google-fonts/plus-jakarta-sans', () => ({ useFonts: () => [true, null] }));
 jest.mock('expo-splash-screen', () => ({ preventAutoHideAsync: async () => undefined, hideAsync: async () => undefined }));
 jest.mock('../src/features/notes/realtime', () => ({ useNotesRealtime: () => undefined }));
+let mockCaptureCallbacks: VoiceCaptureCallbacks | null = null;
+const mockPermission = jest.fn<Promise<VoicePermission>, []>(async () => ({ status: 'granted', canAskAgain: true }));
+const mockRequestPermission = jest.fn(async () => ({ status: 'granted', canAskAgain: true }));
+const mockRemoveVoice = jest.fn<Promise<void>, [unknown, string]>(async () => undefined);
+jest.mock('../src/features/discussions/voice-native', () => ({
+  getVoicePermissionAsync: () => mockPermission(), requestVoicePermissionAsync: () => mockRequestPermission(),
+  removeVoiceAsync: (scope: unknown, token: string) => mockRemoveVoice(scope, token),
+  subscribeVoicePlayback: () => ({ remove: () => undefined }), stopVoiceAsync: async () => undefined,
+}));
+jest.mock('../src/features/discussions/voice-capture', () => ({ createVoiceCapture: (callbacks: VoiceCaptureCallbacks) => {
+  mockCaptureCallbacks = callbacks;
+  return { pressIn: async () => undefined, release: async () => null, cancel: async () => undefined, dispose: async () => undefined };
+} }));
 const mockListeners = new Set<() => void>();
 const mockRequest = jest.fn();
+const mockMessagesRequest = jest.fn();
 let mockSnapshot = { status: 'signedIn', generation: 1 };
 let mockBootstrap: Bootstrap = fixture;
+let mockDiscussionBlocked = false;
 let mockClient: QueryClient;
-const mockSession = { snapshot: () => mockSnapshot, request: mockRequest };
-const mockOutbox = { revision: () => 0, allows: () => true };
+const mockSession = { snapshot: () => mockSnapshot, request: (path: string, ...args: unknown[]) => path.includes('/messages?') ? mockMessagesRequest(path, ...args) : mockRequest(path, ...args) };
+const mockQueue = { pendingNotes: [], pendingMessages: [], ready: true, online: true, failure: null, scope: `1:${fixture.self.id}:${coupleId}` };
+const mockOutbox = { revision: () => 0, allows: () => true, allowsDiscussion: () => !mockDiscussionBlocked,
+  scope: () => ({ accountId: mockBootstrap.self.id, coupleId, generation: mockSnapshot.generation }),
+  snapshot: () => mockQueue, subscribe: () => () => undefined,
+  rememberDiscussion: jest.fn(async () => undefined), loadKnownDiscussion: jest.fn<Promise<DiscussionResponse | null>, [string]>(async () => null),
+  handleDiscussionFailure: jest.fn(async () => undefined), reconcileMessages: jest.fn(async () => undefined),
+  enqueueText: jest.fn<Promise<void>, [string, string, string?]>(async () => undefined), enqueueVoice: jest.fn<Promise<void>, unknown[]>(async () => undefined),
+  scopeChanged: jest.fn<Promise<void>, []>(async () => undefined), operationState: jest.fn<Promise<'PENDING' | 'SENDING' | 'ACKNOWLEDGED' | 'FAILED' | undefined>, [string]>(async () => undefined),
+};
 jest.mock('../src/auth/provider', () => ({
   AppProvider: ({ children }: PropsWithChildren) => <MockQueryProvider client={mockClient}>{children}</MockQueryProvider>,
   useAuth: () => ({ snapshot: { ...mockUseSyncExternalStore((listener) => { mockListeners.add(listener); return () => { mockListeners.delete(listener); }; }, () => mockSnapshot), accountId: mockBootstrap.self.id }, session: mockSession, outbox: mockOutbox, initialReady: true, initialError: null }),
@@ -36,7 +60,7 @@ function response(ownership: 'AUTHOR' | 'PARTNER' = 'PARTNER', content = 'Un tex
   const note = ownership === 'AUTHOR'
     ? { ...author(content, 2).note, visibility: 'SHARED' as const, discussionId, revealAt: now }
     : { ...partner, visibility: 'SHARED' as const, version: 2, discussionId, revealAt: now, excerpt: 'Un texte partagé.', content };
-  return { coupleId, version: 2, serverNow: now, discussion: { id: discussionId, noteId, createdAt: now, openedAt: now, note } };
+  return { coupleId, version: 2, serverNow: now, discussion: { id: discussionId, noteId, createdAt: now, openedAt: now, note, state: 'OPEN', lastSequence: '0' } };
 }
 async function changeSession(status: string, generation: number, bootstrap = mockBootstrap) {
   await act(async () => {
@@ -47,6 +71,15 @@ async function changeSession(status: string, generation: number, bootstrap = moc
 }
 beforeEach(() => {
   mockRequest.mockReset(); mockSnapshot = { status: 'signedIn', generation: 1 }; mockBootstrap = fixture;
+  mockDiscussionBlocked = false;
+  mockQueue.online = true;
+  mockOutbox.loadKnownDiscussion.mockReset().mockResolvedValue(null);
+  mockOutbox.enqueueText.mockReset().mockResolvedValue(undefined);
+  mockOutbox.enqueueVoice.mockReset().mockResolvedValue(undefined);
+  mockOutbox.scopeChanged.mockReset().mockResolvedValue(undefined); mockOutbox.operationState.mockReset().mockResolvedValue(undefined);
+  mockCaptureCallbacks = null; mockPermission.mockReset().mockResolvedValue({ status: 'granted', canAskAgain: true });
+  mockRemoveVoice.mockReset().mockResolvedValue(undefined); mockRequestPermission.mockClear();
+  mockMessagesRequest.mockReset().mockResolvedValue({ coupleId, discussionId, items: [], serverNow: now, lastSequence: '0', nextBefore: null, nextAfter: null, hasMore: false });
   onlineManager.setOnline(true);
   mockClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   // The auth boundary above replaces the bootstrap observer, so retain its
@@ -56,7 +89,7 @@ beforeEach(() => {
 });
 afterEach(() => { mockClient.clear(); onlineManager.setOnline(true); });
 
-test.each(['AUTHOR', 'PARTNER'] as const)('loads the full %s text from the scoped response, with the correct side and no message composer', async ownership => {
+test.each(['AUTHOR', 'PARTNER'] as const)('loads the full %s text from the scoped response, with the correct side and the V3 message composer', async ownership => {
   const pending = deferred<DiscussionResponse>(); mockRequest.mockReturnValue(pending.promise);
   await renderRouter(routes, { initialUrl: route });
   expect(screen.getByLabelText('Ouverture de la discussion')).toBeVisible();
@@ -64,11 +97,11 @@ test.each(['AUTHOR', 'PARTNER'] as const)('loads the full %s text from the scope
   const result = response(ownership);
   await act(async () => pending.resolve(result));
   await waitFor(() => expect(screen.getByTestId('shared-note-content')).toHaveProp('children', result.discussion.note.content));
-  expect(screen.getByTestId('shared-note-content').parent).toHaveStyle({ alignSelf: ownership === 'AUTHOR' ? 'flex-end' : 'flex-start' });
+  expect(screen.getByTestId('message-origin-note')).toHaveStyle({ alignSelf: ownership === 'AUTHOR' ? 'flex-end' : 'flex-start' });
   expect(screen.getByText('Soleil')).toBeVisible();
   expect(screen.getByText('S')).toBeVisible();
   expect(screen.queryByLabelText('Ouverture de la discussion')).not.toBeOnTheScreen();
-  expect(screen.queryByRole('textbox')).not.toBeOnTheScreen();
+  expect(screen.getByTestId('chat-message-input')).toBeVisible();
   expect(mockRequest).toHaveBeenCalledTimes(1);
   expect(mockRequest).toHaveBeenCalledWith(`/couples/${coupleId}/discussions/${discussionId}`);
 });
@@ -172,9 +205,151 @@ test('purging an observed discussion removes its displayed content while bootstr
   await renderRouter(routes, { initialUrl: route });
   await waitFor(() => expect(screen.getByTestId('shared-note-content')).toBeVisible());
   await act(async () => {
+    // Real purges first install the coordinator's scope/thread barrier; clearing
+    // queries alone cannot revoke a server permission while auth is unchanged.
+    mockDiscussionBlocked = true;
     clearPrivateNoteQueries(mockClient);
   });
   expect(mockClient.getQueryData(['bootstrap', 1])).toEqual(fixture);
   expect(mockClient.getQueryData(key())).toBeUndefined();
   await waitFor(() => expect(screen.queryByTestId('shared-note-content')).not.toBeOnTheScreen());
+});
+
+test('send waits for the durable enqueue before clearing the memory-only draft and never posts directly', async () => {
+  const committed = deferred<void>(); mockOutbox.enqueueText.mockReturnValueOnce(committed.promise);
+  mockRequest.mockResolvedValue(response());
+  await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-message-input')).toBeVisible());
+  await fireEvent.changeText(screen.getByTestId('chat-message-input'), 'Mon texte à envoyer');
+  await fireEvent.press(screen.getByRole('button', { name: 'Envoyer le message' }));
+  expect(mockOutbox.enqueueText).toHaveBeenCalledWith(discussionId, 'Mon texte à envoyer', expect.any(String));
+  expect(screen.getByTestId('chat-message-input')).toHaveProp('value', 'Mon texte à envoyer');
+  expect(screen.getByRole('button', { name: 'Envoyer le message' })).toBeDisabled();
+  await act(async () => committed.resolve());
+  await waitFor(() => expect(screen.getByTestId('chat-message-input')).toHaveProp('value', ''));
+  expect(mockRequest.mock.calls.every(([, options]) => !options || !('method' in options))).toBe(true);
+});
+
+test('a failed local commit keeps the draft visible and offers no false pending acknowledgement', async () => {
+  mockOutbox.enqueueText.mockRejectedValueOnce(new ApiFailure('LOCAL_STORAGE_UNAVAILABLE'));
+  mockRequest.mockResolvedValue(response()); await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-message-input')).toBeVisible());
+  await fireEvent.changeText(screen.getByTestId('chat-message-input'), 'Le disque est plein');
+  await fireEvent.press(screen.getByRole('button', { name: 'Envoyer le message' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Ton texte est encore ici\./));
+  expect(screen.getByTestId('chat-message-input')).toHaveProp('value', 'Le disque est plein');
+  expect(screen.queryByLabelText('En attente de connexion')).not.toBeOnTheScreen();
+  const firstOperation = mockOutbox.enqueueText.mock.calls[0][2];
+  await fireEvent.press(screen.getByRole('button', { name: 'Envoyer le message' }));
+  await waitFor(() => expect(screen.getByTestId('chat-message-input')).toHaveProp('value', ''));
+  expect(mockOutbox.enqueueText.mock.calls[1][2]).toBe(firstOperation);
+});
+
+test('a previously authorized encrypted discussion opens offline and still permits explicit durable text send', async () => {
+  mockQueue.online = false; onlineManager.setOnline(false);
+  mockOutbox.loadKnownDiscussion.mockResolvedValue(response());
+  await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('shared-note-content')).toBeVisible());
+  expect(mockRequest).not.toHaveBeenCalled(); expect(mockMessagesRequest).not.toHaveBeenCalled();
+  expect(screen.queryByText('Cette discussion est disponible en ligne.')).not.toBeOnTheScreen();
+  await fireEvent.changeText(screen.getByTestId('chat-message-input'), 'Message sans réseau');
+  expect(screen.getByRole('button', { name: 'Envoyer le message' })).toBeEnabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Envoyer le message' }));
+  expect(mockOutbox.enqueueText).toHaveBeenCalledWith(discussionId, 'Message sans réseau', expect.any(String));
+});
+
+test('permission confirmation never starts a recording until a new explicit hold', async () => {
+  mockPermission.mockResolvedValue({ status: 'undetermined', canAskAgain: true });
+  mockRequest.mockResolvedValue(response()); await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-microphone')).toBeVisible());
+  await fireEvent(screen.getByTestId('chat-microphone'), 'pressIn');
+  await waitFor(() => expect(screen.getByText('Autoriser le microphone ?')).toBeVisible());
+  await fireEvent(screen.getByTestId('chat-microphone'), 'pressOut');
+  mockPermission.mockResolvedValue({ status: 'granted', canAskAgain: true });
+  await fireEvent.press(screen.getByRole('button', { name: 'Autoriser' }));
+  await waitFor(() => expect(screen.queryByText('Autoriser le microphone ?')).not.toBeOnTheScreen());
+  expect(mockCaptureCallbacks).toBeNull(); expect(mockRequestPermission).toHaveBeenCalledTimes(1);
+  await fireEvent(screen.getByTestId('chat-microphone'), 'pressIn');
+  await waitFor(() => expect(mockCaptureCallbacks).not.toBeNull());
+});
+
+test('a release while permission lookup is pending cannot start a late orphan recording', async () => {
+  const permission = deferred<VoicePermission>(); mockPermission.mockReturnValueOnce(permission.promise);
+  mockRequest.mockResolvedValue(response()); await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-microphone')).toBeVisible());
+  await fireEvent(screen.getByTestId('chat-microphone'), 'pressIn');
+  await fireEvent(screen.getByTestId('chat-microphone'), 'pressOut');
+  await act(async () => permission.resolve({ status: 'granted', canAskAgain: true }));
+  expect(mockCaptureCallbacks).toBeNull(); expect(mockOutbox.enqueueVoice).not.toHaveBeenCalled();
+});
+
+test('ambiguous native durability blocks later sends until the original operation has been recovered', async () => {
+  const recovered = deferred<void>(); mockOutbox.scopeChanged.mockReturnValueOnce(recovered.promise);
+  mockOutbox.operationState.mockResolvedValue('ACKNOWLEDGED');
+  mockRequest.mockResolvedValue(response()); await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-microphone')).toBeVisible());
+  await fireEvent(screen.getByTestId('chat-microphone'), 'pressIn');
+  await waitFor(() => expect(mockCaptureCallbacks).not.toBeNull());
+  await act(async () => mockCaptureCallbacks!.onError!('VOICE_DURABLE_RECOVERY_REQUIRED', operationId));
+  expect(screen.getByTestId('chat-microphone')).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent(/Ton vocal est conservé/);
+  await act(async () => recovered.resolve());
+  await waitFor(() => expect(screen.getByTestId('chat-microphone')).toBeEnabled());
+  expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+  expect(mockOutbox.operationState).toHaveBeenCalledWith(operationId);
+  expect(mockOutbox.enqueueVoice).not.toHaveBeenCalled();
+});
+
+test.each(['PENDING', 'SENDING', 'ACKNOWLEDGED'] as const)('a lost SQL commit response with state %s never deletes the only vocal file', async state => {
+  mockOutbox.enqueueVoice.mockRejectedValueOnce(new ApiFailure('LOCAL_STORAGE_UNAVAILABLE'));
+  mockOutbox.operationState.mockResolvedValueOnce(state);
+  mockRequest.mockResolvedValue(response()); await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-microphone')).toBeVisible());
+  await fireEvent(screen.getByTestId('chat-microphone'), 'pressIn');
+  await waitFor(() => expect(mockCaptureCallbacks).not.toBeNull());
+  const voice = { accountId: fixture.self.id, coupleId, discussionId, operationId, token: 'a'.repeat(64),
+    mime: 'audio/ogg' as const, codec: 'opus' as const, channels: 1 as const, byteSize: 4, durationMs: 100,
+    sha256: 'b'.repeat(64), chunks: [{ index: 0, byteSize: 4, sha256: 'b'.repeat(64) }] };
+  await act(async () => mockCaptureCallbacks!.onCommitted(voice));
+  expect(mockRemoveVoice).not.toHaveBeenCalled();
+  expect(mockOutbox.scopeChanged).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+});
+
+test('an unreadable SQL commit result retains the vocal and blocks later sends until recovery finishes', async () => {
+  const recovery = deferred<void>();
+  mockOutbox.enqueueVoice.mockRejectedValueOnce(new ApiFailure('LOCAL_STORAGE_UNAVAILABLE'));
+  mockOutbox.operationState.mockRejectedValueOnce(new ApiFailure('LOCAL_STORAGE_UNAVAILABLE')).mockResolvedValue('ACKNOWLEDGED');
+  mockOutbox.scopeChanged.mockReturnValueOnce(recovery.promise);
+  mockRequest.mockResolvedValue(response()); await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-microphone')).toBeVisible());
+  await fireEvent(screen.getByTestId('chat-microphone'), 'pressIn');
+  await waitFor(() => expect(mockCaptureCallbacks).not.toBeNull());
+  const voice = { accountId: fixture.self.id, coupleId, discussionId, operationId, token: 'a'.repeat(64),
+    mime: 'audio/ogg' as const, codec: 'opus' as const, channels: 1 as const, byteSize: 4, durationMs: 100,
+    sha256: 'b'.repeat(64), chunks: [{ index: 0, byteSize: 4, sha256: 'b'.repeat(64) }] };
+  let settled!: Promise<void>;
+  await act(async () => { settled = Promise.resolve(mockCaptureCallbacks!.onCommitted(voice)); });
+  expect(screen.getByTestId('chat-microphone')).toBeDisabled();
+  expect(mockRemoveVoice).not.toHaveBeenCalled();
+  await act(async () => { recovery.resolve(); await settled; });
+  expect(screen.getByTestId('chat-microphone')).toBeEnabled();
+  expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+});
+
+test('a screen leaving during an ambiguous SQL commit never discards its explicit vocal send', async () => {
+  const commit = deferred<void>(); mockOutbox.enqueueVoice.mockReturnValueOnce(commit.promise);
+  mockRequest.mockResolvedValue(response()); await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-microphone')).toBeVisible());
+  await fireEvent(screen.getByTestId('chat-microphone'), 'pressIn');
+  await waitFor(() => expect(mockCaptureCallbacks).not.toBeNull());
+  const voice = { accountId: fixture.self.id, coupleId, discussionId, operationId, token: 'a'.repeat(64),
+    mime: 'audio/ogg' as const, codec: 'opus' as const, channels: 1 as const, byteSize: 4, durationMs: 100,
+    sha256: 'b'.repeat(64), chunks: [{ index: 0, byteSize: 4, sha256: 'b'.repeat(64) }] };
+  let settled!: Promise<void>;
+  await act(async () => { settled = Promise.resolve(mockCaptureCallbacks!.onCommitted(voice)); });
+  await changeSession('signedOut', 2);
+  await act(async () => { commit.reject(new ApiFailure('LOCAL_STORAGE_UNAVAILABLE')); await settled; });
+  expect(mockRemoveVoice).not.toHaveBeenCalled();
+  expect(mockOutbox.operationState).not.toHaveBeenCalled();
 });

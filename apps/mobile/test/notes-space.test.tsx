@@ -1,4 +1,5 @@
 import { QueryClient, useQueryClient, type Query } from '@tanstack/react-query';
+import type { NoteCard } from '@unsaid/contracts';
 import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import { router } from 'expo-router';
@@ -7,16 +8,23 @@ import { Dimensions, Text } from 'react-native';
 import { AppProvider, useAuth, useBootstrap } from '../src/auth/provider';
 import { ApiFailure } from '../src/api/client';
 import SpaceScreen from '../src/app/space';
-import { author, bootstrap, coupleId, now, operationId, page } from './notes-fixtures';
+import { author, bootstrap, coupleId, deferred, now, operationId, page } from './notes-fixtures';
 
 const mockTransport = jest.fn();
 let mockPending: import('../src/features/outbox/types').PendingNote[] = [];
 let mockOnline = true;
 let mockOutboxFailure: string | null = null;
+let mockKnownCards: NoteCard[] = [];
 jest.mock('../src/features/outbox/provider', () => ({ OutboxProvider: ({ children }: { children: import('react').ReactNode }) => children, useOutbox: () => ({ pendingNotes: mockPending, enqueueNote: jest.fn(), ready: true, online: mockOnline, failure: mockOutboxFailure }) }));
 jest.mock('../src/api/client', () => ({ ...jest.requireActual('../src/api/client'), createTransport: () => (...args: unknown[]) => mockTransport(...args) }));
 jest.mock('@react-native-community/netinfo', () => ({ configure: jest.fn(), addEventListener: () => jest.fn(), fetch: async () => ({ isConnected: true, isInternetReachable: true }) }));
-jest.mock('../src/features/outbox/storage-native', () => ({ getOutboxStorage: async () => ({ list: async () => [], saveBootstrap: async () => undefined, loadBootstrap: async () => null }) }));
+jest.mock('../src/features/outbox/storage-native', () => ({ getOutboxStorage: async () => ({ list: async () => [], saveBootstrap: async () => undefined, loadBootstrap: async () => null,
+  listDiscussions: async () => ({ items: mockKnownCards, nextCursor: null }),
+  purgeDiscussion: async () => undefined, listVoiceCleanup: async () => [],
+}) }));
+jest.mock('../src/features/discussions/voice-native', () => ({ purgeVoiceScopeAsync: async () => undefined, removeVoiceAsync: async () => undefined,
+  readVoiceRangeAsync: jest.fn(), listDurableVoicesAsync: async () => [],
+}));
 jest.mock('expo-network', () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }), getNetworkStateAsync: async () => ({ isConnected: true, isInternetReachable: true }) }));
 let client: QueryClient;
 const observedQueries = new Set<Query>();
@@ -39,7 +47,7 @@ function ReadySpace() {
   return query.data?.gate === 'READY' ? <SpaceScreen /> : <Text>Chargement de votre espace</Text>;
 }
 beforeEach(() => {
-  bootstrapError = undefined; notesError = undefined; mockPending = []; mockOnline = true; mockOutboxFailure = null;
+  bootstrapError = undefined; notesError = undefined; mockPending = []; mockOnline = true; mockOutboxFailure = null; mockKnownCards = [];
   values.clear(); values.set('unsaid.v3.session', JSON.stringify({ refreshToken: 'R'.repeat(43) }));
   jest.spyOn(SecureStore, 'getItemAsync').mockImplementation(async (key) => values.get(key) ?? null);
   jest.spyOn(SecureStore, 'setItemAsync').mockImplementation(async (key, value) => { values.set(key, value); });
@@ -73,6 +81,42 @@ test('temporary API and network failures keep cached cards without an alert or r
   await fireEvent(screen.getByTestId('notes-list'), 'refresh');
   await waitFor(() => expect(mockTransport.mock.calls.map(([path]) => path)).toEqual(expect.arrayContaining(['/me/bootstrap', notesPath])));
   await waitFor(() => expect(screen.getByTestId('notes-list')).toHaveProp('refreshing', false));
+});
+
+test('an empty in-memory list can open a previously consulted encrypted thread during an outage', async () => {
+  const discussionId = '7c6373b3-4aa4-4d4c-91a3-b97aff41a629';
+  const { content: _body, ...card } = author('Une discussion consultée', 2).note;
+  mockKnownCards = [{ ...card, visibility: 'SHARED', discussionId, revealAt: now }];
+  mockOnline = false; notesError = new ApiFailure('NETWORK_UNAVAILABLE');
+  view = await render(<AppProvider><ReadySpace /></AppProvider>);
+  await waitFor(() => expect(screen.getByText('Discussion ouverte')).toBeVisible());
+  expect(client.getQueryData(['notes', auth.session.snapshot().generation, coupleId])).toBeUndefined();
+  expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+  const open = screen.getByRole('button', { name: 'Ouvrir la discussion avec Soleil' });
+  expect(open).toBeEnabled(); await userEvent.setup().press(open);
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/discussion', params: { coupleId, discussionId } });
+});
+
+test('a canonical thread refusal removes the origin excerpt and a late collection cannot restore it offline', async () => {
+  const discussionId = '7c6373b3-4aa4-4d4c-91a3-b97aff41a629';
+  const original = mockTransport.getMockImplementation()!;
+  const { content: _body, ...base } = author('Extrait à retirer', 2).note;
+  const card = { ...base, visibility: 'SHARED' as const, discussionId, revealAt: now };
+  const late = deferred<ReturnType<typeof page>>(); let delayed = false;
+  mockTransport.mockImplementation(async (path, options) => path === notesPath ? delayed ? late.promise : page([card], 2) : original(path, options));
+  view = await render(<AppProvider><ReadySpace /></AppProvider>);
+  await screen.findByText('Extrait à retirer');
+  delayed = true;
+  let fetching!: Promise<void>;
+  await act(async () => { fetching = client.refetchQueries({ queryKey: ['notes'] }); });
+  await act(async () => { await auth.outbox.handleDiscussionFailure(new ApiFailure('DISCUSSION_UNAVAILABLE', 404), discussionId, auth.outbox.scope(), auth.outbox.revision()); });
+  expect(auth.outbox.allowsDiscussion(discussionId)).toBe(false);
+  expect(JSON.stringify(client.getQueryData(['notes', auth.session.snapshot().generation, coupleId]))).not.toContain('Extrait à retirer');
+  await waitFor(() => expect(screen.queryByText('Extrait à retirer')).not.toBeOnTheScreen());
+  mockOnline = false;
+  await act(async () => { late.resolve(page([card], 3)); await fetching; });
+  await waitFor(() => expect(screen.queryByText('Extrait à retirer')).not.toBeOnTheScreen());
+  expect(JSON.stringify(client.getQueryData(['notes', auth.session.snapshot().generation, coupleId]))).not.toContain('Extrait à retirer');
 });
 
 test('permanent distinct errors stay visible and one refresh recovers both queries', async () => {

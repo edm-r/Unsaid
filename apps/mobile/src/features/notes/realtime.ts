@@ -1,7 +1,8 @@
 import { focusManager, onlineManager, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { z } from 'zod';
+import { messagesChangedSchema } from '@unsaid/contracts';
 import { notesKey } from './data';
 import { useNoteScope } from './queries';
 
@@ -16,7 +17,7 @@ export function useNotesRealtime(coupleId: string) {
   const scope = useNoteScope(coupleId);
   const client = useQueryClient();
   const current = useRef(scope);
-  current.current = scope;
+  useLayoutEffect(() => { current.current = scope; });
   useEffect(() => {
     if (!scope.allowed) return;
     let stopped = false;
@@ -29,6 +30,7 @@ export function useNotesRealtime(coupleId: string) {
       if (!active()) return;
       void client.invalidateQueries({ queryKey: notesKey(scope.generation, coupleId) }).catch(() => undefined);
       void client.invalidateQueries({ queryKey: ['discussion', scope.generation, coupleId] }).catch(() => undefined);
+      void client.invalidateQueries({ queryKey: ['messages', scope.generation, coupleId] }).catch(() => undefined);
       void client.invalidateQueries({ queryKey: ['bootstrap', scope.generation] }).catch(() => undefined);
     };
     const disconnect = () => {
@@ -62,6 +64,14 @@ export function useNotesRealtime(coupleId: string) {
         if (!active() || socket !== candidate) return;
         const next = noteInvalidation(value, coupleId, version);
         if (next !== null) { version = next; refresh(); }
+      });
+      candidate.on('messages:changed', (value: unknown) => {
+        if (!active() || socket !== candidate) return;
+        const event = messagesChangedSchema.safeParse(value);
+        if (!event.success || event.data.coupleId !== coupleId) return;
+        // Invalidation contains no private text/audio. The REST read is scoped
+        // and reauthorized, including after a reconnect or a missed event.
+        void client.invalidateQueries({ queryKey: ['messages', scope.generation, coupleId, event.data.discussionId] }).catch(() => undefined);
       });
       candidate.on('connect_error', schedule);
       candidate.on('disconnect', () => { refresh(); schedule(); });

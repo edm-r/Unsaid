@@ -2,9 +2,9 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import { authorNoteResponseSchema, discussionResponseSchema, noteCardResponseSchema, notesPageSchema, type AuthorNoteResponse, type Bootstrap, type DiscussionResponse, type NoteCardResponse, type ScheduleNoteInput } from '@unsaid/contracts';
 import { useEffect, useRef } from 'react';
 import type { z } from 'zod';
-import { ApiFailure } from '@/api/client';
+import { ApiFailure, isTemporaryFailure } from '@/api/client';
 import { useAuth, useBootstrap } from '@/auth/provider';
-import { applyNote, noteCards, notesKey, reconcileNotes, type NotesData } from './data';
+import { applyNote, filterDiscussionCards, noteCards, notesKey, reconcileNotes, type NotesData } from './data';
 
 function parsed<T>(schema: z.ZodType<T>, value: unknown, coupleId: string): T {
   const result = schema.safeParse(value);
@@ -38,9 +38,15 @@ export function useNotes(coupleId: string) {
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam }) => {
       if (!scope.isCurrent()) throw new ApiFailure('STALE_SESSION');
-      const result = await scope.session.request(`/couples/${encodeURIComponent(coupleId)}/notes?limit=20${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ''}`);
-      if (!scope.isCurrent()) throw new ApiFailure('STALE_SESSION');
-      return parsed(notesPageSchema, result, coupleId);
+      const expectedScope = outbox.scope(); const revision = outbox.revision();
+      try {
+        const result = await scope.session.request(`/couples/${encodeURIComponent(coupleId)}/notes?limit=20${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ''}`);
+        if (!scope.isCurrent()) throw new ApiFailure('STALE_SESSION');
+        return parsed(notesPageSchema, result, coupleId);
+      } catch (error) {
+        await outbox.handleBootstrapFailure(error, scope.generation, expectedScope, revision);
+        throw error;
+      }
     },
     getNextPageParam: (page) => page.nextCursor,
     enabled: scope.allowed,
@@ -48,7 +54,7 @@ export function useNotes(coupleId: string) {
     retry: false,
     refetchInterval: (query) => query.state.error ? 30_000 : 2_000,
     refetchIntervalInBackground: false,
-    structuralSharing: (previous, incoming) => reconcileNotes(previous as NotesData | undefined, incoming as NotesData),
+    structuralSharing: (previous, incoming) => filterDiscussionCards(reconcileNotes(previous as NotesData | undefined, incoming as NotesData), id => outbox.allowsDiscussion(id)),
   });
   useEffect(() => {
     if (!snapshot.accountId || !scope.allowed || !query.data) return;
@@ -103,17 +109,34 @@ export function useNoteService(coupleId: string) {
 
 export function useDiscussion(coupleId: string, discussionId: string) {
   const scope = useNoteScope(coupleId);
+  const { outbox } = useAuth();
   return useQuery({
     queryKey: ['discussion', scope.generation, coupleId, discussionId],
     queryFn: async () => {
-      if (!scope.isCurrent()) throw new ApiFailure('STALE_SESSION');
-      const value = await scope.session.request(`/couples/${encodeURIComponent(coupleId)}/discussions/${encodeURIComponent(discussionId)}`);
-      if (!scope.isCurrent()) throw new ApiFailure('STALE_SESSION');
-      const response = parsed(discussionResponseSchema, value, coupleId);
-      if (response.discussion.id !== discussionId) throw new ApiFailure('INVALID_RESPONSE');
-      return response;
+      const active = () => scope.isCurrent() && outbox.allowsDiscussion(discussionId);
+      if (!active()) throw new ApiFailure('STALE_SESSION');
+      const expectedScope = outbox.scope(); const revision = outbox.revision();
+      try {
+        if (!outbox.snapshot().online) throw new ApiFailure('NETWORK_UNAVAILABLE');
+        const value = await scope.session.request(`/couples/${encodeURIComponent(coupleId)}/discussions/${encodeURIComponent(discussionId)}`);
+        if (!active()) throw new ApiFailure('STALE_SESSION');
+        const response = parsed(discussionResponseSchema, value, coupleId);
+        if (response.discussion.id !== discussionId) throw new ApiFailure('INVALID_RESPONSE');
+        // This is a real authorized read. A failed local cache write must not
+        // hide the online thread, but it must never claim offline readiness.
+        await outbox.rememberDiscussion(response, scope.generation).catch(() => undefined);
+        if (!active()) throw new ApiFailure('STALE_SESSION');
+        return response;
+      } catch (error) {
+        await outbox.handleDiscussionFailure(error, discussionId, expectedScope, revision);
+        if (active() && isTemporaryFailure(error)) {
+          const cached = await outbox.loadKnownDiscussion(discussionId).catch(() => null);
+          if (active() && cached) return cached;
+        }
+        throw error;
+      }
     },
-    enabled: scope.allowed, gcTime: 0, retry: false,
+    enabled: scope.allowed && outbox.allowsDiscussion(discussionId), gcTime: 0, retry: false, networkMode: 'always', refetchOnReconnect: true,
     refetchInterval: (query) => query.state.error ? 30_000 : 2_000,
     refetchIntervalInBackground: false,
     structuralSharing: (previous, incoming) => {

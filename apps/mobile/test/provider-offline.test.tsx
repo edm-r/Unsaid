@@ -8,10 +8,12 @@ import { AppState } from 'react-native';
 import { useEffect } from 'react';
 import { ApiFailure, type RequestOptions } from '../src/api/client';
 import { AppProvider, useAuth, useBootstrap } from '../src/auth/provider';
+import { ACCOUNT_PURGES_KEY } from '../src/auth/pending-account-purges';
 import { applyNote, noteCards, notesKey, type NotesData } from '../src/features/notes/data';
 import { useOutbox } from '../src/features/outbox/provider';
 import { SqliteOutboxStorage, type OutboxDatabase } from '../src/features/outbox/storage';
 import { author, bootstrap, coupleId, now, operationId, otherCouple } from './notes-fixtures';
+jest.mock('../src/features/discussions/voice-native', () => ({ readVoiceRangeAsync: jest.fn(), removeVoiceAsync: jest.fn(async () => undefined), purgeVoiceScopeAsync: jest.fn(async () => undefined) }));
 
 // Real provider, session, coordinator and SQL. Only the native I/O boundaries
 // (Keychain, reachability, HTTP) are controlled. This does not prove SQLCipher.
@@ -141,6 +143,44 @@ test('offline restart restores only the known READY account and its durable note
   expect(noteCards(client.getQueryData<NotesData>(notesKey(auth.snapshot.generation, coupleId)))).toEqual([expect.objectContaining({ ownership: 'AUTHOR', operationId })]);
   const paths = mockTransport.mock.calls.map(([path]) => path);
   expect(paths.indexOf('/me/bootstrap')).toBeLessThan(paths.indexOf(`/couples/${coupleId}/notes`));
+});
+
+test('an unfinished discard for another account purges only that account before offline READY, without revoking the restored account', async () => {
+  values.set(ACCOUNT_PURGES_KEY, JSON.stringify([{ operationId, accountId: bootstrap.self.id }]));
+  values.set('unsaid.v3.session', JSON.stringify({ refreshToken: 'R'.repeat(43), accountId: otherAccount }));
+  account = otherAccount;
+  view = await mount();
+  await waitFor(() => expect(view!.result.current.outbox.pendingNotes).toHaveLength(1));
+  expect(view.result.current.auth.snapshot).toMatchObject({ status: 'signedIn', accountId: otherAccount });
+  expect(view.result.current.auth.pendingAccountPurge).toBe(false);
+  expect(await mockStorage.list(bootstrap.self.id)).toEqual([]);
+  expect((await mockStorage.list(otherAccount))[0]).toMatchObject({ operationId: otherOperation, state: 'PENDING' });
+  expect(mockTransport.mock.calls.some(([path]) => path === '/auth/session/revoke')).toBe(false);
+  expect(values.has(ACCOUNT_PURGES_KEY)).toBe(false);
+  await network(true);
+  await waitFor(() => expect(deposits()).toHaveLength(1));
+  expect(deposits()[0][1]).toMatchObject({ key: otherOperation });
+});
+
+test('startup keeps a failed persistent discard closed despite fresh reachability until explicit retry completes cleanup', async () => {
+  values.set(ACCOUNT_PURGES_KEY, JSON.stringify([{ operationId, accountId: bootstrap.self.id }]));
+  const purge = jest.spyOn(mockStorage, 'purgeAccount').mockRejectedValue(new Error('SQLITE_FULL'));
+  view = await mount();
+  await waitFor(() => expect(view!.result.current.auth.initialReady).toBe(true));
+  expect(view.result.current.auth.pendingAccountPurge).toBe(true);
+  expect(view.result.current.auth.initialError?.code).toBe('LOCAL_CLEANUP_UNAVAILABLE');
+  expect(view.result.current.bootstrap).toBeUndefined();
+  await network(true);
+  expect(deposits()).toEqual([]);
+  expect(mockTransport).not.toHaveBeenCalled();
+  purge.mockRestore();
+  const original = mockTransport.getMockImplementation()!;
+  mockTransport.mockImplementation((path: string, options: RequestOptions = {}) => path === '/auth/session/revoke' ? Promise.resolve(undefined) : original(path, options));
+  await act(async () => auth.retryInitialization());
+  await waitFor(() => expect(auth.initialReady && !auth.pendingAccountPurge).toBe(true));
+  expect(auth.snapshot.status).toBe('signedOut');
+  expect(await mockStorage.list(bootstrap.self.id)).toEqual([]);
+  expect(deposits()).toEqual([]);
 });
 
 test.each([['same', bootstrap.self.id], ['other', otherAccount]])('session expiry keeps the queue scoped when reauthenticating the %s account', async (_label, nextAccount) => {

@@ -4,7 +4,7 @@ import { AppState } from 'react-native';
 import { useAuth, useBootstrap } from '@/auth/provider';
 
 export function OutboxProvider({ children }: PropsWithChildren) {
-  const { outbox, snapshot, initialReady } = useAuth();
+  const { outbox, snapshot, initialReady, pendingAccountPurge } = useAuth();
   const bootstrap = useBootstrap();
   useEffect(() => {
     let online = false;
@@ -17,10 +17,10 @@ export function OutboxProvider({ children }: PropsWithChildren) {
     return () => { network(); app.remove(); outbox.setEnvironment(false, false); };
   }, [outbox]);
   useEffect(() => {
-    if (!initialReady) return;
+    if (!initialReady || pendingAccountPurge) return;
     if (snapshot.status === 'signedIn') outbox.resume();
     else void outbox.scopeChanged();
-  }, [outbox, initialReady, snapshot.status, snapshot.generation, snapshot.accountId, bootstrap.data?.couple?.id, bootstrap.data?.gate]);
+  }, [outbox, initialReady, pendingAccountPurge, snapshot.status, snapshot.generation, snapshot.accountId, bootstrap.data?.couple?.id, bootstrap.data?.gate]);
   return children;
 }
 
@@ -29,7 +29,9 @@ export function useOutbox() {
   const state = useSyncExternalStore(outbox.subscribe, outbox.snapshot, outbox.snapshot);
   const scope = outbox.scope();
   const current = scope && state.scope === `${scope.generation}:${scope.accountId}:${scope.coupleId}`;
-  return { ...state, pendingNotes: current ? state.pendingNotes : [], ready: !!current && state.ready,
+  return { ...state, pendingNotes: current ? state.pendingNotes : [], pendingMessages: current ? state.pendingMessages : [], ready: !!current && state.ready,
     enqueueNote: (content: string, operationId?: string) => outbox.enqueueNote(content, operationId),
+    enqueueText: outbox.enqueueText.bind(outbox), enqueueVoice: outbox.enqueueVoice.bind(outbox),
+    rememberDiscussion: outbox.rememberDiscussion.bind(outbox), loadKnownDiscussion: outbox.loadKnownDiscussion.bind(outbox),
   };
 }

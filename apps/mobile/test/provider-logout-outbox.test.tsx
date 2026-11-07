@@ -5,9 +5,12 @@ import type { RefreshResponse } from '@unsaid/contracts';
 import * as SecureStore from 'expo-secure-store';
 import { DatabaseSync } from 'node:sqlite';
 import { Alert } from 'react-native';
+import { ApiFailure } from '../src/api/client';
 import { AppProvider, useAuth } from '../src/auth/provider';
+import { ACCOUNT_PURGES_KEY } from '../src/auth/pending-account-purges';
 import { OutboxStorageError, SqliteOutboxStorage, type OutboxDatabase } from '../src/features/outbox/storage';
 import { author, bootstrap, coupleId, deferred, operationId } from './notes-fixtures';
+jest.mock('../src/features/discussions/voice-native', () => ({ readVoiceRangeAsync: jest.fn(), removeVoiceAsync: jest.fn(async () => undefined), purgeVoiceScopeAsync: jest.fn(async () => undefined) }));
 
 // Exercise the real provider, session, coordinator and SQL transactions. Native
 // storage/network/confirmation are I/O boundaries; scheduling is driven explicitly.
@@ -75,6 +78,7 @@ test.each(['cancel', 'dismiss'] as const)('pending-note logout %s keeps the loca
   expect(await mockStorage.list(bootstrap.self.id, coupleId)).toMatchObject([{ operationId, content: 'Private queued note', state: 'PENDING' }]);
   expect(view.result.current.auth.snapshot.status).toBe('signedIn');
   expect(mockTransport).not.toHaveBeenCalled();
+  expect(values.has(ACCOUNT_PURGES_KEY)).toBe(false);
 });
 
 test('confirmed logout durably purges before revocation and ignores an already-sent POST response', async () => {
@@ -98,15 +102,56 @@ test('confirmed logout durably purges before revocation and ignores an already-s
   await act(async () => { jest.mocked(Alert.alert).mock.calls[0][2]![1].onPress!(); await revoked.promise; });
   expect(view.result.current.auth.outbox.scope()).toBeNull();
   expect(view.result.current.auth.outbox.snapshot().pendingNotes).toEqual([]);
+  expect(view.result.current.auth.pendingAccountPurge).toBe(true);
+  expect(JSON.parse(values.get(ACCOUNT_PURGES_KEY)!)).toEqual([expect.objectContaining({ accountId: bootstrap.self.id })]);
   await act(async () => { deposit.resolve(author('Private queued note')); revocation.resolve(); await logout; });
   expect(await mockStorage.list(bootstrap.self.id)).toEqual([]);
   expect(values.has('unsaid.v3.session')).toBe(false);
+  expect(values.has(ACCOUNT_PURGES_KEY)).toBe(false);
   expect(view.result.current.auth.snapshot.status).toBe('signedOut');
   expect(view.result.current.client.getQueriesData({ queryKey: ['notes'] })).toEqual([]);
   expect(mockTransport.mock.calls.filter(([path]) => path.endsWith('/notes'))).toHaveLength(1);
 });
 
-test('a failed local purge blocks server logout and retains the pending note for recovery', async () => {
+test('a failed revocation after successful purge retains the logout intent across a cold start', async () => {
+  view = await mount();
+  mockTransport.mockImplementation(async (path: string) => {
+    if (path === '/auth/session/revoke') {
+      expect(await mockStorage.list(bootstrap.self.id)).toEqual([]);
+      expect(values.has(ACCOUNT_PURGES_KEY)).toBe(true);
+      throw new ApiFailure('NETWORK_UNAVAILABLE');
+    }
+    throw new Error('No queue replay is permitted while logout is pending');
+  });
+  const resume = jest.spyOn(view.result.current.auth.outbox, 'resume');
+  let logout!: Promise<void>;
+  await act(async () => { logout = view!.result.current.auth.logout(); });
+  await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
+  await act(async () => { jest.mocked(Alert.alert).mock.calls[0][2]![1].onPress!(); await expect(logout).rejects.toMatchObject({ code: 'NETWORK_UNAVAILABLE' }); });
+  expect(resume).not.toHaveBeenCalled();
+  expect(view.result.current.auth.pendingAccountPurge).toBe(true);
+  expect(view.result.current.auth.initialError?.code).toBe('LOCAL_CLEANUP_UNAVAILABLE');
+  expect(await mockStorage.list(bootstrap.self.id)).toEqual([]);
+  const persisted = new Map(values); const previous = view.result.current;
+  const persistedIntent = values.get(ACCOUNT_PURGES_KEY);
+  previous.auth.outbox.setEnvironment(false, false); previous.client.clear(); await view.unmount(); view = undefined;
+  await act(async () => previous.auth.session.forget()); values.clear(); for (const [key, value] of persisted) values.set(key, value);
+  mockTransport.mockReset().mockImplementation(async (path: string) => {
+    expect(values.get(ACCOUNT_PURGES_KEY)).toBe(persistedIntent);
+    if (path === '/auth/session/refresh') return tokens();
+    if (path === '/auth/session/revoke') return;
+    throw new Error('No bootstrap or pending-note replay is allowed before completing logout');
+  });
+  view = await renderHook(() => ({ auth: useAuth(), client: useQueryClient() }), { wrapper: AppProvider });
+  await waitFor(() => expect(view!.result.current.auth.initialReady).toBe(true));
+  expect(view.result.current.auth.snapshot.status).toBe('signedOut');
+  expect(view.result.current.auth.pendingAccountPurge).toBe(false);
+  expect(values.has(ACCOUNT_PURGES_KEY)).toBe(false);
+  expect(values.has('unsaid.v3.session')).toBe(false);
+  expect(mockTransport.mock.calls.map(([path]) => path)).toEqual(['/auth/session/refresh', '/auth/session/revoke']);
+});
+
+test('a failed confirmed purge persists discard intent and never resumes on a fresh READY response', async () => {
   view = await mount();
   jest.spyOn(mockStorage, 'purgeAccount').mockRejectedValueOnce(new OutboxStorageError('STORAGE_UNAVAILABLE'));
   let logout!: Promise<void>;
@@ -118,5 +163,35 @@ test('a failed local purge blocks server logout and retains the pending note for
   });
   expect(await mockStorage.list(bootstrap.self.id)).toMatchObject([{ operationId, content: 'Private queued note' }]);
   expect(view.result.current.auth.snapshot.status).toBe('signedIn');
+  expect(view.result.current.auth.pendingAccountPurge).toBe(true);
+  expect(view.result.current.auth.outbox.scope()).toBeNull();
+  expect(JSON.parse(values.get(ACCOUNT_PURGES_KEY)!)).toEqual([expect.objectContaining({ accountId: bootstrap.self.id })]);
+  await expect(view.result.current.auth.outbox.acceptBootstrap(bootstrap, view.result.current.auth.snapshot.generation)).rejects.toMatchObject({ code: 'STALE_SESSION' });
   expect(mockTransport).not.toHaveBeenCalled();
+});
+
+test('a force-kill after confirmed SQL purge failure cleans the retained rows before restoring or revoking its session', async () => {
+  view = await mount();
+  jest.spyOn(mockStorage, 'purgeAccount').mockRejectedValueOnce(new OutboxStorageError('STORAGE_FULL'));
+  let logout!: Promise<void>;
+  await act(async () => { logout = view!.result.current.auth.logout(); });
+  await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
+  await act(async () => { jest.mocked(Alert.alert).mock.calls[0][2]![1].onPress!(); await expect(logout).rejects.toMatchObject({ code: 'LOCAL_CLEANUP_UNAVAILABLE' }); });
+  const persisted = new Map(values); const previous = view.result.current;
+  previous.auth.outbox.setEnvironment(false, false); previous.client.clear(); await view.unmount(); view = undefined;
+  // Reset only process memory. Preserve the synthetic Keychain and SQL database as a real cold start does.
+  await act(async () => previous.auth.session.forget()); values.clear(); for (const [key, value] of persisted) values.set(key, value);
+  mockTransport.mockReset().mockImplementation(async (path: string) => {
+    if (path === '/auth/session/refresh') return tokens();
+    if (path === '/auth/session/revoke') { expect(await mockStorage.list(bootstrap.self.id)).toEqual([]); return; }
+    throw new Error('No bootstrap or pending-note replay is allowed before cleanup');
+  });
+  view = await renderHook(() => ({ auth: useAuth(), client: useQueryClient() }), { wrapper: AppProvider });
+  await waitFor(() => expect(view!.result.current.auth.initialReady).toBe(true));
+  expect(view.result.current.auth.snapshot.status).toBe('signedOut');
+  expect(view.result.current.auth.pendingAccountPurge).toBe(false);
+  expect(values.has(ACCOUNT_PURGES_KEY)).toBe(false);
+  expect(values.has('unsaid.v3.session')).toBe(false);
+  expect(await mockStorage.list(bootstrap.self.id)).toEqual([]);
+  expect(mockTransport.mock.calls.map(([path]) => path)).toEqual(['/auth/session/refresh', '/auth/session/revoke']);
 });

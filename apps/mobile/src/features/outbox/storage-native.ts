@@ -67,11 +67,17 @@ const revokedKey = (accountId: string) => {
   if (!/^[0-9a-f-]{36}$/i.test(accountId)) throw new OutboxStorageError('STORAGE_INVALID_INPUT');
   return `unsaid.outbox.revoked.${accountId}`;
 };
+const revokedDiscussionKey = (accountId: string, discussionId: string) => {
+  if (!/^[0-9a-f-]{36}$/i.test(discussionId)) throw new OutboxStorageError('STORAGE_INVALID_INPUT');
+  return `${revokedKey(accountId)}.discussion.${discussionId}`;
+};
 export async function getOutboxStorage(): Promise<OutboxStorage> {
   storage ??= new SqliteOutboxStorage(openEncrypted, undefined, {
     invalidate: (accountId) => SecureStore.setItemAsync(revokedKey(accountId), '1', KEY_OPTIONS),
     isInvalidated: async (accountId) => (await SecureStore.getItemAsync(revokedKey(accountId), KEY_OPTIONS)) !== null,
     validate: (accountId) => SecureStore.deleteItemAsync(revokedKey(accountId), KEY_OPTIONS),
+    invalidateDiscussion: (accountId, discussionId) => SecureStore.setItemAsync(revokedDiscussionKey(accountId, discussionId), '1', KEY_OPTIONS),
+    isDiscussionInvalidated: async (accountId, discussionId) => (await SecureStore.getItemAsync(revokedDiscussionKey(accountId, discussionId), KEY_OPTIONS)) !== null,
   }, verifyEncryptedPersistence);
   // Lazy opening lets purge/clear invalidate offline eligibility even when SQLite
   // cannot open (for example a full disk). Every operation owns initialization.

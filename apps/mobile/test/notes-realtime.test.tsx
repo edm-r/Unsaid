@@ -52,15 +52,15 @@ test('background/offline disconnect; foreground/online reconnect and reread auth
   const first = socket(); await act(async () => focusManager.setFocused(false));
   expect(first.disconnect).toHaveBeenCalled();
   await act(async () => { await jest.advanceTimersByTimeAsync(60_000); }); expect(mockSockets).toHaveLength(1);
-  await act(async () => focusManager.setFocused(true)); expect(mockSockets).toHaveLength(2); expect(invalidate).toHaveBeenCalledTimes(3);
+  await act(async () => focusManager.setFocused(true)); expect(mockSockets).toHaveLength(2); expect(invalidate).toHaveBeenCalledTimes(4);
   const second = socket(); await act(async () => onlineManager.setOnline(false)); expect(second.disconnect).toHaveBeenCalled();
   await act(async () => onlineManager.setOnline(true)); expect(mockSockets).toHaveLength(3);
   await mounted.unmount(); expect(socket().disconnect).toHaveBeenCalled();
 });
-test('newer same-couple events invalidate notes/discussion/bootstrap once; stale or private payloads do nothing', async () => {
+test('newer same-couple events invalidate notes/discussion/messages/bootstrap once; stale or private payloads do nothing', async () => {
   const invalidate = jest.spyOn(client, 'invalidateQueries');
   await render(view()); await act(async () => socket().event('connect')); invalidate.mockClear();
-  await act(async () => socket().event('notes:changed', { coupleId, version: 4 })); expect(invalidate).toHaveBeenCalledTimes(3);
+  await act(async () => socket().event('notes:changed', { coupleId, version: 4 })); expect(invalidate).toHaveBeenCalledTimes(4);
   invalidate.mockClear();
   for (const value of [{ coupleId, version: 4 }, { coupleId, version: 3 }, { coupleId: otherCouple, version: 5 }, { coupleId, version: 5, excerpt: 'PRIVATE_SENTINEL' }]) {
     await act(async () => socket().event('notes:changed', value));
@@ -93,4 +93,26 @@ test('connection failure retries with a bound and never reconnects after unmount
 test('denied scope does not open a socket or refresh private queries', async () => {
   mockAllowed = false; const invalidate = jest.spyOn(client, 'invalidateQueries');
   await render(view()); expect(mockSockets).toHaveLength(0); expect(invalidate).not.toHaveBeenCalled();
+});
+
+test('message events invalidate only an exact current thread, reject content-bearing payloads and ignore old-session callbacks', async () => {
+  const invalidate = jest.spyOn(client, 'invalidateQueries');
+  const mounted = await render(view());
+  const discussionId = '281f9501-dd31-4611-9438-0938536cf217';
+  await act(async () => socket().event('connect'));
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['messages', 1, coupleId] });
+  invalidate.mockClear();
+  const payload = { coupleId, discussionId, lastSequence: '9007199254740993' };
+  await act(async () => socket().event('messages:changed', payload));
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['messages', 1, coupleId, discussionId] });
+  invalidate.mockClear();
+  await act(async () => {
+    socket().event('messages:changed', { ...payload, content: 'PRIVATE_SENTINEL' });
+    socket().event('messages:changed', { ...payload, coupleId: otherCouple });
+  });
+  expect(invalidate).not.toHaveBeenCalled();
+  const late = socket().listener('messages:changed')!;
+  mockGeneration = 2; await mounted.rerender(view()); invalidate.mockClear();
+  await act(async () => late(payload));
+  expect(invalidate).not.toHaveBeenCalled();
 });

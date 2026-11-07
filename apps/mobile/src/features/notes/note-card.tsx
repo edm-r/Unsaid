@@ -36,9 +36,9 @@ export function NoteCard({ note, coupleId, partnerName, requestShare, online, on
   </View>;
   return <View testID={`note-card-${note.id}`} style={{ borderBottomWidth: 1, borderColor: colors.border, paddingVertical: 8 }}>
     <View style={[styles.row, expanded && styles.expandedRow]}>
-      {own || shared ? <Pressable testID={`note-open-${note.id}`} accessibilityRole="button" accessibilityLabel={shared ? `Ouvrir la discussion avec ${partnerName}` : `Modifier ta note : ${own ? note.excerpt : ''}${pending ? `, ${partnerName} demande le partage` : ''}`.replace('Modifier', scheduled ? 'Lire' : 'Modifier')} disabled={!online} accessibilityState={{ disabled: !online }} accessibilityHint={online ? undefined : 'Disponible en ligne'} onPress={open} style={[styles.body, expanded && styles.expandedBody]}>{identity}{details}</Pressable> : <View style={[styles.body, expanded && styles.expandedBody]}>{identity}{details}</View>}
+      {own || shared ? <Pressable testID={`note-open-${note.id}`} accessibilityRole="button" accessibilityLabel={shared ? `Ouvrir la discussion avec ${partnerName}` : `Modifier ta note : ${own ? note.excerpt : ''}${pending ? `, ${partnerName} demande le partage` : ''}`.replace('Modifier', scheduled ? 'Lire' : 'Modifier')} disabled={!online && !shared} accessibilityState={{ disabled: !online && !shared }} accessibilityHint={online || shared ? undefined : 'Disponible en ligne'} onPress={open} style={[styles.body, expanded && styles.expandedBody]}>{identity}{details}</Pressable> : <View style={[styles.body, expanded && styles.expandedBody]}>{identity}{details}</View>}
       <View style={[styles.action, expanded && styles.expandedAction]}>
-        {shared ? <Pressable accessibilityRole="button" accessibilityLabel="Ouvrir la discussion" onPress={open} disabled={!online} accessibilityState={{ disabled: !online }} style={[styles.request, expanded && styles.expandedRequest]}><Icon name="noteShared" slot={20} /></Pressable>
+        {shared ? <Pressable accessibilityRole="button" accessibilityLabel="Ouvrir la discussion" onPress={open} style={[styles.request, expanded && styles.expandedRequest]}><Icon name="noteShared" slot={20} /></Pressable>
           : own ? <Pressable testID={`note-share-${note.id}`} accessibilityRole="button" accessibilityLabel={scheduled ? 'Consulter la note programmée' : 'Partager ta note'} disabled={!online} accessibilityState={{ disabled: !online }} onPress={scheduled ? open : onShare} style={[styles.request, expanded && styles.expandedRequest]}><Icon name={scheduled ? 'noteScheduled' : 'noteShare'} slot={20} /><Copy variant="caption" style={{ color: online ? colors.primary : colors.muted }}>{scheduled ? 'Prévu' : 'Partager'}</Copy></Pressable>
             : pending ? <Copy testID={`note-pending-${note.id}`} variant="caption" style={{ color: colors.primary, textAlign: 'center' }}>Envoyée</Copy> : <Pressable testID={`note-request-${note.id}`} accessibilityRole="button" accessibilityLabel={`Demander le partage de la note de ${partnerName}`} accessibilityState={{ disabled: action.busy || !online, busy: action.busy }} disabled={action.busy || !online} accessibilityHint={online ? undefined : 'Disponible en ligne'} onPress={() => { if (!online) return; void action.run(note.id, (key) => requestShare(note.id, key)); }} style={[styles.request, expanded && styles.expandedRequest]}>
           {action.busy ? <ActivityIndicator color={colors.primary} /> : <Icon name="noteLock" slot={20} />}
@@ -46,7 +46,7 @@ export function NoteCard({ note, coupleId, partnerName, requestShare, online, on
         </Pressable>}
       </View>
     </View>
-    {!online && (own || !pending) && <Copy variant="caption" muted style={{ paddingLeft: 56 }}>{own && !scheduled && !shared ? 'Modification disponible en ligne' : 'Disponible en ligne'}</Copy>}
+    {!online && !shared && (own || !pending) && <Copy variant="caption" muted style={{ paddingLeft: 56 }}>{own && !scheduled ? 'Modification disponible en ligne' : 'Disponible en ligne'}</Copy>}
     <ErrorNotice error={shared || pending || isTemporaryFailure(action.error) ? null : action.error} />
   </View>;
 }

@@ -1,14 +1,18 @@
-import { authorNoteResponseSchema, noteContentSchema, noteExcerpt, type Bootstrap, type NoteCard } from '@unsaid/contracts';
+import { authorNoteResponseSchema, noteContentSchema, noteExcerpt, type Bootstrap, type NoteCard, type ChatMessage, type DiscussionResponse, type MessageResponse } from '@unsaid/contracts';
 import { ApiFailure, isTemporaryFailure } from '@/api/client';
 import type { SessionStore } from '@/auth/session-store';
-import type { OutboxStorage } from './storage';
+import type { OutboxStorage , DurableVoice, OutboxEntry } from './storage';
 import type { PendingNote } from './types';
+import { ChatOutbox, pendingMessage, type PendingMessage } from './chat-coordinator';
+import type { EncryptedVoiceAdapter } from './voice-adapter';
+export type { PendingMessage } from './chat-coordinator';
 
 export type OutboxScope = { accountId: string; coupleId: string; generation: number };
-type Snapshot = { pendingNotes: readonly PendingNote[]; ready: boolean; online: boolean; failure: string | null; scope: string };
+type Snapshot = { pendingMessages: readonly PendingMessage[]; pendingNotes: readonly PendingNote[]; ready: boolean; online: boolean; failure: string | null; scope: string };
 const scopeKey = (scope: OutboxScope | null) => scope ? `${scope.generation}:${scope.accountId}:${scope.coupleId}` : '';
 const impossible = 'Certains envois ne sont plus possibles. Les éléments concernés ont été supprimés de cet appareil.';
 const accessSuspended = 'Les envois sont suspendus. L’accès à votre espace doit être vérifié.';
+const localUnavailable = 'Le stockage sécurisé de cet appareil est indisponible. Libère de l’espace ou réessaie après avoir déverrouillé l’appareil.';
 function serverRetryDeadline(error: unknown, localNow: number): number {
   if (!(error instanceof ApiFailure) || !isTemporaryFailure(error) || !error.retryAt) return 0;
   const retry = Date.parse(error.retryAt);
@@ -24,13 +28,16 @@ type Dependencies = {
   clearBootstrap: (generation: number) => void;
   clearNotes: () => void;
   confirmed: (result: ReturnType<typeof authorNoteResponseSchema.parse>, scope: OutboxScope, isCurrent: () => boolean) => Promise<void>;
+  confirmedMessage?: (result: MessageResponse, scope: OutboxScope, isCurrent: () => boolean) => Promise<void>;
+  clearDiscussion?: (discussionId: string) => void;
+  voice?: EncryptedVoiceAdapter;
   uuid: () => string;
   now?: () => number;
 };
 
 /** One foreground coordinator. SQLite owns durability; this snapshot only presents it. */
 export class OutboxCoordinator {
-  private state: Snapshot = { pendingNotes: [], ready: false, online: false, failure: null, scope: '' };
+  private state: Snapshot = { pendingMessages: [], pendingNotes: [], ready: false, online: false, failure: null, scope: '' };
   private listeners = new Set<() => void>();
   private serial: Promise<unknown> = Promise.resolve();
   private draining = false;
@@ -45,7 +52,51 @@ export class OutboxCoordinator {
   private nextAttempt = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private now: () => number;
-  constructor(private deps: Dependencies) { this.now = deps.now ?? Date.now; }
+  private chat: ChatOutbox;
+  private hydrating = 0;
+  constructor(private deps: Dependencies) {
+    this.now = deps.now ?? Date.now;
+    this.chat = new ChatOutbox({ session: deps.session, storage: deps.storage, uuid: deps.uuid, now: this.now,
+      scope: () => this.scope(), revision: () => this.epoch, current: (scope, revision) => this.current(scope, revision),
+      exclusive: (work) => this.exclusive(work), reload: () => this.reload(),
+      queued: (entry) => this.publishQueuedMessage(entry), failure: () => this.publish({ failure: impossible }),
+      suspendedFailure: () => this.publish({ failure: accessSuspended }),
+      confirmed: deps.confirmedMessage, clearDiscussion: (discussionId) => {
+        this.publish({ pendingMessages: this.state.pendingMessages.filter((message) => message.discussionId !== discussionId) });
+        deps.clearDiscussion?.(discussionId);
+      }, voice: deps.voice,
+      denyCouple: (scope, revision) => this.denyCouple(scope, revision),
+      refreshBootstrap: async (scope) => {
+        const revision = this.epoch;
+        const value = await deps.session.request<Bootstrap>('/me/bootstrap'); this.assert(scope, revision);
+        await this.acceptBootstrap(value, scope.generation); this.assert(scope, revision);
+      },
+    });
+  }
+  private publishQueuedMessage(entry: OutboxEntry) {
+    const item = pendingMessage(entry); if (!item) return;
+    const previous = this.state.pendingMessages.filter((message) => message.operationId !== item.operationId);
+    this.publish({ pendingMessages: [...previous, item].sort((a, b) => a.localOrder - b.localOrder) });
+  }
+  enqueueText(discussionId: string, content: string, operationId?: string) { return this.chat.enqueue(discussionId, { kind: 'SEND_TEXT', content }, operationId); }
+  enqueueVoice(discussionId: string, voice: DurableVoice, operationId = voice.operationId) { return this.chat.enqueue(discussionId, { kind: 'SEND_VOICE', voice }, operationId); }
+  rememberDiscussion(response: DiscussionResponse, generation: number) { return this.chat.remember(response, generation); }
+  loadKnownDiscussion(discussionId: string) { return this.chat.load(discussionId); }
+  async listKnownDiscussions(coupleId: string, cursor?: string) {
+    const scope = this.scope(); const epoch = this.epoch;
+    if (!scope || scope.coupleId !== coupleId) throw new ApiFailure('STALE_SESSION');
+    const store = await this.deps.storage(); this.assert(scope, epoch);
+    const page = await store.listDiscussions(scope.accountId, coupleId, cursor, 20);
+    this.assert(scope, epoch);
+    return { ...page, items: page.items.filter(card => !!card.discussionId && this.chat.allows(card.discussionId)) };
+  }
+  allowsDiscussion(discussionId: string) { return this.chat.allows(discussionId); }
+  reconcileMessages(messages: readonly ChatMessage[], scope: OutboxScope) { return this.chat.reconcile(messages, scope); }
+  async handleDiscussionFailure(error: unknown, discussionId: string, expectedScope: OutboxScope | null, revision: number) {
+    if (!expectedScope || !this.current(expectedScope, revision) || !(error instanceof ApiFailure)) return;
+    if (['COUPLE_ACCESS_REVOKED', 'COUPLE_NOT_READY'].includes(error.code)) await this.denyCouple(expectedScope, revision);
+    else if (error.code === 'DISCUSSION_UNAVAILABLE') await this.chat.deny(discussionId, expectedScope, revision);
+  }
   snapshot = () => this.state;
   revision = () => this.epoch;
   allows(scope: OutboxScope, revision: number) { return this.current(scope, revision); }
@@ -69,28 +120,40 @@ export class OutboxCoordinator {
   private assert(scope: OutboxScope, epoch: number) { if (!this.current(scope, epoch)) throw new ApiFailure('STALE_SESSION'); }
   private async reload() {
     const scope = this.scope(); const epoch = this.epoch;
-    if (!scope) { this.publish({ pendingNotes: [], scope: '', ready: false }); return; }
+    if (!scope) { this.publish({ pendingMessages: [], pendingNotes: [], scope: '', ready: false }); return; }
     const store = await this.deps.storage();
     const entries = await store.list(scope.accountId, scope.coupleId);
     if (!this.current(scope, epoch)) return;
-    this.publish({ ready: true, scope: scopeKey(scope), pendingNotes: entries.filter((entry) => entry.content !== null && (entry.state === 'PENDING' || entry.state === 'SENDING')).map((entry) => ({
+    this.publish({ ready: this.hydrating === 0, scope: scopeKey(scope), pendingMessages: entries.filter(entry => !!entry.discussionId && this.chat.allows(entry.discussionId)).map(pendingMessage).filter((item): item is PendingMessage => item !== null), pendingNotes: entries.filter((entry) => entry.kind === 'CREATE_NOTE' && entry.content !== null && (entry.state === 'PENDING' || entry.state === 'SENDING')).map((entry) => ({
       operationId: entry.operationId, coupleId: entry.coupleId, content: entry.content!, excerpt: noteExcerpt(entry.content!), createdAt: entry.createdAt, state: entry.state as 'PENDING' | 'SENDING',
     })) });
   }
   async scopeChanged() {
     if (this.state.scope !== scopeKey(this.scope())) {
-      this.epoch++;
-      this.publish({ pendingNotes: [], ready: false, scope: scopeKey(this.scope()), ...(this.deps.session.snapshot().status !== 'signedIn' ? { failure: null } : {}) });
+      this.chat.stop(); this.epoch++;
+      this.publish({ pendingMessages: [], pendingNotes: [], ready: false, scope: scopeKey(this.scope()), ...(this.deps.session.snapshot().status !== 'signedIn' ? { failure: null } : {}) });
     }
-    try { await this.exclusive(() => this.reload()); }
-    catch { this.publish({ ready: false }); }
+    this.hydrating++; this.publish({ ready: false });
+    let recoveryFailed = false;
+    try { await this.chat.recoverCommitted(); }
+    catch { recoveryFailed = true; }
+    finally { this.hydrating--; }
+    try {
+      if (recoveryFailed) throw new Error();
+      await this.exclusive(() => this.reload());
+      if (this.state.failure === localUnavailable && this.state.ready) this.publish({ failure: null });
+    } catch { this.publish({ ready: false, failure: localUnavailable }); }
+    const current = this.scope();
+    if (current) void this.chat.cleanup(current.accountId).catch(() => undefined);
     this.wake();
   }
   setEnvironment(online: boolean, foreground: boolean) {
-    this.online = online; this.foreground = foreground;
+    const resumed = foreground && !this.foreground;
+    this.online = online; this.foreground = foreground; this.chat.environment(online, foreground);
     this.publish({ online });
     if (!foreground || !online) { clearTimeout(this.timer); this.timer = undefined; }
     else this.wake();
+    if (resumed && this.deps.voice?.listDurable) void this.scopeChanged();
   }
   async enqueueNote(content: string, operationId = this.deps.uuid()) {
     const parsed = noteContentSchema.parse(content);
@@ -128,6 +191,9 @@ export class OutboxCoordinator {
       if (!next?.self?.id || !Number.isSafeInteger(next.version)) throw new ApiFailure('INVALID_RESPONSE');
       await this.deps.session.identify(next.self.id, generation);
       if (!active()) throw new ApiFailure('STALE_SESSION');
+      // A READY request begun before a canonical refusal must not clear its
+      // durable invalidation and re-enable the old relationship after restart.
+      if (next.couple && this.blockedCouples.has(`${next.self.id}:${next.couple.id}`)) throw new ApiFailure('STALE_SESSION');
       const previous = this.deps.getBootstrap(generation);
       if (previous && previous.self.id === next.self.id && previous.version > next.version) return previous;
       const coupleId = next.gate === 'READY' && next.couple?.status === 'ACTIVE' ? next.couple.id : null;
@@ -136,7 +202,7 @@ export class OutboxCoordinator {
       // business-state change. Include the session generation and account data.
       const persistenceKey = JSON.stringify([generation, { ...next, serverNow: undefined }]);
       const alreadyPersisted = this.persistedBootstrap === persistenceKey;
-      if (previous?.couple?.id && previous.couple.id !== coupleId) { this.epoch++; this.deps.clearNotes(); }
+      if (previous?.couple?.id && previous.couple.id !== coupleId) { this.chat.stop(); this.epoch++; this.deps.clearNotes(); }
       try {
         if (!alreadyPersisted) {
           this.persistedBootstrap = null;
@@ -148,11 +214,11 @@ export class OutboxCoordinator {
             await store.clearBootstrap(next.self.id);
             if (!active()) throw new ApiFailure('STALE_SESSION');
           }
-          const entries = await store.list(next.self.id);
-          const obsolete = [...new Set(entries.filter((entry) => entry.coupleId !== coupleId).map((entry) => entry.coupleId))];
+          const obsolete = (await store.listCoupleIds(next.self.id)).filter((id) => id !== coupleId);
           for (const id of obsolete) {
             if (!active()) throw new ApiFailure('STALE_SESSION');
-            await store.purgeCouple(next.self.id, id);
+            try { await store.purgeCouple(next.self.id, id); }
+            finally { await this.chat.purgeFiles({ accountId: next.self.id, coupleId: id }); }
           }
           if (!active()) throw new ApiFailure('STALE_SESSION');
           if (obsolete.length) this.publish({ failure: impossible });
@@ -180,7 +246,20 @@ export class OutboxCoordinator {
   }
   async pendingCount(accountId: string) {
     const entries = await (await this.deps.storage()).list(accountId);
-    return entries.filter((entry) => entry.state === 'PENDING' || entry.state === 'SENDING').length;
+    const operations = new Set(entries.filter((entry) => entry.state === 'PENDING' || entry.state === 'SENDING').map(entry => entry.operationId));
+    if (this.deps.voice?.listDurable) for (const voice of await this.deps.voice.listDurable({ accountId })) {
+      if (voice.accountId !== accountId) throw new ApiFailure('INVALID_RESPONSE');
+      const entry = entries.find(item => item.operationId === voice.operationId);
+      if (!entry || entry.state === 'PENDING' || entry.state === 'SENDING') operations.add(voice.operationId);
+    }
+    return operations.size;
+  }
+  async operationState(operationId: string) {
+    const scope = this.scope(); const revision = this.epoch;
+    if (!scope) throw new ApiFailure('STALE_SESSION');
+    const entries = await (await this.deps.storage()).list(scope.accountId, scope.coupleId);
+    this.assert(scope, revision);
+    return entries.find(entry => entry.operationId === operationId)?.state;
   }
   /** Covers normal polling too, including when there is no queued operation. */
   async handleBootstrapFailure(error: unknown, generation: number, expectedScope: OutboxScope | null, revision: number) {
@@ -190,17 +269,19 @@ export class OutboxCoordinator {
   }
   private async denyCouple(scope: OutboxScope, epoch: number) {
     if (!this.sameSession(scope, epoch)) return;
+    this.chat.stop();
     const deniedEpoch = ++this.epoch;
     this.persistedBootstrap = null;
     this.blockedCouples.add(`${scope.accountId}:${scope.coupleId}`);
     this.deps.clearNotes(); this.deps.clearBootstrap(scope.generation);
-    this.publish({ pendingNotes: [], ready: false, scope: '' });
+    this.publish({ pendingMessages: [], pendingNotes: [], ready: false, scope: '' });
     try {
       await this.exclusive(async () => {
         if (!this.sameSession(scope, deniedEpoch)) return;
         const store = await this.deps.storage();
         if (!this.sameSession(scope, deniedEpoch)) return;
-        await store.purgeCouple(scope.accountId, scope.coupleId);
+        try { await store.purgeCouple(scope.accountId, scope.coupleId); }
+        finally { await this.chat.purgeFiles({ accountId: scope.accountId, coupleId: scope.coupleId }); }
         if (!this.sameSession(scope, deniedEpoch)) return;
         await store.clearBootstrap(scope.accountId);
       });
@@ -208,14 +289,18 @@ export class OutboxCoordinator {
     } catch { if (this.sameSession(scope, deniedEpoch)) this.publish({ failure: accessSuspended }); }
   }
   /** Invalidates in-flight callbacks before waiting for any native storage write. */
-  async purgeAccount(accountId: string) {
-    this.paused = true; this.epoch++;
+  async purgeAccount(accountId: string, beforePurge?: () => Promise<void>) {
+    this.paused = true; this.chat.stop(); this.epoch++;
     this.persistedBootstrap = null;
     clearTimeout(this.timer); this.timer = undefined;
-    this.publish({ pendingNotes: [], ready: false, scope: '' }); this.deps.clearNotes();
-    await this.exclusive(async () => { await (await this.deps.storage()).purgeAccount(accountId); });
+    this.publish({ pendingMessages: [], pendingNotes: [], ready: false, scope: '' }); this.deps.clearNotes();
+    await beforePurge?.();
+    await this.exclusive(async () => {
+      try { await (await this.deps.storage()).purgeAccount(accountId); }
+      finally { await this.chat.purgeFiles({ accountId }); }
+    });
   }
-  resume() { this.paused = false; void this.scopeChanged(); }
+  resume() { this.paused = false; this.chat.resume(); void this.scopeChanged(); }
   async reconcileCards(cards: readonly NoteCard[], scope: OutboxScope) {
     const epoch = this.epoch;
     await this.exclusive(async () => {
@@ -230,6 +315,7 @@ export class OutboxCoordinator {
     });
   }
   private wake() {
+    this.chat.wake();
     if (this.draining || this.timer || !this.online || !this.foreground || !this.scope() || this.suspendedGeneration === this.scope()?.generation) return;
     const delay = Math.max(0, this.nextAttempt - this.now());
     this.timer = setTimeout(() => {
@@ -249,7 +335,7 @@ export class OutboxCoordinator {
       if (!scope) return;
       const store = await this.deps.storage();
       let entries = await store.list(scope.accountId, scope.coupleId);
-      if (!entries.some((entry) => entry.state === 'PENDING' || entry.state === 'SENDING')) return;
+      if (!entries.some((entry) => entry.kind === 'CREATE_NOTE' && (entry.state === 'PENDING' || entry.state === 'SENDING'))) return;
       // Refresh (if needed), then obtain current membership before any replay.
       const bootstrap = await this.deps.session.request<Bootstrap>('/me/bootstrap');
       this.assert(scope, epoch);
@@ -258,7 +344,7 @@ export class OutboxCoordinator {
       scope = this.scope()!;
       entries = await store.list(scope.accountId, scope.coupleId);
       for (const entry of entries) {
-        if (!entry.content || !['PENDING', 'SENDING'].includes(entry.state)) continue;
+        if (entry.kind !== 'CREATE_NOTE' || !entry.content || !['PENDING', 'SENDING'].includes(entry.state)) continue;
         this.assert(scope, epoch);
         if (!this.online || !this.foreground) { retry = true; break; }
         await this.exclusive(async () => { this.assert(scope!, epoch); await store.markSending(entry.operationId); await this.reload(); });

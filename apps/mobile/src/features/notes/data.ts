@@ -3,7 +3,7 @@ import type { NoteCard, NotesPage } from '@unsaid/contracts';
 
 /** Removing a query alone leaves its last value in a mounted observer. */
 export function clearPrivateNoteQueries(client: QueryClient) {
-  for (const prefix of ['notes', 'discussion']) {
+  for (const prefix of ['notes', 'discussion', 'messages', 'known-discussions']) {
     void client.cancelQueries({ queryKey: [prefix] });
     for (const query of client.getQueryCache().findAll({ queryKey: [prefix] })) {
       query.setState({ data: undefined, dataUpdatedAt: 0, error: null, status: 'pending', fetchStatus: 'idle' });
@@ -14,6 +14,12 @@ export function clearPrivateNoteQueries(client: QueryClient) {
 
 export type NotesData = InfiniteData<NotesPage>;
 export const notesKey = (generation: number, coupleId: string) => ['notes', generation, coupleId] as const;
+/** A canonical thread denial also removes its origin-note excerpt from lists. */
+export function filterDiscussionCards(data: NotesData, allows: (discussionId: string) => boolean): NotesData {
+  return { ...data, pages: data.pages.map(page => ({ ...page,
+    items: page.items.filter(note => !note.discussionId || allows(note.discussionId)),
+  })) };
+}
 const versionOf = (data: NotesData) => Math.max(0, ...data.pages.map((page) => page.version));
 const newestRead = (data: NotesData) => data.pages.reduce((latest, page) => page.serverNow > latest ? page.serverNow : latest, '');
 

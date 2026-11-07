@@ -45,6 +45,20 @@ test('an in-flight socket refresh cannot authenticate after logout', async () =>
   expect(await pending).toMatchObject({ code: 'STALE_SESSION' });
   expect(store.snapshot().status).toBe('signedOut');
 });
+
+test('a rejected media token rotates once across concurrent range restarts, never a newer token already accepted', async () => {
+  const waiting = deferred<RefreshResponse>();
+  const send = jest.fn().mockReturnValue(waiting.promise);
+  const { store, value } = setup(send); await store.accept(tokens);
+  const first = store.realtimeCredential(0, tokens.accessToken);
+  const second = store.realtimeCredential(0, tokens.accessToken);
+  const rotated = { ...tokens, accessToken: 'B'.repeat(43), refreshToken: 'S'.repeat(43) };
+  waiting.resolve(rotated);
+  expect(await first).toBe(rotated.accessToken); expect(await second).toBe(rotated.accessToken);
+  expect(await store.realtimeCredential(0, tokens.accessToken)).toBe(rotated.accessToken);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(value()).not.toContain(rotated.accessToken);
+});
 test('does not open a session when secure storage rejects the write', async () => {
   const { store, storage } = setup(jest.fn());
   jest.mocked(storage.set).mockRejectedValue(new Error('native failure'));

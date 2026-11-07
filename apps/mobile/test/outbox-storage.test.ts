@@ -175,8 +175,94 @@ describe('durable outbox SQL (real SQLite, native cipher tested separately)', ()
   });
 
   it('refuses a schema newer than this application without overwriting it', async () => {
-    f.database.exec('PRAGMA user_version=2');
+    f.database.exec('PRAGMA user_version=3');
     await expect(f.storage.enqueue(input())).rejects.toMatchObject({ code: 'STORAGE_UNAVAILABLE' });
+    expect(f.database.prepare('PRAGMA user_version').get()).toMatchObject({ user_version: 3 });
+  });
+});
+
+const discussionId = '77777777-7777-4777-8777-777777777777';
+const noteId = '88888888-8888-4888-8888-888888888888';
+function knownDiscussion(id = discussionId) {
+  return { coupleId, version: 2, serverNow: createdAt, discussion: { id, noteId, createdAt, openedAt: createdAt,
+    state: 'OPEN' as const, lastSequence: '0', note: { id: noteId, ownership: 'AUTHOR' as const, operationId: operationId(90),
+      visibility: 'SHARED' as const, version: 1, createdAt, updatedAt: createdAt, revealAt: createdAt, discussionId: id,
+      shareRequest: null, excerpt: 'Shared', content: 'Shared' } } };
+}
+const voice = (operation = operationId(1)) => ({ operationId: operation, accountId, coupleId, discussionId, token: 'a'.repeat(64),
+  mime: 'audio/ogg' as const, codec: 'opus' as const, channels: 1 as const, byteSize: 4, durationMs: 100,
+  sha256: 'b'.repeat(64), chunks: [{ index: 0, byteSize: 4, sha256: 'b'.repeat(64) }] });
+
+describe('chat migration and encrypted-file lifecycle SQL (real SQLite, native audio mocked separately)', () => {
+  let f: ReturnType<typeof fixture>;
+  beforeEach(() => { f = fixture(); });
+  afterEach(() => { f.database.close(); });
+  it('migrates the existing v1 file transactionally, preserving original note UUID/order and finalized receipts', async () => {
+    f.database.exec(`CREATE TABLE outbox(localOrder INTEGER PRIMARY KEY AUTOINCREMENT,operationId TEXT UNIQUE,accountId TEXT,coupleId TEXT,kind TEXT,content TEXT,createdAt TEXT,updatedAt TEXT,lastAttemptAt TEXT,state TEXT,attempts INTEGER,lastError TEXT);
+      CREATE TABLE bootstrap(accountId TEXT PRIMARY KEY,coupleId TEXT,version INTEGER,payload TEXT);PRAGMA user_version=1;`);
+    f.database.prepare('INSERT INTO outbox VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(41,operationId(1),accountId,coupleId,'CREATE_NOTE','Durable before update',createdAt,createdAt,null,'PENDING',2,null);
+    f.database.prepare('INSERT INTO outbox VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(42,operationId(2),accountId,coupleId,'CREATE_NOTE',null,createdAt,createdAt,null,'ACKNOWLEDGED',1,null);
+    await f.storage.initialize();
     expect(f.database.prepare('PRAGMA user_version').get()).toMatchObject({ user_version: 2 });
+    expect(await f.storage.list(accountId)).toEqual([expect.objectContaining({ operationId: operationId(1), localOrder: 41, content: 'Durable before update', attempts: 2 }),expect.objectContaining({ operationId: operationId(2),localOrder: 42,state: 'ACKNOWLEDGED',content: null })]);
+    expect((await f.storage.enqueue(input(3))).localOrder).toBe(43);
+    await expect(f.storage.enqueue(input(2))).rejects.toMatchObject({ code: 'STORAGE_FINALIZED' });
+  });
+  it('requires the exact previously consulted discussion and preserves a voice-before-text local order', async () => {
+    await expect(f.storage.enqueueMessage({ ...input(),discussionId,kind: 'SEND_TEXT' })).rejects.toMatchObject({ code: 'STORAGE_FINALIZED' });
+    await f.storage.saveDiscussion(accountId,knownDiscussion());
+    const audio=await f.storage.enqueueMessage({ ...input(),discussionId,kind: 'SEND_VOICE',voice: voice() });
+    const text=await f.storage.enqueueMessage({ ...input(2),discussionId,kind: 'SEND_TEXT' });
+    expect(audio.localOrder).toBeLessThan(text.localOrder);
+    await expect(f.storage.enqueue(input(2))).rejects.toMatchObject({code:'STORAGE_CONFLICT'});
+    expect(audio.content).toBeNull();
+    expect(JSON.parse(audio.voiceJson!)).toEqual(voice());
+    await expect(f.storage.enqueueMessage({ ...input(),discussionId,kind: 'SEND_TEXT' })).rejects.toMatchObject({ code: 'STORAGE_CONFLICT' });
+    await expect(f.storage.enqueueMessage({ ...input(3),discussionId,kind: 'SEND_VOICE',voice: voice(operationId(4)) })).rejects.toMatchObject({ code: 'STORAGE_INVALID_INPUT' });
+  });
+  it('retains a separate cleanup token atomically with ACK, and never puts accepted audio back in pending', async () => {
+    await f.storage.saveDiscussion(accountId,knownDiscussion());
+    await f.storage.enqueueMessage({ ...input(),discussionId,kind: 'SEND_VOICE',voice: voice() });
+    await f.storage.acknowledge(operationId(1)); await f.storage.markPending(operationId(1),'NETWORK_UNAVAILABLE');
+    expect((await f.storage.list(accountId))[0]).toMatchObject({ state: 'ACKNOWLEDGED',content: null,voiceJson: null });
+    expect(await f.storage.listVoiceCleanup(accountId)).toEqual([{ operationId: operationId(1),accountId,coupleId,discussionId,token: voice().token }]);
+    await f.storage.acknowledge(operationId(1));
+    expect(await f.storage.listVoiceCleanup(accountId)).toHaveLength(1);
+    await f.storage.finishVoiceCleanup(operationId(1)); expect(await f.storage.listVoiceCleanup(accountId)).toEqual([]);
+  });
+  it('purges only a denied discussion and prevents a late authorized-looking response from restoring it', async () => {
+    const otherId='99999999-9999-4999-8999-999999999999';
+    await f.storage.saveDiscussion(accountId,knownDiscussion()); await f.storage.saveDiscussion(accountId,knownDiscussion(otherId));
+    await f.storage.enqueueMessage({ ...input(),discussionId,kind: 'SEND_TEXT' });
+    await f.storage.enqueueMessage({ ...input(2),discussionId:otherId,kind:'SEND_TEXT' });
+    await f.storage.purgeDiscussion(accountId,coupleId,discussionId);
+    await f.storage.saveDiscussion(accountId,knownDiscussion());
+    expect(await f.storage.loadDiscussion(accountId,coupleId,discussionId)).toBeNull();
+    expect((await f.storage.loadDiscussion(accountId,coupleId,otherId))?.discussion.id).toBe(otherId);
+    expect((await f.storage.list(accountId)).map(entry=>entry.operationId)).toEqual([operationId(2)]);
+  });
+  it('keeps per-discussion invalidation outside a failed SQLite purge, even after fresh bootstrap', async () => {
+    const denied=new Set<string>();
+    const protection={ invalidate:async()=>undefined,isInvalidated:async()=>false,validate:async()=>undefined,
+      invalidateDiscussion:async(_account:string,id:string)=>{denied.add(id);},isDiscussionInvalidated:async(_account:string,id:string)=>denied.has(id) };
+    const storage=new SqliteOutboxStorage(async()=>f.adapter,()=>createdAt,protection);
+    await storage.saveDiscussion(accountId,knownDiscussion());
+    await storage.enqueueMessage({...input(),discussionId,kind:'SEND_TEXT'});f.fail('COMMIT');
+    await expect(storage.purgeDiscussion(accountId,coupleId,discussionId)).rejects.toMatchObject({code:'STORAGE_FULL'});
+    await storage.saveBootstrap(bootstrap);
+    expect(await storage.loadDiscussion(accountId,coupleId,discussionId)).toBeNull();
+    const restarted=new SqliteOutboxStorage(async()=>f.adapter,()=>createdAt,protection);
+    expect(await restarted.list(accountId)).toEqual([]);
+    expect(await restarted.list(accountId,coupleId)).toEqual([]);
+    // The failed commit really retained the encrypted row; the independent
+    // tombstone prevents both UI hydration and replay from exposing it.
+    expect(f.database.prepare('SELECT content FROM outbox').get()).toMatchObject({content:input().content});
+  });
+  it('finds obsolete links even when only a consulted cache remains and its queue is empty', async () => {
+    await f.storage.saveDiscussion(accountId,knownDiscussion());
+    expect(await f.storage.list(accountId)).toEqual([]);
+    expect(await f.storage.listCoupleIds(accountId)).toEqual([coupleId]);
+    await f.storage.purgeCouple(accountId,coupleId);
+    expect(await f.storage.loadDiscussion(accountId,coupleId,discussionId)).toBeNull();
   });
 });

@@ -29,3 +29,14 @@ Exportés le 2 novembre 2026 depuis les instances du parcours et les variantes d
 Exports originaux du 2 novembre 2026, centrés par `Icon` dans leurs slots et sans redimensionnement du dessin. Les icônes existantes Retour, Fermer, message et cadenas sont réutilisées dans leurs slots identiques.
 
 Dans le panneau de partage sombre, les exports monochromes reçoivent une teinte de rendu issue des rôles existants : `text` pour envoi, calendrier, navigation et fermeture ; `primary` pour l’horloge ; `muted` pour la petite flèche horaire. Le mode clair garde les couleurs Figma, et les boutons blancs `IconButton` gardent leurs icônes non teintées. Les fichiers SVG, leurs tracés et leurs dimensions restent inchangés. Ces exports contenant des couleurs fixes, sans `var()`, `svgVariables` ne peut pas les adapter : `expo-image` applique `tintColor` (rendu rasterisé sur iOS, aux dimensions d’origine), conformément à la [documentation Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/image/#svgvariables).
+
+## Discussions texte et vocal — V3
+
+| Fichier | Instance Figma | Dimensions racine | Contrôle |
+| --- | --- | --- | --- |
+| `icon-chat-send.svg` | `303:1227`, flèche du composeur texte | 15,125 × 15,125 | Bouton 48 × 48 |
+| `icon-chat-mic.svg` | `303:2306`, maintien du microphone | 14,6667 × 14,6667 | Bouton 48 × 48 |
+| `icon-chat-play.svg` | `303:2363`, lecture du vocal | 14,6667 × 14,6667 | Bouton 48 × 48 |
+| `icon-chat-stop.svg` | `303:2364`, arrêt de lecture | 21,8333 × 21,8333 | Bouton 48 × 48 |
+
+Exports originaux du 7 novembre 2026. Les composants Code Connect web ne sont pas des composants de ce projet React Native. Les fichiers restent inchangés ; les couleurs de rendu suivent les rôles `onPrimary`/`text` selon le contrôle. L’horloge d’attente est le même asset Lucide déjà utilisé pour les notes, sans libellé visible. La forme d’onde interactive est construite avec les barres du nœud `303:2365` ; elle n’est pas une capture d’écran utilisée comme interface.

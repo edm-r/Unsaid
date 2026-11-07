@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { AppProvider, useAuth, type PendingChallenge } from '../src/auth/provider';
 import type { RefreshResponse } from '@unsaid/contracts';
 import { ApiFailure } from '../src/api/client';
+jest.mock('../src/features/discussions/voice-native', () => ({ readVoiceRangeAsync: jest.fn(), removeVoiceAsync: jest.fn(async () => undefined), purgeVoiceScopeAsync: jest.fn(async () => undefined) }));
 
 const mockTransport = jest.fn();
 jest.mock('../src/api/client', () => ({ ...jest.requireActual('../src/api/client'), createTransport: () => (...args: unknown[]) => mockTransport(...args) }));

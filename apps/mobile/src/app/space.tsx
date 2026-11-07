@@ -14,20 +14,26 @@ import { NoteCard, PendingNoteCard } from '@/features/notes/note-card';
 import { useOutbox } from '@/features/outbox/provider';
 import { useNoteService, useNotes } from '@/features/notes/queries';
 import { ShareSheet } from '@/features/notes/share-sheet';
+import { useKnownDiscussions } from '@/features/discussions/known';
+import { withKnownDiscussions } from '@/features/discussions/data';
 import { fontFamily, useUnsaidTheme } from '@/theme';
 
 function NotesSpace({ coupleId, givenName, receivedName }: { coupleId: string; givenName: string; receivedName: string }) {
+  const { outbox: coordinator } = useAuth();
   const query = useNotes(coupleId);
   const service = useNoteService(coupleId);
   const bootstrap = useBootstrap();
   const outbox = useOutbox();
+  const cachedFallback = !outbox.online || isTemporaryFailure(query.error);
+  const known = useKnownDiscussions(coupleId, cachedFallback);
   const { colors } = useUnsaidTheme();
   const { fontScale } = useWindowDimensions();
   // Initials are profile symbols; their full names remain available in the
   // profile. Grow the circles with the text instead of clipping fixed badges.
   const avatarScale = Math.max(1, Math.min(fontScale, 1.5));
   const avatarSize = 36 * avatarScale;
-  const serverCards = noteCards(query.data);
+  const serverCards = withKnownDiscussions(noteCards(query.data), cachedFallback ? known.data?.pages.flatMap(page => page.items) ?? [] : [])
+    .filter(note => !note.discussionId || coordinator.allowsDiscussion(note.discussionId));
   const accepted = new Set(serverCards.filter(note => note.ownership === 'AUTHOR').map(note => note.operationId));
   const cards = [
     ...outbox.pendingNotes.filter(note => !accepted.has(note.operationId)).map(note => ({ kind: 'local' as const, note })),
@@ -59,7 +65,9 @@ function NotesSpace({ coupleId, givenName, receivedName }: { coupleId: string; g
   const errors = [...new Map([bootstrap.error, query.error].filter(error => !!error && !isTemporaryFailure(error)).map(error => [errorMessage(error), error])).values()];
   const refresh = async () => {
     setRefreshing(true);
-    try { await Promise.allSettled([bootstrap.refetch({ cancelRefetch: false }), query.refetch({ cancelRefetch: false })]); }
+    try { await Promise.allSettled(outbox.online
+      ? [bootstrap.refetch({ cancelRefetch: false }), query.refetch({ cancelRefetch: false }), ...(cachedFallback ? [known.refetch({ cancelRefetch: false })] : [])]
+      : [known.refetch({ cancelRefetch: false })]); }
     finally { setRefreshing(false); }
   };
   return <NotesFrame>
@@ -71,10 +79,11 @@ function NotesSpace({ coupleId, givenName, receivedName }: { coupleId: string; g
     </View>
     <FlatList testID="notes-list" data={cards} keyExtractor={(item) => item.kind === 'local' ? `local:${item.note.operationId}` : `server:${item.note.id}`} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: 12, paddingBottom: 112 }}
       refreshing={refreshing} onRefresh={() => { void refresh(); }}
-      onEndReached={() => { if (query.hasNextPage && !query.isFetching) void query.fetchNextPage({ cancelRefetch: false }); }} onEndReachedThreshold={0.3}
+      onEndReached={() => { if (cachedFallback) { if (known.hasNextPage && !known.isFetching) void known.fetchNextPage({ cancelRefetch: false }); } else if (query.hasNextPage && !query.isFetching) void query.fetchNextPage({ cancelRefetch: false }); }} onEndReachedThreshold={0.3}
       ListHeaderComponent={<View style={{ gap: 20, marginBottom: 20 }}><View style={{ gap: 8 }}><Copy variant="h1">{'Des mots\npour vous deux.'}</Copy><Copy variant="small" muted>Tout ne se dit pas tout de suite.</Copy></View>{outbox.failure && <Copy variant="small" accessibilityRole="alert" style={{ color: colors.error }}>{outbox.failure}</Copy>}{errors.length > 0 && <View style={{ gap: 8 }}>{errors.map(error => <ErrorNotice key={errorMessage(error)} error={error} />)}<Button label="Actualiser l’espace" compact plain onPress={() => { void refresh(); }} busy={refreshing} /></View>}</View>}
       ListEmptyComponent={query.isPending && outbox.online ? <ActivityIndicator accessibilityLabel="Chargement des notes" color={colors.primary} /> : undefined}
-      ListFooterComponent={query.hasNextPage ? <Button label="Afficher les notes précédentes" compact plain busy={query.isFetchingNextPage} disabled={query.isFetching && !query.isFetchingNextPage} onPress={() => { void query.fetchNextPage({ cancelRefetch: false }); }} /> : undefined}
+      ListFooterComponent={cachedFallback ? known.hasNextPage ? <Button label="Afficher les discussions précédentes" compact plain busy={known.isFetchingNextPage} disabled={known.isFetching && !known.isFetchingNextPage} onPress={() => { void known.fetchNextPage({ cancelRefetch: false }); }} /> : undefined
+        : query.hasNextPage ? <Button label="Afficher les notes précédentes" compact plain busy={query.isFetchingNextPage} disabled={query.isFetching && !query.isFetchingNextPage} onPress={() => { void query.fetchNextPage({ cancelRefetch: false }); }} /> : undefined}
       renderItem={({ item }) => item.kind === 'local' ? <PendingNoteCard note={item.note} /> : <NoteCard note={item.note} coupleId={coupleId} partnerName={givenName} online={outbox.online} requestShare={service.requestShare} onShare={() => { if (item.note.ownership === 'AUTHOR' && item.note.visibility === 'PRIVATE') setSharing(item.note); }} />}
     />
     <NoteFab label="Écrire une note" icon="notePlus" onPress={() => router.push({ pathname: '/note', params: { coupleId } })} />

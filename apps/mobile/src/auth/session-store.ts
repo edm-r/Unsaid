@@ -152,11 +152,11 @@ export class SessionStore {
       throw error;
     }
   }
-  /** Short-lived socket handshake credential, scoped to the mounted session. */
-  async realtimeCredential(generation: number): Promise<string> {
+  /** Short-lived socket/media credential, scoped to the mounted session. */
+  async realtimeCredential(generation: number, rejectedToken?: string): Promise<string> {
     this.assertCurrent(generation);
     if (this.current.status !== 'signedIn') throw new ApiFailure('STALE_SESSION');
-    if (!this.access || this.access.expiresAt <= this.now() + 5_000) await this.refresh();
+    if (!this.access || this.access.expiresAt <= this.now() + 5_000 || (rejectedToken !== undefined && this.access.token === rejectedToken)) await this.refresh();
     this.assertCurrent(generation);
     if (this.current.status !== 'signedIn' || !this.access) throw new ApiFailure('STALE_SESSION');
     return this.access.token;

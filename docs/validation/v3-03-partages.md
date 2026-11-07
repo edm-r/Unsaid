@@ -1,6 +1,6 @@
 # Validation V3 — parcours 03 : partage immédiat et programmé
 
-Branche `codex/v3-03-partages`, issue de `origin/v3/base` à `4d734071bcd5739cd3054ceacbbcaf6a5f36efbc`, après fusion et vérification des deux builds du parcours 02. **Validation en cours : aucune fusion de ce parcours n’est encore déclarée.**
+Branche `codex/v3-03-partages`, issue de `origin/v3/base` à `4d734071bcd5739cd3054ceacbbcaf6a5f36efbc`, après fusion et vérification des deux builds du parcours 02. **Livré le 7 novembre 2026 par la [PR #16](https://github.com/edm-r/Unsaid/pull/16), au commit `9fa4cbd37a3e966bdcf27a22fbb753c3628aef32`.** Les sections datées ci-dessous conservent les résultats intermédiaires et leurs limites ; elles ne remplacent pas le bilan final.
 
 Le périmètre et les contrats sont décrits dans `docs/api/journey-03.md`. Références Figma V3 consultées : panneaux `247:924`, `248:383`, `248:617`, `247:957`, variantes de carte `245:427`, `245:442`, `245:457`, `245:473`, `245:515`, `245:530`, discussion initiale `303:1164`. Les composants, espacements, typographies et SVG locaux proviennent de ces nœuds ; les captures servent de référence de contrôle.
 
@@ -43,3 +43,37 @@ Les nouveaux partages immédiats ont réussi dans les deux sens, sans actualisat
 La révocation d’une session avec discussion montée a retiré le contenu sur chaque plateforme ; il reste absent après redémarrage déconnecté. La reconnexion iOS automatisée a un checkpoint de consommation unique du code. Sur Android, l’automate s’est arrêté avant toute injection ; le propriétaire a confirmé avoir saisi le code et touché « Continuer » lui-même. La consommation serveur et la réouverture à froid ont été vérifiées. Ce succès manuel ne transforme pas la tentative automatique interrompue en succès.
 
 La revue des captures a relevé un écart de copie dans la discussion : la date complète apparaît pour le jour courant, alors que Figma `303:1164` indique « Aujourd’hui ». Le correctif doit être compilé et validé avant fusion. Les nouvelles notes destinées aux programmations réciproques sont encore privées : aucune demande ni programmation n’a été envoyée. Restent donc à réaliser sur le candidat corrigé les contrôles natifs, les deux demandes avant/après programmation, l’observation des échéances et la récupération après panne API. La PR #16 reste en attente de ces preuves et du lanceur après fusion.
+
+## Livraison du 7 novembre 2026 — candidat `9fa4cbd`
+
+Le correctif du repère « Aujourd’hui » a passé une revue indépendante, le lint, le typage et 452 contrôles locaux sous Node 22 et pnpm 10.34.9 : 74 Node, 24 Python, 140 API et 214 mobile. Les 69 intégrations isolées sur AWS ont réussi sur cette même révision, déployée sur l’API et le worker de staging. Les vérifications serveur n’ont utilisé aucun conteneur backend local.
+
+Les deux compilations natives complètes ont été lancées en parallèle depuis des checkouts Git indépendants. Leurs processus ont réellement terminé avec sortie0 ; les inspections, rapports originaux et preuves de consolidation sont conservés hors Git. Le projet est `@edmr/unsaid`, avec les identifiants natifs et la signature Android historiques. Il ne s’agit pas de builds cloud.
+
+| Livrable | Exécutant réel | Profil | SHA-256 |
+| --- | --- | --- | --- |
+| APK universel, versionCode48, quatre ABI | EAS local sur EC2 | `preview` | `7193c271e2549900e227a573e451c32174aae6f81eae06d942b93e6f1722ed6a` |
+| App iOS Simulator arm64 | EAS local sur le Mac | `preview` | `3f1508165a1da515b17f5f28e8b527da41baee6be2b82bc27b84ef99f2f92354` |
+
+Les installations ont conservé les données de l’app. Les contrôles ont couvert les annulations, le Retour système Android, les thèmes, la grande police et l’accès au bas du calendrier ; les réglages ont été restaurés. Les coupures radio Android et l’indisponibilité réelle de l’API sur iOS ont confirmé les refus de partage en ligne, sans révélation différée de la note de contrôle après restauration. L’absence d’icône en attente n’est pas présentée comme une inspection de la base SQLCipher.
+
+La révocation a retiré une discussion montée sur les deux plateformes, puis son contenu est resté absent après redémarrage déconnecté. Les reconnexions réelles et les checkpoints canoniques confirment une consommation unique du code et une session active par compte. Les tentatives automatiques initiales échouées restent conservées : ciblage de saisie iOS, reprise d’une demande persistée avant tout nouvel envoi, et attente Android trop courte pendant le compte à rebours. Les récupérations ont contrôlé le champ avec six chiffres fictifs, sans les soumettre, avant l’injection privée du code réel. Android a utilisé explicitement « Renvoyer un code » ; son audit de confidentialité initial est référencé sans être présenté comme un nouvel audit. Aucun code réel n’a été enregistré dans les captures, rapports ou journaux de test.
+
+De nouvelles notes ont validé les partages immédiats dans les deux sens, avec partenaire en attente avant l’unique confirmation auteur, lecture sans actualisation ni redémarrage et texte exact. « Aujourd’hui » a été vérifié dans les discussions natives. Les reprises à froid ont réussi sur les deux rôles ; chaque note conserve une seule discussion et un seul reçu de partage.
+
+Les programmations réciproques ont ensuite été sélectionnées et confirmées dans l’interface native, après rendu du scénario et contrôle par le vrai parseur JVM de Maestro. La demande Android a précédé la programmation iOS ; la demande iOS a suivi la programmation Android. Avant les échéances, les deux demandes restaient en attente, les textes étaient masqués côté partenaire et les auteurs retrouvaient leur note figée après redémarrage.
+
+| Cas | Échéance serveur UTC | Heure Europe/Paris | Résultat |
+| --- | --- | --- | --- |
+| H, auteur iOS, demande Android antérieure | 7 novembre, 10:54 | 11:54 | Révélation unique, demande résolue, lecture Android et reprises à froid sur les deux rôles |
+| I, auteur Android, demande iOS postérieure | 7 novembre, 11:04 | 12:04 | API inaccessible autour de l’échéance, restauration puis ouverture iOS sans geste, lecture et reprises à froid sur les deux rôles |
+
+Pour H, le suivi continu a démarré trop tard et reste `REFUSED / BASELINE_ALREADY_OPEN`. Le bilan fonctionnel croise la carte fermée observée avant l’échéance, l’état serveur encore programmé à 10:53:08, la carte ouverte et active constatée à partir de 10:54:04 sans geste intermédiaire, l’événement unique terminé à 10:54:00.088 et les lectures réelles. La revue indépendante a accepté ces preuves pour le fonctionnement automatique, sans prétendre localiser l’instant exact de la transition native ni garantir une latence. Le watcher refusé n’est pas relabellé en réussite.
+
+Pour I, un processus local lancé avant l’échéance a exécuté le calendrier de test sans dépendre du prochain tour de l’agent : coupure à 11:03:30, observation à 11:03:55, restauration demandée à 11:04:08. Deux sondes HTTPS ont confirmé l’inaccessibilité avant et après 11:04. La première observation native montre la carte fermée ; la dernière montre le bouton ouvert et actif après restauration, sans geste ni actualisation. Les deux processus ont terminé avec sortie0, le même artefact est vérifié et tous les indicateurs de restauration sont positifs. Le serveur confirme un seul événement de révélation terminé à 11:04:00.027, la même discussion et la demande résolue à l’échéance. Les timestamps natifs sont des intervalles d’échantillonnage, sans hypothèse de synchronisation précise des horloges.
+
+La revue Figma a comparé les panneaux, les discussions reçues et les confirmations des nouveaux partages, y compris les adaptations sombre et grande police. La revue finale du code et des preuves n’a trouvé aucun contrôle fonctionnel ou visuel applicable manquant. L’observation native naturelle à minuit n’a pas réussi et n’est pas déclarée validée ; le changement de jour et le retour au premier plan sont couverts par les tests du correctif, et les états de date ont été contrôlés nativement. Les messages et le composeur texte/vocaux restent le périmètre du parcours suivant.
+
+Après les essais, les réglages Android ont retrouvé leurs valeurs initiales, les guardians et collecteurs ont été arrêtés, et l’absence de capturer OTP a été vérifiée sur le serveur. L’API et le worker restent sains sur `9fa4cbd`.
+
+La fusion normale a conservé le SHA testé. `origin/v3/base` et l’état fusionné de la PR ont été vérifiés. Le lanceur après fusion a réellement terminé avec sortie0 : les 452 contrôles ont repassé dans un checkout GitHub isolé, puis les deux artefacts du même commit et de la même configuration ont été réinspectés et rehashés avant réutilisation. Le rapport final non versionné est `.git/unsaid-builds/9fa4cbd37a3e966bdcf27a22fbb753c3628aef32/builds-local.json` ; les rapports d’origine et la consolidation parallèle restent archivés. Les résultats enregistrés remplacent les contrôles GitHub Actions indisponibles pendant le dépassement du quota, avec la provenance réelle Mac/EC2 conservée.

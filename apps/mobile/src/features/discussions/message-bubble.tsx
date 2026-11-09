@@ -44,7 +44,7 @@ export function MessageBubble(props: MessageBubbleProps) {
           onAccessibilityAction={({ nativeEvent }) => props.onSeek(Math.min(props.durationMs, Math.max(0, (props.playback?.positionMs ?? 0) + (nativeEvent.actionName === 'increment' ? 10_000 : -10_000))))}
           onLayout={({ nativeEvent }) => setWaveWidth(Math.max(1, nativeEvent.layout.width))}
           onPress={({ nativeEvent }) => props.onSeek(Math.min(props.durationMs, Math.max(0, nativeEvent.locationX / waveWidth * props.durationMs)))}>
-          <View accessible={false} style={{ height: 32, flexDirection: 'row', alignItems: 'center', gap: 3, overflow: 'hidden' }}>{bars.map((height, index) => <View key={index} style={{ width: 4, flexShrink: 1, height, borderRadius: 2, backgroundColor: colors.primary, opacity: props.playback && props.playback.positionMs / props.durationMs < index / bars.length ? 0.45 : 1 }} />)}</View>
+          <View accessible={false} pointerEvents="none" style={{ height: 32, flexDirection: 'row', alignItems: 'center', gap: 3, overflow: 'hidden' }}>{bars.map((height, index) => <View key={index} style={{ width: 4, flexShrink: 1, height, borderRadius: 2, backgroundColor: colors.primary, opacity: props.playback && props.playback.positionMs / props.durationMs < index / bars.length ? 0.45 : 1 }} />)}</View>
         </Pressable>
         <Copy testID={`voice-position-${props.id}`} variant="small" muted>{voiceTime(props.playback?.phase === 'playing' ? props.playback.positionMs : props.durationMs)}</Copy>
       </View>

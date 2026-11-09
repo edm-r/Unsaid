@@ -1,6 +1,6 @@
 import { CHAT_TEXT_MAX_LENGTH } from '@unsaid/contracts';
 import { Image } from 'expo-image';
-import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, TextInput, useWindowDimensions, View } from 'react-native';
 import { Copy } from '@/components/unsaid/ui';
 import { fontFamily, useUnsaidTheme } from '@/theme';
 import { voiceTime } from './data';
@@ -22,6 +22,8 @@ type Props = {
 /** Only the SQLCipher commit disables input briefly; connectivity never disables send. */
 export function MessageComposer({ text, onChangeText, onSendText, onVoicePressIn, onVoiceRelease, onVoiceCancel, capture, disabled, saving, error }: Props) {
   const { colors } = useUnsaidTheme();
+  const { fontScale } = useWindowDimensions();
+  const emptyHeight = Math.max(48, Math.ceil(20 * fontScale) + 24);
   const recording = capture.phase === 'recording';
   const busy = capture.phase === 'starting' || capture.phase === 'committing';
   const captureActive = capture.phase !== 'idle';
@@ -36,7 +38,7 @@ export function MessageComposer({ text, onChangeText, onSendText, onVoicePressIn
       </View> : <TextInput testID="chat-message-input" accessibilityLabel="Ton message" multiline value={text} onChangeText={onChangeText}
         editable={!disabled && !saving} maxLength={CHAT_TEXT_MAX_LENGTH} placeholder="Message" placeholderTextColor={colors.muted}
         selectionColor={colors.primary} underlineColorAndroid="transparent" textAlignVertical="center" scrollEnabled
-        style={{ flex: 1, minHeight: 48, maxHeight: 160, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 12, fontFamily: fontFamily.regular, fontSize: hasText ? 16 : 13, lineHeight: hasText ? 25 : 20, color: colors.text, backgroundColor: colors.surface }} />}
+        style={{ flex: 1, minHeight: 48, maxHeight: hasText ? 160 : Math.max(160, emptyHeight), height: hasText ? undefined : emptyHeight, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 12, fontFamily: fontFamily.regular, fontSize: hasText ? 16 : 13, lineHeight: hasText ? 25 : 20, color: colors.text, backgroundColor: colors.surface }} />}
       {hasText && !captureActive ? <Pressable testID="chat-send" accessibilityRole="button" accessibilityLabel="Envoyer le message"
         disabled={disabled || saving || !sendable} accessibilityState={{ disabled: disabled || saving || !sendable, busy: saving }} onPress={onSendText}
         style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: disabled || !sendable ? colors.disabled : colors.primary, opacity: pressed ? 0.8 : 1 })}>

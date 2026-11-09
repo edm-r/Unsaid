@@ -18,6 +18,14 @@ jest.unmock('expo-router');
 jest.mock('@expo-google-fonts/plus-jakarta-sans', () => ({ useFonts: () => [true, null] }));
 jest.mock('expo-splash-screen', () => ({ preventAutoHideAsync: async () => undefined, hideAsync: async () => undefined }));
 jest.mock('../src/features/notes/realtime', () => ({ useNotesRealtime: () => undefined }));
+let mockComposerSend: () => void = () => undefined;
+jest.mock('../src/features/discussions/composer', () => {
+  const actual = jest.requireActual<typeof import('../src/features/discussions/composer')>('../src/features/discussions/composer');
+  return { ...actual, MessageComposer: (props: Parameters<typeof actual.MessageComposer>[0]) => {
+    mockComposerSend = props.onSendText;
+    return <actual.MessageComposer {...props} />;
+  } };
+});
 let mockCaptureCallbacks: VoiceCaptureCallbacks | null = null;
 const mockPermission = jest.fn<Promise<VoicePermission>, []>(async () => ({ status: 'granted', canAskAgain: true }));
 const mockRequestPermission = jest.fn(async () => ({ status: 'granted', canAskAgain: true }));
@@ -229,6 +237,32 @@ test('send waits for the durable enqueue before clearing the memory-only draft a
   await act(async () => committed.resolve());
   await waitFor(() => expect(screen.getByTestId('chat-message-input')).toHaveProp('value', ''));
   expect(mockRequest.mock.calls.every(([, options]) => !options || !('method' in options))).toBe(true);
+});
+
+test.each([['a different next draft', 'Le message suivant reste à envoyer'], ['the same text retyped after clearing', 'Premier message confirmé']])('editing %s during a durable commit preserves it and rejects another send until that commit finishes', async (_case, nextDraft) => {
+  const committed = deferred<void>(); mockOutbox.enqueueText.mockReturnValueOnce(committed.promise);
+  mockRequest.mockResolvedValue(response());
+  await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-message-input')).toBeVisible());
+  await fireEvent.changeText(screen.getByTestId('chat-message-input'), 'Premier message confirmé');
+  const send = mockComposerSend;
+  // Two gestures can arrive before React renders the disabled button. The
+  // imperative guard must still enqueue the explicit intention only once.
+  await act(async () => { send(); send(); });
+  expect(mockOutbox.enqueueText).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId('chat-message-input')).toHaveProp('editable', true);
+  await fireEvent.changeText(screen.getByTestId('chat-message-input'), '');
+  expect(screen.getByTestId('chat-microphone')).toBeDisabled();
+  await fireEvent.changeText(screen.getByTestId('chat-message-input'), nextDraft);
+  expect(screen.getByRole('button', { name: 'Envoyer le message' })).toBeDisabled();
+  await act(async () => send());
+  expect(mockOutbox.enqueueText).toHaveBeenCalledTimes(1);
+  await act(async () => committed.resolve());
+  await waitFor(() => expect(screen.getByTestId('chat-message-input')).toHaveProp('value', nextDraft));
+  await fireEvent.press(screen.getByRole('button', { name: 'Envoyer le message' }));
+  await waitFor(() => expect(mockOutbox.enqueueText).toHaveBeenCalledTimes(2));
+  expect(mockOutbox.enqueueText.mock.calls.map(call => call[1])).toEqual(['Premier message confirmé', nextDraft]);
+  await waitFor(() => expect(screen.getByTestId('chat-message-input')).toHaveProp('value', ''));
 });
 
 test('a failed local commit keeps the draft visible and offers no false pending acknowledgement', async () => {

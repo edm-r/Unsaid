@@ -48,6 +48,7 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
   const history = useMessages(coupleId, discussionId, !!discussion);
   const player = useVoicePlayer(coupleId, discussionId);
   const [draft, setDraft] = useState('');
+  const draftRevision = useRef(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [capture, setCapture] = useState(captureIdle);
@@ -163,11 +164,12 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
     if (!canSend() || savingRef.current || !draft.trim()) return;
     savingRef.current = true; setSaving(true); setError(null);
     const content = draft;
+    const sentRevision = draftRevision.current;
     if (textOperation.current?.content !== content) textOperation.current = { content, operationId: randomUUID() };
     try {
       await outbox.enqueueText(discussionId, content, textOperation.current.operationId);
       if (active()) {
-        textOperation.current = null; setDraft(''); nearBottom.current = true;
+        textOperation.current = null; setDraft(current => draftRevision.current === sentRevision && current === content ? '' : current); nearBottom.current = true;
         // The outbox may have published the pending row or ACK before this
         // promise resolves, with no further row-count change to trigger a scroll.
         scrollToLatest();
@@ -248,7 +250,7 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
       {query.error && (isTemporaryFailure(query.error) ? !discussion && <Copy variant="small" muted>Cette discussion est disponible en ligne.</Copy> : <><ErrorNotice error={query.error} /><Button label={unavailable ? 'Revenir aux notes' : 'Réessayer'} secondary onPress={unavailable ? leave : () => { void query.refetch(); }} busy={!unavailable && query.isFetching} /></>)}
       {unavailable && !query.error && <><Copy variant="small" muted>Cette discussion n’est plus accessible.</Copy><Button label="Revenir aux notes" secondary onPress={leave} /></>}
     </View>}
-    {discussion && <MessageComposer text={draft} onChangeText={value => { setDraft(value); setError(null); }} onSendText={() => { void sendText(); }}
+    {discussion && <MessageComposer text={draft} onChangeText={value => { draftRevision.current++; setDraft(value); setError(null); }} onSendText={() => { void sendText(); }}
       onVoicePressIn={() => { void pressIn(); }} onVoiceRelease={() => { void release(); }} onVoiceCancel={() => { void cancel(); }} capture={capture} disabled={!scope.allowed || !queue.ready || retainedVoice} saving={saving} error={error ?? player.error ?? queue.failure} />}
     <MicrophoneSheet visible={permission !== null} permanentDenial={permission?.permanent ?? false} onClose={() => setPermission(null)} onAuthorize={async () => { await requestVoicePermissionAsync(); }} />
   </NotesFrame>;

@@ -19,7 +19,7 @@ type Props = {
   error?: string | null;
 };
 
-/** Only the SQLCipher commit disables input briefly; connectivity never disables send. */
+/** A SQLCipher commit blocks repeated sends without blurring the input; connectivity never disables send. */
 export function MessageComposer({ text, onChangeText, onSendText, onVoicePressIn, onVoiceRelease, onVoiceCancel, capture, disabled, saving, error }: Props) {
   const { colors } = useUnsaidTheme();
   const { fontScale } = useWindowDimensions();
@@ -36,7 +36,7 @@ export function MessageComposer({ text, onChangeText, onSendText, onVoicePressIn
           : <ActivityIndicator color={colors.primary} accessibilityLabel={capture.phase === 'starting' ? 'Ouverture du microphone' : 'Enregistrement du vocal sur cet appareil'} />}
         <Copy variant="caption" muted>{recording ? 'Relâche pour envoyer' : capture.phase === 'starting' ? 'Préparation du microphone…' : 'Préparation du vocal…'}</Copy>
       </View> : <TextInput testID="chat-message-input" accessibilityLabel="Ton message" multiline value={text} onChangeText={onChangeText}
-        editable={!disabled && !saving} maxLength={CHAT_TEXT_MAX_LENGTH} placeholder="Message" placeholderTextColor={colors.muted}
+        editable={!disabled} maxLength={CHAT_TEXT_MAX_LENGTH} placeholder="Message" placeholderTextColor={colors.muted}
         selectionColor={colors.primary} underlineColorAndroid="transparent" textAlignVertical="center" scrollEnabled
         style={{ flex: 1, minHeight: 48, maxHeight: hasText ? 160 : Math.max(160, emptyHeight), height: hasText ? undefined : emptyHeight, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 12, fontFamily: fontFamily.regular, fontSize: hasText ? 16 : 13, lineHeight: hasText ? 25 : 20, color: colors.text, backgroundColor: colors.surface }} />}
       {hasText && !captureActive ? <Pressable testID="chat-send" accessibilityRole="button" accessibilityLabel="Envoyer le message"

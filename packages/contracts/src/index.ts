@@ -3,6 +3,7 @@ import { countGraphemes, splitGraphemes } from 'unicode-segmenter/grapheme';
 export * from './notes.ts';
 export * from './schedule.ts';
 export * from './chat.ts';
+export * from './closure.ts';
 
 export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email());
 export const otpCodeSchema = z.string().regex(/^\d{6}$/);

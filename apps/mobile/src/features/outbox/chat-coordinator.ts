@@ -26,6 +26,7 @@ type Dependencies = {
   confirmed?: (result: MessageResponse, scope: OutboxScope, current: () => boolean) => Promise<void>;
   clearDiscussion?: (discussionId: string) => void; voice?: EncryptedVoiceAdapter;
   denyCouple: (scope: OutboxScope, revision: number) => Promise<void>;
+  discussionUnavailable?: (discussionId: string, scope: OutboxScope, revision: number) => Promise<void>;
 };
 const key = (scope: OutboxScope, discussionId: string) => `${scope.accountId}:${scope.coupleId}:${discussionId}`;
 class SettledOperation extends Error {}
@@ -34,6 +35,8 @@ class SettledOperation extends Error {}
 export class ChatOutbox {
   private online = false; private foreground = false; private pumping = false;
   private lanes = new Map<string, AbortController>(); private denied = new Set<string>();
+  private closed = new Set<string>();
+  private denials = new Map<string, Promise<void>>();
   private due = new Map<string, number>(); private attempts = new Map<string, number>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private suspendedGeneration: number | null = null;
@@ -41,6 +44,7 @@ export class ChatOutbox {
   private wakeRequested = false;
   constructor(private deps: Dependencies) {}
   allows(discussionId: string) { const scope = this.deps.scope(); return !!scope && this.current(scope, this.deps.revision(), discussionId); }
+  wasClosed(discussionId: string) { const scope = this.deps.scope(); return !!scope && this.closed.has(key(scope, discussionId)); }
   private current(scope: OutboxScope, revision: number, discussionId: string) {
     return this.deps.current(scope, revision) && !this.denied.has(key(scope, discussionId));
   }
@@ -116,18 +120,31 @@ export class ChatOutbox {
     }
     this.wake();
   }
-  async deny(discussionId: string, scope: OutboxScope, revision: number) {
-    if (!this.current(scope, revision, discussionId)) return;
+  block(discussionId: string, scope: OutboxScope, revision: number) {
+    if (!this.deps.current(scope, revision)) return;
     this.denied.add(key(scope, discussionId)); this.lanes.get(key(scope, discussionId))?.abort();
     this.deps.clearDiscussion?.(discussionId);
-    await this.deps.exclusive(async () => {
+  }
+  async deny(discussionId: string, scope: OutboxScope, revision: number, disposition: 'refused' | 'closed' | 'unresolved' = 'refused') {
+    if (!this.deps.current(scope, revision)) return;
+    const identity = key(scope, discussionId);
+    const workIdentity = `${scope.generation}:${revision}:${identity}`;
+    if (disposition === 'closed') this.closed.add(identity);
+    this.block(discussionId, scope, revision);
+    const previous = this.denials.get(workIdentity);
+    const task = previous ?? this.deps.exclusive(async () => {
       if (!this.deps.current(scope, revision)) return;
       try { await (await this.deps.storage()).purgeDiscussion(scope.accountId, scope.coupleId, discussionId); }
       finally { await this.deps.voice?.purgeScope({ accountId: scope.accountId, coupleId: scope.coupleId, discussionId }); }
       await this.cleanup(scope.accountId);
       await this.deps.reload();
+    }).catch(error => {
+      if (this.denials.get(workIdentity) === task) this.denials.delete(workIdentity);
+      throw error;
     });
-    this.deps.failure();
+    this.denials.set(workIdentity, task);
+    await task;
+    if (disposition === 'refused' && this.deps.current(scope, revision) && !this.closed.has(identity)) this.deps.failure();
   }
   async cleanup(accountId: string) {
     if (!this.deps.voice) return;
@@ -310,7 +327,11 @@ export class ChatOutbox {
       if (error instanceof SettledOperation || !current()) return;
       if (error instanceof ApiFailure && ['SESSION_EXPIRED', 'SESSION_REVOKED', 'REFRESH_ALREADY_ROTATED', 'STALE_SESSION'].includes(error.code)) { this.suspendedGeneration = scope.generation; return; }
       if (error instanceof ApiFailure && ['COUPLE_ACCESS_REVOKED', 'COUPLE_NOT_READY'].includes(error.code)) { await this.deps.denyCouple(scope, revision); return; }
-      if (error instanceof ApiFailure && error.code === 'DISCUSSION_UNAVAILABLE') { await this.deny(discussionId, scope, revision); return; }
+      if (error instanceof ApiFailure && error.code === 'DISCUSSION_UNAVAILABLE') {
+        if (this.deps.discussionUnavailable) await this.deps.discussionUnavailable(discussionId, scope, revision);
+        else await this.deny(discussionId, scope, revision);
+        return;
+      }
       if (!preflightCompleted && error instanceof ApiFailure && error.status >= 400 && error.status < 500 && !isTemporaryFailure(error)) {
         // A generic preflight refusal does not prove that this pending payload was rejected.
         this.suspendedGeneration = scope.generation; this.deps.suspendedFailure(); return;

@@ -1,4 +1,4 @@
-import { authorNoteResponseSchema, noteContentSchema, noteExcerpt, type Bootstrap, type NoteCard, type ChatMessage, type DiscussionResponse, type MessageResponse } from '@unsaid/contracts';
+import { authorNoteResponseSchema, closureResponseSchema, noteContentSchema, noteExcerpt, type Bootstrap, type ClosureResponse, type NoteCard, type ChatMessage, type DiscussionResponse, type MessageResponse } from '@unsaid/contracts';
 import { ApiFailure, isTemporaryFailure } from '@/api/client';
 import type { SessionStore } from '@/auth/session-store';
 import type { OutboxStorage , DurableVoice, OutboxEntry } from './storage';
@@ -56,6 +56,10 @@ export class OutboxCoordinator {
   private recoveryAttempt = 0;
   private recoveryPending = false;
   private verifiedRecovery: string | null = null;
+  private closureScan?: Promise<void>;
+  private closureCursor: { scope: string; cursor?: string } = { scope: '' };
+  private checkingClosures = new Set<string>();
+  private unresolvedClosures = new Map<string, { discussionId: string; scope: OutboxScope; revision: number }>();
   constructor(private deps: Dependencies) {
     this.now = deps.now ?? Date.now;
     this.chat = new ChatOutbox({ session: deps.session, storage: deps.storage, uuid: deps.uuid, now: this.now,
@@ -69,6 +73,7 @@ export class OutboxCoordinator {
         deps.clearDiscussion?.(discussionId);
       }, voice: deps.voice,
       denyCouple: (scope, revision) => this.denyCouple(scope, revision),
+      discussionUnavailable: (discussionId, scope, revision) => this.handleDiscussionFailure(new ApiFailure('DISCUSSION_UNAVAILABLE', 404), discussionId, scope, revision),
       refreshBootstrap: async (scope) => {
         const revision = this.epoch;
         const value = await deps.session.request<Bootstrap>('/me/bootstrap'); this.assert(scope, revision);
@@ -94,11 +99,92 @@ export class OutboxCoordinator {
     return { ...page, items: page.items.filter(card => !!card.discussionId && this.chat.allows(card.discussionId)) };
   }
   allowsDiscussion(discussionId: string) { return this.chat.allows(discussionId); }
+  discussionWasClosed(discussionId: string) { return this.chat.wasClosed(discussionId); }
+  checkingDiscussionClosure(discussionId: string) { const scope = this.scope(); return !!scope && this.checkingClosures.has(`${scopeKey(scope)}:${discussionId}`); }
+  async acceptDiscussionClosure(value: unknown, discussionId: string, scope: OutboxScope | null, revision: number): Promise<ClosureResponse> {
+    if (!scope || !this.current(scope, revision)) throw new ApiFailure('STALE_SESSION');
+    const result = closureResponseSchema.safeParse(value);
+    if (!result.success || result.data.coupleId !== scope.coupleId || result.data.discussionId !== discussionId) throw new ApiFailure('INVALID_RESPONSE');
+    const identity = `${scopeKey(scope)}:${discussionId}`;
+    const wasChecking = this.checkingClosures.has(identity);
+    if (result.data.closure.state === 'DELETED') {
+      await this.chat.deny(discussionId, scope, revision, 'closed');
+      this.unresolvedClosures.delete(identity); this.checkingClosures.delete(identity);
+    } else if (this.unresolvedClosures.has(identity)) {
+      await this.chat.deny(discussionId, scope, revision);
+      this.unresolvedClosures.delete(identity); this.checkingClosures.delete(identity);
+    }
+    if (!this.current(scope, revision)) throw new ApiFailure('STALE_SESSION');
+    if (wasChecking && !this.checkingClosures.has(identity)) this.publish({});
+    return result.data;
+  }
+  async readDiscussionClosure(discussionId: string, scope = this.scope(), revision = this.epoch) {
+    if (!scope || !this.current(scope, revision)) throw new ApiFailure('STALE_SESSION');
+    if (!this.online) throw new ApiFailure('NETWORK_UNAVAILABLE');
+    const value = await this.deps.session.request(`/couples/${encodeURIComponent(scope.coupleId)}/discussions/${encodeURIComponent(discussionId)}/closure`);
+    return this.acceptDiscussionClosure(value, discussionId, scope, revision);
+  }
+  /** A bounded page per foreground pass; the cursor continues through all known
+   * threads. Send lanes separately reauthorize their own discussion before replay. */
+  reconcileDiscussionClosures(): Promise<void> {
+    if (this.closureScan) return this.closureScan;
+    const scope = this.scope(); const revision = this.epoch;
+    if (!scope || !this.online || !this.foreground) return Promise.resolve();
+    const identity = `${revision}:${scopeKey(scope)}`;
+    if (this.closureCursor.scope !== identity) this.closureCursor = { scope: identity };
+    const task = (async () => {
+      // These rows were already purged after an authoritative refusal. Retain
+      // only their content-free cause check until REST can classify it. Rotate
+      // unresolved checks so one prolonged failure cannot starve later threads.
+      const unresolved = [...this.unresolvedClosures.entries()].filter(([, item]) => this.current(item.scope, item.revision)).slice(0, 20);
+      for (let index = 0; index < unresolved.length; index += 2) {
+        if (!this.current(scope, revision) || !this.online || !this.foreground) return;
+        await Promise.allSettled(unresolved.slice(index, index + 2).map(async ([identity, item]) => {
+          try { await this.readDiscussionClosure(item.discussionId, item.scope, item.revision); }
+          finally {
+            if (this.unresolvedClosures.get(identity) === item) {
+              this.unresolvedClosures.delete(identity); this.unresolvedClosures.set(identity, item);
+            }
+          }
+        }));
+      }
+      const page = await (await this.deps.storage()).listDiscussions(scope.accountId, scope.coupleId, this.closureCursor.cursor, 20);
+      if (!this.current(scope, revision) || !this.online || !this.foreground) return;
+      for (let index = 0; index < page.items.length; index += 2) {
+        if (!this.current(scope, revision) || !this.online || !this.foreground) return;
+        await Promise.allSettled(page.items.slice(index, index + 2).map(card => this.readDiscussionClosure(card.discussionId!, scope, revision)));
+      }
+      if (this.current(scope, revision)) this.closureCursor = { scope: identity, cursor: page.resetCursor ? undefined : page.nextCursor ?? undefined };
+    })().finally(() => { if (this.closureScan === task) this.closureScan = undefined; });
+    this.closureScan = task; return task;
+  }
   reconcileMessages(messages: readonly ChatMessage[], scope: OutboxScope) { return this.chat.reconcile(messages, scope); }
   async handleDiscussionFailure(error: unknown, discussionId: string, expectedScope: OutboxScope | null, revision: number) {
     if (!expectedScope || !this.current(expectedScope, revision) || !(error instanceof ApiFailure)) return;
     if (['COUPLE_ACCESS_REVOKED', 'COUPLE_NOT_READY'].includes(error.code)) await this.denyCouple(expectedScope, revision);
-    else if (error.code === 'DISCUSSION_UNAVAILABLE') await this.chat.deny(discussionId, expectedScope, revision);
+    else if (error.code === 'DISCUSSION_UNAVAILABLE') {
+      // A deletion has a silent product outcome. Only its authenticated REST
+      // tombstone, never a socket hint or a generic404, establishes that cause.
+      const identity = `${scopeKey(expectedScope)}:${discussionId}`;
+      this.checkingClosures.add(identity);
+      this.chat.block(discussionId, expectedScope, revision);
+      try {
+        const closure = await this.readDiscussionClosure(discussionId, expectedScope, revision);
+        if (closure?.closure.state !== 'DELETED') await this.chat.deny(discussionId, expectedScope, revision);
+      } catch (failure) {
+        if (!this.current(expectedScope, revision)) return;
+        if (this.chat.wasClosed(discussionId)) return;
+        if (isTemporaryFailure(failure) || failure instanceof ApiFailure && failure.code === 'INVALID_RESPONSE') {
+          this.unresolvedClosures.set(identity, { discussionId, scope: expectedScope, revision });
+          await this.chat.deny(discussionId, expectedScope, revision, 'unresolved');
+        } else if (failure instanceof ApiFailure && ['COUPLE_ACCESS_REVOKED', 'COUPLE_NOT_READY'].includes(failure.code)) {
+          await this.denyCouple(expectedScope, revision);
+        } else await this.chat.deny(discussionId, expectedScope, revision);
+      } finally {
+        if (!this.unresolvedClosures.has(identity)) this.checkingClosures.delete(identity);
+        if (this.current(expectedScope, revision)) this.publish({});
+      }
+    }
   }
   snapshot = () => this.state;
   revision = () => this.epoch;

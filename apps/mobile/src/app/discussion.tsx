@@ -7,6 +7,8 @@ import { ApiFailure, isTemporaryFailure } from '@/api/client';
 import { useAuth, useBootstrap } from '@/auth/provider';
 import { Button, Copy, ErrorNotice, IconButton } from '@/components/unsaid/ui';
 import { MessageComposer } from '@/features/discussions/composer';
+import { useDiscussionClosure } from '@/features/discussions/closure';
+import { ClosureAction, ClosurePending, ClosureSheet } from '@/features/discussions/closure-sheet';
 import { messageKey, pendingWithoutAcknowledged } from '@/features/discussions/data';
 import { MessageBubble } from '@/features/discussions/message-bubble';
 import { MicrophoneSheet } from '@/features/discussions/microphone-sheet';
@@ -46,7 +48,15 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
   const unavailable = !outbox.allowsDiscussion(discussionId) || query.error instanceof ApiFailure && ['DISCUSSION_UNAVAILABLE', 'COUPLE_ACCESS_REVOKED', 'COUPLE_NOT_READY', 'SESSION_REVOKED'].includes(query.error.code);
   const discussion = unavailable ? undefined : query.data?.discussion;
   const history = useMessages(coupleId, discussionId, !!discussion);
+  const closure = useDiscussionClosure(coupleId, discussionId, !!discussion);
   const player = useVoicePlayer(coupleId, discussionId);
+  const stopPlayer = useRef(player.stop);
+  useLayoutEffect(() => { stopPlayer.current = player.stop; });
+  const [showClosure, setShowClosure] = useState(false);
+  const closed = outbox.discussionWasClosed(discussionId);
+  const checkingClosure = outbox.checkingDiscussionClosure(discussionId);
+  const closureState = closure.data?.closure;
+  const closedNavigation = useRef(false);
   const [draft, setDraft] = useState('');
   const draftRevision = useRef(0);
   const [saving, setSaving] = useState(false);
@@ -148,6 +158,22 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
     },
   });
   const cancel = async () => { held.current = false; gesture.current++; await captureRef.current?.cancel(); };
+  useEffect(() => {
+    if (!unavailable) return;
+    held.current = false; gesture.current++;
+    void captureRef.current?.cancel().catch(() => undefined);
+    void stopPlayer.current();
+    if (!closed || closedNavigation.current) return;
+    closedNavigation.current = true;
+    textOperation.current = null; retainedVoiceRef.current = null;
+    // Closure bypasses draft-abandonment prompts and has no final user alert.
+    router.replace('/space');
+  }, [closed, unavailable]);
+  const openClosure = () => { closure.clearConfirmationError(); setShowClosure(true); };
+  const confirmClosure = async () => {
+    try { await closure.confirm(); if (alive.current && scope.isCurrent()) setShowClosure(false); }
+    catch { /* The sheet retains the actual scoped error and original operation UUID. */ }
+  };
   const pressIn = async () => {
     if (!canSend() || savingRef.current || draft.length || capture.phase !== 'idle') return;
     held.current = true; const currentGesture = ++gesture.current; setError(null);
@@ -210,7 +236,9 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
       <IconButton name="back" label="Retour" onPress={leave} />
       <View style={{ width: avatarSize, height: avatarSize, borderRadius: avatarSize / 2, backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' }}><Copy variant="h3" maxFontSizeMultiplier={1.5} style={{ color: colors.primary }}>{initialOf(partnerName)}</Copy></View>
       <View style={{ flex: 1, gap: 2 }}><Copy variant="h3">{partnerName}</Copy><Copy variant="caption" muted>Texte et vocaux</Copy></View>
+      <ClosureAction disabled={!discussion || !queue.online || closureState?.state === 'PENDING' || closed || saving || capture.phase !== 'idle' || retainedVoice} onPress={openClosure} />
     </View>
+    {discussion && <ClosurePending state={closureState} disabled={saving || capture.phase !== 'idle' || retainedVoice} onReview={openClosure} />}
     {discussion ? <FlatList ref={list} testID="discussion-content" data={rows} keyExtractor={row => row.key} style={{ flex: 1 }}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 12, paddingBottom: 24 }}
       onScrollBeginDrag={() => { userScrolling.current = true; nearBottom.current = false; }}
@@ -247,12 +275,15 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
       }}
     /> : <View style={{ flex: 1, padding: 24, gap: 20 }}>
       {query.isPending && !unavailable ? <ActivityIndicator color={colors.primary} accessibilityLabel="Ouverture de la discussion" /> : null}
-      {query.error && (isTemporaryFailure(query.error) ? !discussion && <Copy variant="small" muted>Cette discussion est disponible en ligne.</Copy> : <><ErrorNotice error={query.error} /><Button label={unavailable ? 'Revenir aux notes' : 'Réessayer'} secondary onPress={unavailable ? leave : () => { void query.refetch(); }} busy={!unavailable && query.isFetching} /></>)}
-      {unavailable && !query.error && <><Copy variant="small" muted>Cette discussion n’est plus accessible.</Copy><Button label="Revenir aux notes" secondary onPress={leave} /></>}
+      {query.error && !checkingClosure && !closed && (isTemporaryFailure(query.error) ? !discussion && <Copy variant="small" muted>Cette discussion est disponible en ligne.</Copy> : <><ErrorNotice error={query.error} /><Button label={unavailable ? 'Revenir aux notes' : 'Réessayer'} secondary onPress={unavailable ? leave : () => { void query.refetch(); }} busy={!unavailable && query.isFetching} /></>)}
+      {checkingClosure && <ActivityIndicator color={colors.primary} accessibilityLabel="Vérification de la discussion" />}
+      {checkingClosure && <Button label="Revenir aux notes" secondary onPress={leave} />}
+      {unavailable && !query.error && !checkingClosure && !closed && <><Copy variant="small" muted>Cette discussion n’est plus accessible.</Copy><Button label="Revenir aux notes" secondary onPress={leave} /></>}
     </View>}
     {discussion && <MessageComposer text={draft} onChangeText={value => { draftRevision.current++; setDraft(value); setError(null); }} onSendText={() => { void sendText(); }}
       onVoicePressIn={() => { void pressIn(); }} onVoiceRelease={() => { void release(); }} onVoiceCancel={() => { void cancel(); }} capture={capture} disabled={!scope.allowed || !queue.ready || retainedVoice} saving={saving} error={error ?? player.error ?? queue.failure} />}
     <MicrophoneSheet visible={permission !== null} permanentDenial={permission?.permanent ?? false} onClose={() => setPermission(null)} onAuthorize={async () => { await requestVoicePermissionAsync(); }} />
+    <ClosureSheet visible={showClosure && !unavailable && !(closureState?.state === 'PENDING' && closureState.ownConsent)} review={closureState?.state === 'PENDING' && !closureState.ownConsent} busy={closure.busy} online={queue.online} error={closure.confirmationError} onConfirm={() => { void confirmClosure(); }} onClose={() => setShowClosure(false)} />
   </NotesFrame>;
 }
 

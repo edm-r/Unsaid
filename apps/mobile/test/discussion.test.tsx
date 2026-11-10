@@ -1,14 +1,17 @@
 import { QueryClient, QueryClientProvider as MockQueryProvider, onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
-import type { Bootstrap, ChatMessage, DiscussionResponse } from '@unsaid/contracts';
+import type { Bootstrap, ChatMessage, ClosureResponse, DiscussionResponse } from '@unsaid/contracts';
 import { renderRouter, screen } from 'expo-router/testing-library';
+import { router } from 'expo-router';
+import { randomUUID } from 'expo-crypto';
 import { useSyncExternalStore as mockUseSyncExternalStore, type PropsWithChildren } from 'react';
-import { FlatList, Text } from 'react-native';
+import { Alert, FlatList, Text } from 'react-native';
 import { ApiFailure } from '../src/api/client';
 import RootLayout from '../src/app/_layout';
 import DiscussionRoute from '../src/app/discussion';
 import { clearPrivateNoteQueries } from '../src/features/notes/data';
 import { messagesKey, type MessagesData } from '../src/features/discussions/data';
+import { closureKey } from '../src/features/discussions/closure';
 import type { VoiceCaptureCallbacks, VoicePermission } from '../src/features/discussions/voice-types';
 import { author, bootstrap as fixture, coupleId, deferred, noteId, now, operationId, otherCouple, partner } from './notes-fixtures';
 
@@ -30,6 +33,7 @@ let mockCaptureCallbacks: VoiceCaptureCallbacks | null = null;
 const mockPermission = jest.fn<Promise<VoicePermission>, []>(async () => ({ status: 'granted', canAskAgain: true }));
 const mockRequestPermission = jest.fn(async () => ({ status: 'granted', canAskAgain: true }));
 const mockRemoveVoice = jest.fn<Promise<void>, [unknown, string]>(async () => undefined);
+const mockCaptureCancel = jest.fn(async () => undefined);
 jest.mock('../src/features/discussions/voice-native', () => ({
   getVoicePermissionAsync: () => mockPermission(), requestVoicePermissionAsync: () => mockRequestPermission(),
   removeVoiceAsync: (scope: unknown, token: string) => mockRemoveVoice(scope, token),
@@ -37,18 +41,28 @@ jest.mock('../src/features/discussions/voice-native', () => ({
 }));
 jest.mock('../src/features/discussions/voice-capture', () => ({ createVoiceCapture: (callbacks: VoiceCaptureCallbacks) => {
   mockCaptureCallbacks = callbacks;
-  return { pressIn: async () => undefined, release: async () => null, cancel: async () => undefined, dispose: async () => undefined };
+  return { pressIn: async () => undefined, release: async () => null, cancel: () => mockCaptureCancel(), dispose: async () => undefined };
 } }));
 const mockListeners = new Set<() => void>();
 const mockRequest = jest.fn();
 const mockMessagesRequest = jest.fn();
+const mockClosureRequest = jest.fn();
 let mockSnapshot = { status: 'signedIn', generation: 1 };
 let mockBootstrap: Bootstrap = fixture;
 let mockDiscussionBlocked = false;
+let mockDiscussionClosed = false;
 let mockClient: QueryClient;
-const mockSession = { snapshot: () => mockSnapshot, request: (path: string, ...args: unknown[]) => path.includes('/messages?') ? mockMessagesRequest(path, ...args) : mockRequest(path, ...args) };
+const mockSession = { snapshot: () => mockSnapshot, request: (path: string, ...args: unknown[]) => path.endsWith('/closure') ? mockClosureRequest(path, ...args) : path.includes('/messages?') ? mockMessagesRequest(path, ...args) : mockRequest(path, ...args) };
 const mockQueue = { pendingNotes: [], pendingMessages: [], ready: true, online: true, failure: null, scope: `1:${fixture.self.id}:${coupleId}` };
 const mockOutbox = { revision: () => 0, allows: () => true, allowsDiscussion: () => !mockDiscussionBlocked,
+  discussionWasClosed: () => mockDiscussionClosed,
+  checkingDiscussionClosure: () => false,
+  acceptDiscussionClosure: jest.fn(async (value: unknown) => {
+    const result = value as ClosureResponse;
+    if (result.closure.state === 'DELETED') { mockDiscussionClosed = true; mockDiscussionBlocked = true; }
+    return result;
+  }),
+  readDiscussionClosure: jest.fn(async (id: string) => mockClosureRequest(`/couples/${coupleId}/discussions/${id}/closure`)),
   scope: () => ({ accountId: mockBootstrap.self.id, coupleId, generation: mockSnapshot.generation }),
   snapshot: () => mockQueue, subscribe: () => () => undefined,
   rememberDiscussion: jest.fn(async () => undefined), loadKnownDiscussion: jest.fn<Promise<DiscussionResponse | null>, [string]>(async () => null),
@@ -81,12 +95,16 @@ async function changeSession(status: string, generation: number, bootstrap = moc
 beforeEach(() => {
   mockRequest.mockReset(); mockSnapshot = { status: 'signedIn', generation: 1 }; mockBootstrap = fixture;
   mockDiscussionBlocked = false;
+  mockDiscussionClosed = false;
+  mockClosureRequest.mockReset().mockResolvedValue({ coupleId, discussionId, serverNow: now, closure: { state: 'OPEN', consentVersion: 1 } });
+  mockOutbox.acceptDiscussionClosure.mockClear(); mockOutbox.readDiscussionClosure.mockClear();
   mockQueue.online = true;
   mockOutbox.loadKnownDiscussion.mockReset().mockResolvedValue(null);
   mockOutbox.enqueueText.mockReset().mockResolvedValue(undefined);
   mockOutbox.enqueueVoice.mockReset().mockResolvedValue(undefined);
   mockOutbox.scopeChanged.mockReset().mockResolvedValue(undefined); mockOutbox.operationState.mockReset().mockResolvedValue(undefined);
   mockCaptureCallbacks = null; mockPermission.mockReset().mockResolvedValue({ status: 'granted', canAskAgain: true });
+  mockCaptureCancel.mockClear();
   mockRemoveVoice.mockReset().mockResolvedValue(undefined); mockRequestPermission.mockClear();
   mockMessagesRequest.mockReset().mockResolvedValue({ coupleId, discussionId, items: [], serverNow: now, lastSequence: '0', nextBefore: null, nextAfter: null, hasMore: false });
   onlineManager.setOnline(true);
@@ -538,4 +556,179 @@ test('a committed own voice published before enqueue resolves is revealed after 
     expect(scroll.scroll).toHaveBeenLastCalledWith({ offset: 3780, animated: false });
     expect(mockOutbox.enqueueVoice).toHaveBeenCalledTimes(1);
   } finally { scroll.restore(); }
+});
+
+function closureResponse(state: ClosureResponse['closure']): ClosureResponse {
+  return { coupleId, discussionId, serverNow: now, closure: state };
+}
+const openClosure = () => closureResponse({ state: 'OPEN', consentVersion: 1 });
+const pendingClosure = (ownConsent: boolean) => closureResponse({ state: 'PENDING', consentVersion: 1, requestedAt: now, ownConsent });
+const closurePosts = () => mockClosureRequest.mock.calls.filter(([, options]) => options?.method === 'POST');
+
+test('the proposal names the origin note and cancellation keeps the memory-only draft without any consent', async () => {
+  mockRequest.mockResolvedValue(response());
+  await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-message-input')).toBeVisible());
+  await fireEvent.changeText(screen.getByTestId('chat-message-input'), 'Un brouillon à garder');
+  await fireEvent.press(screen.getByRole('button', { name: 'Clore' }));
+  expect(screen.getByRole('header', { name: 'Clore cette discussion ?' })).toBeVisible();
+  expect(screen.getByText(/la note d’origine, la discussion, les messages et les vocaux seront définitivement supprimés/)).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Garder la discussion' }));
+  expect(screen.getByTestId('chat-message-input')).toHaveProp('value', 'Un brouillon à garder');
+  expect(closurePosts()).toHaveLength(0);
+  expect(mockOutbox.enqueueText).not.toHaveBeenCalled();
+});
+
+test('the first explicit agreement keeps the chat open and disables only another agreement by that author', async () => {
+  mockRequest.mockResolvedValue(response());
+  mockClosureRequest.mockImplementation(async (_path, options) => options?.method === 'POST' ? pendingClosure(true) : openClosure());
+  await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-message-input')).toBeVisible());
+  await fireEvent.press(screen.getByRole('button', { name: 'Clore' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Proposer la clôture' }));
+  await waitFor(() => expect(screen.getByText('Ta demande de clôture attend son accord.')).toBeVisible());
+  expect(screen.queryByRole('header', { name: 'Clore cette discussion ?' })).not.toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Clore' })).toBeDisabled();
+  expect(screen.getByTestId('shared-note-content')).toBeVisible();
+  await fireEvent.changeText(screen.getByTestId('chat-message-input'), 'La discussion continue');
+  await fireEvent.press(screen.getByRole('button', { name: 'Envoyer le message' }));
+  expect(mockOutbox.enqueueText).toHaveBeenCalledWith(discussionId, 'La discussion continue', expect.any(String));
+  expect(closurePosts()).toEqual([[`/couples/${coupleId}/discussions/${discussionId}/closure`, expect.objectContaining({ key: expect.any(String), body: { consentVersion: 1, confirmDeletion: true } })]]);
+});
+
+test('reviewing and choosing Plus tard preserves the request; accepting later removes the thread silently', async () => {
+  mockRequest.mockResolvedValue(response());
+  mockClosureRequest.mockImplementation(async (_path, options) => options?.method === 'POST'
+    ? closureResponse({ state: 'DELETED', consentVersion: 1 }) : pendingClosure(false));
+  await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Examiner la demande' })).toBeVisible());
+  await fireEvent.press(screen.getByRole('button', { name: 'Examiner la demande' }));
+  expect(screen.getByRole('header', { name: 'Clore ensemble ?' })).toBeVisible();
+  expect(screen.getByText(/suppression définitive de la note d’origine/)).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Plus tard' }));
+  expect(closurePosts()).toHaveLength(0);
+  expect(screen.getByRole('button', { name: 'Examiner la demande' })).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Examiner la demande' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Accepter et supprimer' }));
+  await waitFor(() => expect(screen.getByText('Espace')).toBeVisible());
+  expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+  expect(screen.queryByTestId('shared-note-content')).not.toBeOnTheScreen();
+  expect(closurePosts()).toHaveLength(1);
+});
+
+test('a lost consent ACK reconciles the authenticated first agreement without another automatic POST', async () => {
+  let accepted = false;
+  mockRequest.mockResolvedValue(response());
+  mockClosureRequest.mockImplementation(async (_path, options) => {
+    if (options?.method === 'POST') { accepted = true; throw new ApiFailure('NETWORK_UNAVAILABLE'); }
+    return accepted ? pendingClosure(true) : openClosure();
+  });
+  await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-message-input')).toBeVisible());
+  await fireEvent.press(screen.getByRole('button', { name: 'Clore' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Proposer la clôture' }));
+  await waitFor(() => expect(screen.getByText('Ta demande de clôture attend son accord.')).toBeVisible());
+  expect(closurePosts()).toHaveLength(1);
+  expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+  expect(mockOutbox.enqueueText).not.toHaveBeenCalled();
+});
+
+test('an explicit retry after an unresolved consent request keeps its original operation UUID', async () => {
+  let posts = 0;
+  mockRequest.mockResolvedValue(response());
+  mockClosureRequest.mockImplementation(async (_path, options) => {
+    if (options?.method === 'POST') {
+      if (++posts === 1) throw new ApiFailure('NETWORK_UNAVAILABLE');
+      return pendingClosure(true);
+    }
+    return openClosure();
+  });
+  await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-message-input')).toBeVisible());
+  await fireEvent.press(screen.getByRole('button', { name: 'Clore' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Proposer la clôture' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toBeVisible());
+  expect(closurePosts()).toHaveLength(1);
+  await fireEvent.press(screen.getByRole('button', { name: 'Proposer la clôture' }));
+  await waitFor(() => expect(screen.getByText('Ta demande de clôture attend son accord.')).toBeVisible());
+  expect(closurePosts()).toHaveLength(2);
+  expect(closurePosts()[1][1].key).toBe(closurePosts()[0][1].key);
+});
+
+test('offline closure is disabled and does not queue any agreement', async () => {
+  mockQueue.online = false;
+  mockOutbox.loadKnownDiscussion.mockResolvedValue(response());
+  await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-message-input')).toBeVisible());
+  expect(screen.getByRole('button', { name: 'Clore' })).toBeDisabled();
+  expect(mockClosureRequest).not.toHaveBeenCalled();
+  expect(mockOutbox.enqueueText).not.toHaveBeenCalled();
+});
+
+test('a remotely proven closure cancels capture and exits without a draft-abandonment prompt', async () => {
+  const alert = jest.spyOn(Alert, 'alert');
+  try {
+    mockRequest.mockResolvedValue(response());
+    await renderRouter(routes, { initialUrl: route });
+    await waitFor(() => expect(screen.getByTestId('chat-microphone')).toBeVisible());
+    await fireEvent(screen.getByTestId('chat-microphone'), 'pressIn');
+    await waitFor(() => expect(mockCaptureCallbacks).not.toBeNull());
+    await act(async () => mockCaptureCallbacks!.onState!({ phase: 'recording', durationMs: 2000, metering: 0 }));
+    await act(async () => {
+      const proof = closureResponse({ state: 'DELETED', consentVersion: 1 });
+      await mockOutbox.acceptDiscussionClosure(proof);
+      mockClient.setQueryData(closureKey(1, coupleId, discussionId), proof);
+    });
+    await waitFor(() => expect(screen.getByText('Espace')).toBeVisible());
+    expect(mockCaptureCancel).toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
+    expect(mockOutbox.enqueueVoice).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+  } finally { alert.mockRestore(); }
+});
+
+test.each(['session', 'couple'] as const)('a closure response after a %s change cannot purge or navigate the current scope', async kind => {
+  const consent = deferred<ClosureResponse>();
+  mockRequest.mockResolvedValue(response());
+  mockClosureRequest.mockImplementation(async (_path, options) => options?.method === 'POST' ? consent.promise : openClosure());
+  await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-message-input')).toBeVisible());
+  await fireEvent.press(screen.getByRole('button', { name: 'Clore' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Proposer la clôture' }));
+  const changed = kind === 'couple' ? { ...fixture, couple: { ...fixture.couple!, id: otherCouple } } : fixture;
+  await changeSession(kind === 'session' ? 'signedOut' : 'signedIn', 2, changed);
+  await act(async () => consent.resolve(closureResponse({ state: 'DELETED', consentVersion: 1 })));
+  expect(mockOutbox.acceptDiscussionClosure).not.toHaveBeenCalled();
+  expect(screen).toHavePathname(kind === 'session' ? '/' : '/space');
+  expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+});
+
+test('changing thread while consent is pending gives the next thread its own operation and busy state', async () => {
+  const nextId = '7c6373b3-4aa4-4d4c-91a3-b97aff41a630';
+  jest.mocked(randomUUID).mockReturnValueOnce(operationId).mockReturnValueOnce('7c6373b3-4aa4-4d4c-91a3-b97aff41a631');
+  const first = deferred<ClosureResponse>(), second = deferred<ClosureResponse>();
+  mockRequest.mockImplementation(async path => path.includes(nextId) ? { ...response(), discussion: { ...response().discussion, id: nextId, note: { ...response().discussion.note, discussionId: nextId } } } : response());
+  mockClosureRequest.mockImplementation(async (path, options) => {
+    const id = path.includes(nextId) ? nextId : discussionId;
+    if (options?.method === 'POST') return id === nextId ? second.promise : first.promise;
+    return { ...openClosure(), discussionId: id };
+  });
+  mockMessagesRequest.mockImplementation(async path => ({ coupleId, discussionId: path.includes(nextId) ? nextId : discussionId, items: [], serverNow: now, lastSequence: '0', nextBefore: null, nextAfter: null, hasMore: false }));
+  await renderRouter(routes, { initialUrl: route });
+  await waitFor(() => expect(screen.getByTestId('chat-message-input')).toBeVisible());
+  await fireEvent.press(screen.getByRole('button', { name: 'Clore' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Proposer la clôture' }));
+  await act(async () => router.setParams({ discussionId: nextId }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Clore' })).toBeEnabled());
+  await fireEvent.press(screen.getByRole('button', { name: 'Clore' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Proposer la clôture' }));
+  expect(screen.getByRole('button', { name: 'Proposer la clôture' })).toBeDisabled();
+  await act(async () => first.resolve(closureResponse({ state: 'DELETED', consentVersion: 1 })));
+  expect(mockOutbox.acceptDiscussionClosure).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Proposer la clôture' })).toBeDisabled();
+  expect(closurePosts()).toHaveLength(2);
+  expect(closurePosts()[1][1].key).not.toBe(closurePosts()[0][1].key);
+  await act(async () => second.resolve({ ...pendingClosure(true), discussionId: nextId }));
+  await waitFor(() => expect(screen.getByText('Ta demande de clôture attend son accord.')).toBeVisible());
+  expect(screen).toHavePathname('/discussion');
 });

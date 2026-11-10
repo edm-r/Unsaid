@@ -10,6 +10,7 @@ import { bootstrap as fixture, coupleId } from './notes-fixtures';
 jest.unmock('expo-router');
 jest.mock('@expo-google-fonts/plus-jakarta-sans', () => ({ useFonts: () => [true, null] }));
 jest.mock('expo-splash-screen', () => ({ preventAutoHideAsync: async () => undefined, hideAsync: async () => undefined }));
+jest.mock('../src/features/notes/realtime', () => ({ useNotesRealtime: () => undefined }));
 const mockListeners = new Set<() => void>();
 let mockSnapshot = { status: 'signedIn', generation: 1 };
 let mockBootstrap = fixture;

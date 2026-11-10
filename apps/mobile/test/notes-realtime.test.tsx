@@ -24,6 +24,10 @@ let mockAllowed = true;
 let mockCurrent = true;
 const mockCredential = jest.fn();
 const mockSession = { realtimeCredential: mockCredential };
+const mockReadClosure = jest.fn();
+const mockReconcileClosures = jest.fn(async () => undefined);
+const mockOutbox = { readDiscussionClosure: mockReadClosure, reconcileDiscussionClosures: mockReconcileClosures };
+jest.mock('../src/auth/provider', () => ({ useAuth: () => ({ outbox: mockOutbox }) }));
 jest.mock('../src/features/notes/queries', () => ({ useNoteScope: () => {
   const generation = mockGeneration;
   return { session: mockSession, generation, allowed: mockAllowed, isCurrent: () => mockCurrent && generation === mockGeneration };
@@ -35,6 +39,7 @@ const socket = () => mockSockets.at(-1)!;
 beforeEach(() => {
   jest.useFakeTimers(); mockGeneration = 1; mockAllowed = true; mockCurrent = true; mockSockets.length = 0;
   mockCredential.mockReset().mockResolvedValue('synthetic-token'); focusManager.setFocused(true); onlineManager.setOnline(true);
+  mockReadClosure.mockReset(); mockReconcileClosures.mockClear();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 afterEach(() => { client.clear(); jest.useRealTimers(); });
@@ -52,7 +57,7 @@ test('background/offline disconnect; foreground/online reconnect and reread auth
   const first = socket(); await act(async () => focusManager.setFocused(false));
   expect(first.disconnect).toHaveBeenCalled();
   await act(async () => { await jest.advanceTimersByTimeAsync(60_000); }); expect(mockSockets).toHaveLength(1);
-  await act(async () => focusManager.setFocused(true)); expect(mockSockets).toHaveLength(2); expect(invalidate).toHaveBeenCalledTimes(4);
+  await act(async () => focusManager.setFocused(true)); expect(mockSockets).toHaveLength(2); expect(invalidate).toHaveBeenCalledTimes(5);
   const second = socket(); await act(async () => onlineManager.setOnline(false)); expect(second.disconnect).toHaveBeenCalled();
   await act(async () => onlineManager.setOnline(true)); expect(mockSockets).toHaveLength(3);
   await mounted.unmount(); expect(socket().disconnect).toHaveBeenCalled();
@@ -60,7 +65,7 @@ test('background/offline disconnect; foreground/online reconnect and reread auth
 test('newer same-couple events invalidate notes/discussion/messages/bootstrap once; stale or private payloads do nothing', async () => {
   const invalidate = jest.spyOn(client, 'invalidateQueries');
   await render(view()); await act(async () => socket().event('connect')); invalidate.mockClear();
-  await act(async () => socket().event('notes:changed', { coupleId, version: 4 })); expect(invalidate).toHaveBeenCalledTimes(4);
+  await act(async () => socket().event('notes:changed', { coupleId, version: 4 })); expect(invalidate).toHaveBeenCalledTimes(5);
   invalidate.mockClear();
   for (const value of [{ coupleId, version: 4 }, { coupleId, version: 3 }, { coupleId: otherCouple, version: 5 }, { coupleId, version: 5, excerpt: 'PRIVATE_SENTINEL' }]) {
     await act(async () => socket().event('notes:changed', value));
@@ -115,4 +120,46 @@ test('message events invalidate only an exact current thread, reject content-bea
   mockGeneration = 2; await mounted.rerender(view()); invalidate.mockClear();
   await act(async () => late(payload));
   expect(invalidate).not.toHaveBeenCalled();
+});
+
+test('a lifecycle hint triggers only an authenticated scoped read; malformed hints cannot create deletion', async () => {
+  const discussionId = '281f9501-dd31-4611-9438-0938536cf217';
+  const result = { coupleId, discussionId, serverNow: '2026-11-10T12:00:00.000Z', closure: { state: 'DELETED', consentVersion: 1 } };
+  mockReadClosure.mockResolvedValue(result);
+  await render(view()); await act(async () => socket().event('connect'));
+  for (const hint of [{ coupleId: otherCouple, discussionId }, { coupleId, discussionId, state: 'DELETED' }, { coupleId, discussionId: 'invalid' }]) {
+    await act(async () => socket().event('discussions:lifecycle', hint));
+  }
+  expect(mockReadClosure).not.toHaveBeenCalled();
+  expect(client.getQueryData(['closure', 1, coupleId, discussionId])).toBeUndefined();
+  await act(async () => socket().event('discussions:lifecycle', { coupleId, discussionId }));
+  expect(mockReadClosure).toHaveBeenCalledTimes(1); expect(mockReadClosure).toHaveBeenCalledWith(discussionId);
+  expect(client.getQueryData(['closure', 1, coupleId, discussionId])).toEqual(result);
+});
+
+test('a lifecycle read completing after the generation changes cannot populate the new or old cache', async () => {
+  const discussionId = '281f9501-dd31-4611-9438-0938536cf217';
+  let resolve!: (value: unknown) => void;
+  mockReadClosure.mockImplementationOnce(() => new Promise(yes => { resolve = yes; }));
+  const mounted = await render(view()); await act(async () => socket().event('connect'));
+  await act(async () => socket().event('discussions:lifecycle', { coupleId, discussionId }));
+  mockGeneration = 2; await mounted.rerender(view());
+  await act(async () => resolve({ coupleId, discussionId, serverNow: '2026-11-10T12:00:00.000Z', closure: { state: 'DELETED', consentVersion: 1 } }));
+  expect(client.getQueryData(['closure', 1, coupleId, discussionId])).toBeUndefined();
+  expect(client.getQueryData(['closure', 2, coupleId, discussionId])).toBeUndefined();
+});
+
+test('known-thread reconciliation continues periodically only while the current scope is foreground and online', async () => {
+  const mounted = await render(view());
+  expect(mockReconcileClosures).toHaveBeenCalledTimes(1);
+  await act(async () => { await jest.advanceTimersByTimeAsync(15_000); });
+  expect(mockReconcileClosures).toHaveBeenCalledTimes(2);
+  await act(async () => focusManager.setFocused(false));
+  await act(async () => { await jest.advanceTimersByTimeAsync(45_000); });
+  expect(mockReconcileClosures).toHaveBeenCalledTimes(2);
+  await act(async () => focusManager.setFocused(true));
+  expect(mockReconcileClosures).toHaveBeenCalledTimes(3);
+  await mounted.unmount();
+  await act(async () => { await jest.advanceTimersByTimeAsync(15_000); });
+  expect(mockReconcileClosures).toHaveBeenCalledTimes(3);
 });

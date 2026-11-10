@@ -2,7 +2,10 @@ import { focusManager, onlineManager, useQueryClient } from '@tanstack/react-que
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { z } from 'zod';
-import { messagesChangedSchema } from '@unsaid/contracts';
+import { discussionLifecycleChangedSchema, messagesChangedSchema } from '@unsaid/contracts';
+import { useAuth } from '@/auth/provider';
+import { reconcileClosure } from '@/features/discussions/closure';
+import type { ClosureResponse } from '@unsaid/contracts';
 import { notesKey } from './data';
 import { useNoteScope } from './queries';
 
@@ -15,6 +18,7 @@ export function noteInvalidation(value: unknown, coupleId: string, lastVersion: 
 /** Sockets only invalidate memory. Reconnect/foreground always re-read REST. */
 export function useNotesRealtime(coupleId: string) {
   const scope = useNoteScope(coupleId);
+  const { outbox } = useAuth();
   const client = useQueryClient();
   const current = useRef(scope);
   useLayoutEffect(() => { current.current = scope; });
@@ -31,6 +35,7 @@ export function useNotesRealtime(coupleId: string) {
       void client.invalidateQueries({ queryKey: notesKey(scope.generation, coupleId) }).catch(() => undefined);
       void client.invalidateQueries({ queryKey: ['discussion', scope.generation, coupleId] }).catch(() => undefined);
       void client.invalidateQueries({ queryKey: ['messages', scope.generation, coupleId] }).catch(() => undefined);
+      void client.invalidateQueries({ queryKey: ['closure', scope.generation, coupleId] }).catch(() => undefined);
       void client.invalidateQueries({ queryKey: ['bootstrap', scope.generation] }).catch(() => undefined);
     };
     const disconnect = () => {
@@ -73,14 +78,28 @@ export function useNotesRealtime(coupleId: string) {
         // and reauthorized, including after a reconnect or a missed event.
         void client.invalidateQueries({ queryKey: ['messages', scope.generation, coupleId, event.data.discussionId] }).catch(() => undefined);
       });
+      candidate.on('discussions:lifecycle', (value: unknown) => {
+        if (!active() || socket !== candidate) return;
+        const event = discussionLifecycleChangedSchema.safeParse(value);
+        if (!event.success || event.data.coupleId !== coupleId) return;
+        // A socket can only request an authorized read. It cannot manufacture
+        // either consent or a deletion barrier on the device.
+        void outbox.readDiscussionClosure(event.data.discussionId).then(result => {
+          if (!active() || socket !== candidate) return;
+          client.setQueryData<ClosureResponse>(['closure', scope.generation, coupleId, event.data.discussionId], previous => reconcileClosure(previous, result));
+          refresh();
+        }).catch(() => undefined);
+      });
       candidate.on('connect_error', schedule);
       candidate.on('disconnect', () => { refresh(); schedule(); });
       candidate.connect();
     };
-    const update = () => { if (active()) { refresh(); connect(); } else disconnect(); };
+    const reconcile = () => { if (active()) void outbox.reconcileDiscussionClosures().catch(() => undefined); };
+    const update = () => { if (active()) { refresh(); connect(); reconcile(); } else disconnect(); };
+    const scan = setInterval(reconcile, 15_000);
     const focus = focusManager.subscribe(update);
     const online = onlineManager.subscribe(update);
     update();
-    return () => { stopped = true; focus(); online(); disconnect(); };
-  }, [client, coupleId, scope.allowed, scope.generation, scope.session]);
+    return () => { stopped = true; clearInterval(scan); focus(); online(); disconnect(); };
+  }, [client, coupleId, outbox, scope.allowed, scope.generation, scope.session]);
 }

@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { DatabaseSync } from 'node:sqlite';
-import type { Bootstrap, ChatMessage, DiscussionResponse, MessageResponse, RefreshResponse, VoiceUploadResponse } from '@unsaid/contracts';
+import type { Bootstrap, ChatMessage, ClosureResponse, DiscussionResponse, MessageResponse, RefreshResponse, VoiceUploadResponse } from '@unsaid/contracts';
 import { ApiFailure, type RequestOptions, type Transport } from '../src/api/client';
 import { SessionStore } from '../src/auth/session-store';
 import { OutboxCoordinator, type OutboxScope } from '../src/features/outbox/coordinator';
@@ -22,12 +22,13 @@ async function setup(options?:{listDurable?:()=>Promise<DurableVoice[]>;removeAc
  const message=(id:string,key:string,content:string):MessageResponse=>({coupleId,discussionId:id,serverNow:stamp(),lastSequence:String(++sequence),message:{id:operation(++next),discussionId:id,authorUserId:accountId,ownership:'AUTHOR',operationId:key,kind:'TEXT',content,sequence:String(sequence),createdAt:stamp()}});
  const post=jest.fn<Promise<unknown>,[string,RequestOptions]>();post.mockImplementation(async(path,options)=>message(path.includes(otherDiscussion)?otherDiscussion:discussionId,options.key!,(options.body as{content:string}).content));
  const readDiscussion=jest.fn(async(id:string)=>known(id));
- const transport:Transport=async<T,>(path:string,options:RequestOptions={})=>{if(path==='/me/bootstrap')return state as T;if(path.endsWith('/'+discussionId))return await readDiscussion(discussionId)as T;if(path.endsWith('/'+otherDiscussion))return await readDiscussion(otherDiscussion)as T;return await post(path,options)as T;};
+ const readClosure=jest.fn<Promise<ClosureResponse>,[string]>(async(id:string)=>({coupleId,discussionId:id,serverNow:stamp(),closure:{state:'OPEN',consentVersion:1}}));
+ const transport:Transport=async<T,>(path:string,options:RequestOptions={})=>{if(path==='/me/bootstrap')return state as T;if(path.endsWith('/closure'))return await readClosure(path.split('/').at(-2)!)as T;if(path.endsWith('/'+discussionId))return await readDiscussion(discussionId)as T;if(path.endsWith('/'+otherDiscussion))return await readDiscussion(otherDiscussion)as T;return await post(path,options)as T;};
  let saved:string|null=null;const session=new SessionStore(transport,{get:async()=>saved,set:async value=>{saved=value;},remove:async()=>{saved=null;}},()=>operation(++next));await session.accept(tokens(),0,accountId);
  const readRange=jest.fn(async()=>({base64:'T2dnUw==',byteSize:4,sha256:'b'.repeat(64)}));const remove=jest.fn(async()=>undefined),purgeScope=jest.fn(async()=>undefined),confirmedMessage=jest.fn(async(_r:MessageResponse,_s:OutboxScope,_c:()=>boolean)=>undefined),clearDiscussion=jest.fn();
  const coordinator=new OutboxCoordinator({session,storage:async()=>storage,uuid:()=>operation(++next),now:Date.now,getBootstrap:()=>state,setBootstrap:value=>{state=value;},clearBootstrap:()=>{state=undefined;},clearNotes:jest.fn(),confirmed:async()=>undefined,confirmedMessage,clearDiscussion,voice:{readRange,remove,purgeScope,...options}});
  await coordinator.scopeChanged();await coordinator.rememberDiscussion(known(),0);await coordinator.rememberDiscussion(known(otherDiscussion),0);fixtures.push({database,coordinator});
- return{database,coordinator,storage,session,post,readDiscussion,readRange,remove,purgeScope,confirmedMessage,clearDiscussion,message};
+ return{database,coordinator,storage,session,post,readDiscussion,readClosure,readRange,remove,purgeScope,confirmedMessage,clearDiscussion,message};
 }
 const tick=async(ms=0)=>{await jest.advanceTimersByTimeAsync(ms);};
 beforeEach(()=>{jest.useFakeTimers();jest.setSystemTime(new Date('2026-11-07T16:00:00.000Z'));});
@@ -57,6 +58,49 @@ test('a denied discussion purges its pending sends and prevents both a late ACK 
  http.resolve(f.message(discussionId,operation(),'Revoked'));await tick();
  await expect(f.coordinator.rememberDiscussion(known(),0)).rejects.toMatchObject({code:'STALE_SESSION'});
  expect(await f.coordinator.loadKnownDiscussion(discussionId)).toBeNull();expect(f.confirmedMessage).not.toHaveBeenCalled();expect(f.coordinator.snapshot().pendingMessages).toEqual([]);expect(f.purgeScope).toHaveBeenCalledWith({accountId,coupleId,discussionId});
+});
+
+test('an authenticated closure tombstone silently purges its lane and cannot be undone by a late ACK or cache write',async()=>{
+ const f=await setup(),http=deferred<unknown>();f.post.mockReturnValue(http.promise);
+ await f.coordinator.enqueueText(discussionId,'Deleted intent',operation());f.coordinator.setEnvironment(true,true);await tick();
+ const scope=f.coordinator.scope()!,revision=f.coordinator.revision();
+ await f.coordinator.acceptDiscussionClosure({coupleId,discussionId,serverNow:stamp(),closure:{state:'DELETED',consentVersion:1}},discussionId,scope,revision);
+ expect(f.coordinator.discussionWasClosed(discussionId)).toBe(true);expect(f.coordinator.allowsDiscussion(discussionId)).toBe(false);
+ expect(f.coordinator.allowsDiscussion(otherDiscussion)).toBe(true);expect(f.coordinator.snapshot().failure).toBeNull();
+ http.resolve(f.message(discussionId,operation(),'Deleted intent'));await tick();
+ expect(f.confirmedMessage).not.toHaveBeenCalled();expect(await f.storage.list(accountId)).toEqual([]);
+ await expect(f.coordinator.rememberDiscussion(known(),0)).rejects.toMatchObject({code:'STALE_SESSION'});
+ expect(await f.storage.loadDiscussion(accountId,coupleId,discussionId)).toBeNull();
+ expect(await f.storage.loadDiscussion(accountId,coupleId,otherDiscussion)).not.toBeNull();
+ expect(f.purgeScope).toHaveBeenCalledWith({accountId,coupleId,discussionId});
+});
+
+test('a generic discussion refusal becomes silent only after a current authenticated deletion proof',async()=>{
+ const f=await setup();f.coordinator.setEnvironment(true,true);await tick();
+ f.readClosure.mockResolvedValue({coupleId,discussionId,serverNow:stamp(),closure:{state:'DELETED',consentVersion:1}});
+ await f.coordinator.handleDiscussionFailure(new ApiFailure('DISCUSSION_UNAVAILABLE',404),discussionId,f.coordinator.scope(),f.coordinator.revision());
+ expect(f.readClosure).toHaveBeenCalledWith(discussionId);expect(f.coordinator.discussionWasClosed(discussionId)).toBe(true);
+ expect(f.coordinator.snapshot().failure).toBeNull();expect(f.coordinator.allowsDiscussion(otherDiscussion)).toBe(true);
+});
+
+test.each(['couple','discussion','generation'] as const)('a deletion proof for a different %s cannot clear the current data',async mismatch=>{
+ const f=await setup();const scope=f.coordinator.scope()!;
+ const proof={coupleId:mismatch==='couple'?operation(99):coupleId,discussionId:mismatch==='discussion'?otherDiscussion:discussionId,serverNow:stamp(),closure:{state:'DELETED',consentVersion:1}};
+ await expect(f.coordinator.acceptDiscussionClosure(proof,discussionId,mismatch==='generation'?{...scope,generation:99}:scope,f.coordinator.revision())).rejects.toMatchObject({code:mismatch==='generation'?'STALE_SESSION':'INVALID_RESPONSE'});
+ expect(f.coordinator.discussionWasClosed(discussionId)).toBe(false);expect(f.coordinator.allowsDiscussion(discussionId)).toBe(true);expect(f.clearDiscussion).not.toHaveBeenCalled();
+});
+
+test('foreground reconciliation continues past its first bounded page and removes a deletion discovered after restart',async()=>{
+ const f=await setup();
+ const ids=Array.from({length:25},(_,index)=>`99999999-9999-4999-8999-${String(index+1).padStart(12,'0')}`);
+ for(const id of ids)await f.coordinator.rememberDiscussion(known(id),0);
+ const deleted=ids[0];f.readClosure.mockImplementation(async id=>({coupleId,discussionId:id,serverNow:stamp(),closure:{state:id===deleted?'DELETED':'OPEN',consentVersion:1}}));
+ f.coordinator.setEnvironment(true,true);await tick();
+ await f.coordinator.reconcileDiscussionClosures();expect(f.readClosure).toHaveBeenCalledTimes(20);expect(f.readClosure).not.toHaveBeenCalledWith(deleted);
+ await f.coordinator.reconcileDiscussionClosures();expect(f.readClosure).toHaveBeenCalledTimes(27);expect(f.readClosure).toHaveBeenCalledWith(deleted);
+ expect(f.coordinator.discussionWasClosed(deleted)).toBe(true);expect(await f.storage.loadDiscussion(accountId,coupleId,deleted)).toBeNull();
+ expect(f.coordinator.snapshot().failure).toBeNull();expect(f.coordinator.allowsDiscussion(discussionId)).toBe(true);
+ f.coordinator.setEnvironment(false,false);f.readClosure.mockClear();await f.coordinator.reconcileDiscussionClosures();expect(f.readClosure).not.toHaveBeenCalled();
 });
 
 test.each(['COUPLE_ACCESS_REVOKED','COUPLE_NOT_READY'] as const)('a discussion read reporting %s purges the whole relationship and rejects late ACKs',async code=>{
@@ -397,4 +441,29 @@ test('a READY read begun before a canonical couple denial cannot restore its enc
  expect(await f.storage.loadBootstrap(accountId)).toBeNull();
  await f.coordinator.scopeChanged();expect(f.coordinator.snapshot().ready).toBe(false);
  await expect(f.coordinator.enqueueNote('Cannot re-enable the revoked relationship')).rejects.toMatchObject({code:'STALE_SESSION'});
+});
+
+test('a canonical404 followed by a temporary closure failure purges fail-closed without a final alert, then resolves silently',async()=>{
+ const f=await setup();await f.coordinator.enqueueText(discussionId,'Must not survive',operation());
+ f.coordinator.setEnvironment(true,true);await tick();
+ f.readClosure.mockRejectedValueOnce(new ApiFailure('SERVICE_UNAVAILABLE',503)).mockResolvedValue({coupleId,discussionId,serverNow:stamp(),closure:{state:'DELETED',consentVersion:1}});
+ await f.coordinator.handleDiscussionFailure(new ApiFailure('DISCUSSION_UNAVAILABLE',404),discussionId,f.coordinator.scope(),f.coordinator.revision());
+ expect(f.coordinator.allowsDiscussion(discussionId)).toBe(false);expect(f.coordinator.discussionWasClosed(discussionId)).toBe(false);
+ expect(f.coordinator.checkingDiscussionClosure(discussionId)).toBe(true);expect(f.coordinator.snapshot().failure).toBeNull();
+ expect(await f.storage.loadDiscussion(accountId,coupleId,discussionId)).toBeNull();expect(await f.storage.list(accountId)).toEqual([]);
+ const posts=f.post.mock.calls.length;
+ await f.coordinator.reconcileDiscussionClosures();
+ expect(f.coordinator.discussionWasClosed(discussionId)).toBe(true);expect(f.coordinator.checkingDiscussionClosure(discussionId)).toBe(false);
+ expect(f.coordinator.snapshot().failure).toBeNull();expect(f.post).toHaveBeenCalledTimes(posts);
+ expect(f.coordinator.allowsDiscussion(otherDiscussion)).toBe(true);
+});
+
+test('a deferred cause check retains the useful refusal notice when REST proves the discussion was not closed',async()=>{
+ const f=await setup();f.coordinator.setEnvironment(true,true);await tick();
+ f.readClosure.mockRejectedValueOnce(new ApiFailure('NETWORK_UNAVAILABLE'));
+ await f.coordinator.handleDiscussionFailure(new ApiFailure('DISCUSSION_UNAVAILABLE',404),discussionId,f.coordinator.scope(),f.coordinator.revision());
+ expect(f.coordinator.snapshot().failure).toBeNull();expect(f.coordinator.checkingDiscussionClosure(discussionId)).toBe(true);
+ await f.coordinator.reconcileDiscussionClosures();
+ expect(f.coordinator.discussionWasClosed(discussionId)).toBe(false);expect(f.coordinator.checkingDiscussionClosure(discussionId)).toBe(false);
+ expect(f.coordinator.snapshot().failure).toMatch(/Certains envois ne sont plus possibles/);
 });

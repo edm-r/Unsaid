@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { NestFactory } from '@nestjs/core';
 import { WorkerModule } from './worker.module.js';
 import { ChatWorker } from './discussions/chat-worker.js';
+import { ClosureWorker } from './discussions/closure-worker.js';
 import { NoteOutboxRunner } from './notes/note-outbox-runner.js';
 import { NoteOutboxService } from './notes/note-outbox.service.js';
 import { AuthConfig } from './auth/auth-config.js';
@@ -24,13 +25,15 @@ async function main() {
   await notes.start();
   const chat = app.get(ChatWorker);
   await chat.start();
+  const closure = app.get(ClosureWorker);
+  await closure.start();
   const server = createServer((_request, response) => {
     if (_request.url !== '/health/ready') {
       response.writeHead(404).end();
       return;
     }
     void app.get(HealthService).ready().then((ready) => {
-      const healthy = ready && worker.isRunning() && connection.status === 'ready' && mail.isRunning() && notes.isRunning() && chat.healthy();
+      const healthy = ready && worker.isRunning() && connection.status === 'ready' && mail.isRunning() && notes.isRunning() && chat.healthy() && closure.healthy();
       response.writeHead(healthy ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       response.end(JSON.stringify({ service: 'unsaid-worker', status: healthy ? 'ok' : 'unavailable', revision: config.revision }));
     }).catch(() => response.writeHead(503).end());
@@ -48,7 +51,7 @@ async function main() {
     });
     const deadline = setTimeout(() => process.exit(1), 25000);
     deadline.unref();
-    void Promise.all([httpClosed, worker.close(), mail.close(), notes.close(), chat.close()]).then(async () => {
+    void Promise.all([httpClosed, worker.close(), mail.close(), notes.close(), chat.close(), closure.close()]).then(async () => {
       connection.disconnect();
       await app.close();
       operationalLog('worker_stopped');

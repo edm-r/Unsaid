@@ -89,7 +89,7 @@ export class MediaController {
     if (head || request.method === 'HEAD') { response.end(); return; }
     const controller = new AbortController();
     const abort = () => { controller.abort(); response.destroy(); };
-    const close = this.revocation.watch(request.auth.sessionId, async () => { await authorize(); }, abort);
+    const close = this.revocation.watch(request.auth.sessionId, async () => { await authorize(); }, abort, discussionId);
     if (!close) {
       for (const header of ['Content-Length', 'Content-Range', 'ETag', 'Content-Type']) response.removeHeader(header);
       throw new DomainError('RATE_LIMITED', 429);

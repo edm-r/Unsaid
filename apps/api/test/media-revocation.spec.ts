@@ -18,4 +18,12 @@ describe('active media authorizers', () => {
     await jest.advanceTimersByTimeAsync(2000); expect(stalled).toBe(1);
     closeA!(); closeB!();
   });
+  it('aborts both participants of only the deleted discussion immediately', () => {
+    const registry = new RevocationService(); let a = 0; let b = 0; let other = 0;
+    const closeA = registry.watch('a', async () => undefined, () => { a++; }, 'closed');
+    const closeB = registry.watch('b', async () => undefined, () => { b++; }, 'closed');
+    const closeOther = registry.watch('a', async () => undefined, () => { other++; }, 'still-open');
+    registry.revokeDiscussion('closed'); expect([a, b, other]).toEqual([1, 1, 0]);
+    closeA!(); closeB!(); closeOther!(); registry.revokeDiscussion('closed'); expect([a, b, other]).toEqual([1, 1, 0]);
+  });
 });

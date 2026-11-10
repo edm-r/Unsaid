@@ -3,7 +3,7 @@ import { Injectable, type BeforeApplicationShutdown } from '@nestjs/common';
 import { Server, type Socket } from 'socket.io';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
-import { messagesChangedSchema, type MessagesChanged } from '@unsaid/contracts';
+import { discussionLifecycleChangedSchema, messagesChangedSchema, type DiscussionLifecycleChanged, type MessagesChanged } from '@unsaid/contracts';
 import { AuthService } from '../auth/auth.service.js';
 import { RateLimitService } from '../auth/rate-limit.service.js';
 import { ConfigService } from '../config/config.service.js';
@@ -56,12 +56,20 @@ export class NotesRealtimeService implements BeforeApplicationShutdown {
     const subscriber = this.subscriber = this.redis.client.duplicate({ lazyConnect: true });
     const channel = `${this.config.values.queuePrefix}:notes-changed`;
     const chatChannel = `${this.config.values.queuePrefix}:messages-changed`;
+    const lifecycleChannel = `${this.config.values.queuePrefix}:discussions-lifecycle`;
     subscriber.on('error', () => undefined);
-    subscriber.on('ready', () => { void subscriber.subscribe(channel, chatChannel).catch(() => undefined); });
+    subscriber.on('ready', () => { void subscriber.subscribe(channel, chatChannel, lifecycleChannel).catch(() => undefined); });
     subscriber.on('message', (receivedChannel, raw) => {
-      if (![channel, chatChannel].includes(receivedChannel) || raw.length > 512) return;
+      if (![channel, chatChannel, lifecycleChannel].includes(receivedChannel) || raw.length > 512) return;
       let decoded: unknown;
       try { decoded = JSON.parse(raw); } catch { return; }
+      if (receivedChannel === lifecycleChannel) {
+        const event = discussionLifecycleChangedSchema.safeParse(decoded);
+        if (event.success) for (const [socket, subscription] of this.subscriptions) {
+          if (subscription.coupleId === event.data.coupleId) void this.authorizedLifecycleEmit(socket, event.data);
+        }
+        return;
+      }
       if (receivedChannel === chatChannel) {
         const event = messagesChangedSchema.safeParse(decoded);
         if (event.success) for (const [socket, subscription] of this.subscriptions) {
@@ -85,6 +93,20 @@ export class NotesRealtimeService implements BeforeApplicationShutdown {
         .finally(() => { this.checking = false; });
     }, 30_000);
     this.timer.unref();
+  }
+
+  private async authorizedLifecycleEmit(socket: Socket, event: DiscussionLifecycleChanged) {
+    const subscription = this.subscriptions.get(socket);
+    if (!subscription || !socket.connected) return;
+    try {
+      const actor = await this.auth.authenticate(subscription.accessToken);
+      await transaction(this.database.client, async tx => {
+        await requireNotesAccess(tx, actor, subscription.coupleId, false);
+        const closure = await tx.discussionClosure.findUnique({ where: { discussionId: event.discussionId } });
+        if (closure?.coupleId !== subscription.coupleId || !socket.connected || this.subscriptions.get(socket) !== subscription) return;
+        socket.emit('discussions:lifecycle', { coupleId: subscription.coupleId, discussionId: event.discussionId });
+      });
+    } catch { /* A hint never grants access or resurrects a deleted thread. */ }
   }
 
   private async authorizedChatEmit(socket: Socket, event: MessagesChanged) {

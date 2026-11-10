@@ -369,6 +369,47 @@ model DiscussionOutbox {
   @@index([completedAt, availableAt])
 }
 
+// Detached from the note/thread: retries and deletion recovery survive cascades.
+// Agreement identities are cleared once physical SQL deletion has completed.
+model DiscussionClosure {
+  discussionId String @id @db.Uuid
+  noteId String @unique @db.Uuid
+  coupleId String @db.Uuid
+  consentVersion Int
+  proposerUserId String? @db.Uuid
+  consentingUserId String? @db.Uuid
+  requestedAt DateTime @db.Timestamptz(3)
+  deletedAt DateTime? @db.Timestamptz(3)
+  ledgerRecordedAt DateTime? @db.Timestamptz(3)
+  purgedAt DateTime? @db.Timestamptz(3)
+  availableAt DateTime @default(now()) @db.Timestamptz(3)
+  attempts Int @default(0)
+  @@index([deletedAt, purgedAt, availableAt])
+  @@index([coupleId])
+}
+
+model ClosureConfirmationReceipt {
+  authorUserId String @db.Uuid
+  operationId String @db.Uuid
+  coupleId String @db.Uuid
+  discussionId String @db.Uuid
+  requestDigest String @db.Char(64)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@id([authorUserId, operationId])
+}
+
+// Invalidation only; resource deletion must never cascade this durable hint.
+model DiscussionLifecycleOutbox {
+  id String @id @default(uuid()) @db.Uuid
+  coupleId String @db.Uuid
+  discussionId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  availableAt DateTime @default(now()) @db.Timestamptz(3)
+  attempts Int @default(0)
+  @@index([completedAt, availableAt])
+}
+
 // No content, recipients or credentials. PostgreSQL remains authoritative if
 // Redis is lost; processing and publishing can repeat without re-sharing.
 model NoteOutbox {

@@ -6,6 +6,8 @@ import type { Request, Response, NextFunction } from 'express';
 import { AppModule } from './app.module.js';
 import { SafeExceptionFilter } from './common/safe-exception.filter.js';
 import { NotesRealtimeService } from './realtime/notes-realtime.service.js';
+import { ClosureService } from './discussions/closure.service.js';
+import { DeletionLedgerService } from './discussions/deletion-ledger.service.js';
 
 export async function createApp() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -23,6 +25,11 @@ export async function createApp() {
   });
   app.useGlobalFilters(new SafeExceptionFilter());
   app.enableShutdownHooks();
+  try {
+    const ledger = app.get(DeletionLedgerService);
+    if (ledger.settings.enabled) await ledger.fenceOpenRecords();
+    await app.get(ClosureService).reconcileLedger();
+  } catch (error) { await app.close(); throw error; }
   app.get(NotesRealtimeService).attach(app.getHttpServer());
   return app;
 }

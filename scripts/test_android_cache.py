@@ -2,6 +2,7 @@ import importlib.util
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -23,6 +24,7 @@ class AndroidCacheTest(unittest.TestCase):
         self.root_patch = patch.object(runner, 'ROOT', self.root)
         self.root_patch.start()
         self.addCleanup(self.root_patch.stop)
+        self.real_run = runner.run
         self.run_patch = patch.object(runner, 'run', side_effect=lambda args, **_: '\n'.join('4096\tprivate-name-not-reported' for _ in args[4:]) if args[:3] == ['du', '-s', '-B1'] else '')
         self.run_patch.start()
         self.addCleanup(self.run_patch.stop)
@@ -103,6 +105,63 @@ class AndroidCacheTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'CACHE_METADATA_INVALID'):
                 runner.cache_metadata(KEY)
         self.assertNotIn('private', json.dumps(runner.cache_metadata(KEY)))
+
+    def metadata_scan(self, seconds, counts):
+        def command(args, **kwargs):
+            timeout = kwargs['timeout']
+            if timeout is None or not 0 < timeout <= 30:
+                raise AssertionError('cache scan must keep a finite thirty-second maximum')
+            if seconds > timeout:
+                raise subprocess.TimeoutExpired(args, timeout, output=b'private-cache-path')
+            output = '\n'.join(str(counts[Path(path).name]) + '\tprivate-cache-path' for path in args[4:])
+            return subprocess.CompletedProcess(args, 0, stdout=output.encode())
+        return command
+
+    def test_slow_valid_scan_still_measures_cache_before_and_during_build_without_eviction(self):
+        runner.prepare_persistent_cache(self.attempt, KEY)
+        counts = {name: 4096 for name in runner.CACHE_BUCKETS}
+        counts['gradle-modules'] = 2 * runner.GIB
+        with patch.object(runner, 'run', wraps=self.real_run), \
+                patch.object(runner.subprocess, 'run', side_effect=self.metadata_scan(8, counts)), \
+                patch.object(runner.shutil, 'disk_usage', return_value=shutil._ntuple_diskusage(1, 1, 40 * runner.GIB)), \
+                patch.object(runner.shutil, 'rmtree') as remove:
+            runner.maintain_persistent_cache()
+            self.assertEqual(runner.prepare_persistent_cache(self.attempt, KEY), counts)
+            self.assertEqual(runner.persistent_cache_bytes(), sum(counts.values()))
+            remove.assert_not_called()
+        self.assertTrue(all((runner.cache_directory(KEY) / name).is_dir() for name in counts))
+
+    def test_slow_completed_scan_cannot_bypass_the_cache_budget(self):
+        runner.prepare_persistent_cache(self.attempt, KEY)
+        counts = {name: 0 for name in runner.CACHE_BUCKETS}
+        counts['gradle-modules'] = runner.CACHE_LIMIT + 4096
+        with patch.object(runner, 'run', wraps=self.real_run), \
+                patch.object(runner.subprocess, 'run', side_effect=self.metadata_scan(8, counts)):
+            with self.assertRaisesRegex(RuntimeError, '^CACHE_BUDGET_EXCEEDED$'):
+                runner.prepare_persistent_cache(self.attempt, KEY)
+            self.assertGreater(runner.persistent_cache_bytes(), runner.CACHE_LIMIT)
+
+    def test_hung_scan_fails_closed_without_eviction_or_success_and_redacts_paths(self):
+        runner.prepare_persistent_cache(self.attempt, KEY)
+        failures = []
+        counts = {name: 4096 for name in runner.CACHE_BUCKETS}
+        with patch.object(runner, 'run', wraps=self.real_run), \
+                patch.object(runner.subprocess, 'run', side_effect=self.metadata_scan(31, counts)) as scan, \
+                patch.object(runner, 'COMMAND_FAILURES', failures), patch.object(runner, 'COMMAND_STAGE', 'WORK'), \
+                patch.object(runner.time, 'monotonic', side_effect=[1, 31.005]), \
+                patch.object(runner.shutil, 'rmtree') as remove:
+            with self.assertRaises(subprocess.TimeoutExpired) as caught:
+                runner.maintain_persistent_cache()
+            self.assertEqual(scan.call_count, 1)
+            self.assertLess(caught.exception.timeout, 31)
+            response = runner.failure_response(caught.exception)
+            self.assertEqual(response['error'], 'REMOTE_BUILD_FAILED')
+            self.assertNotIn('temporaryCredentialsRemoved', response)
+            self.assertEqual([(event['family'], event['kind'], event['stage']) for event in response['commandFailures']],
+                             [('du', 'TIMEOUT', 'WORK')])
+            self.assertNotIn('private', json.dumps(response))
+            remove.assert_not_called()
+        self.assertTrue(runner.cache_directory(KEY).is_dir())
 
     def test_archive_abis_are_checked_independently_of_claimed_profile(self):
         artifact = self.root / 'app.apk'

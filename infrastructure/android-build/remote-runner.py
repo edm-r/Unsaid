@@ -85,8 +85,10 @@ def cache_metadata(key):
             checked_cache_directory(directory)
             present.append(name)
     if present:
-        # A single bounded metadata scan; no filenames/content enter the protocol.
-        lines = run(['du', '-s', '-B1', '--', *[str(base / name) for name in present]], timeout=5).splitlines()
+        # Reused caches can take longer to traverse under I/O contention. Keep
+        # one bounded scan; no filenames/content enter the protocol. The
+        # synchronous monitor waits here before checking health/heartbeat.
+        lines = run(['du', '-s', '-B1', '--', *[str(base / name) for name in present]], timeout=30).splitlines()
         if len(lines) != len(present):
             fail('CACHE_METADATA_INVALID')
         for name, line in zip(present, lines):

@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import type { Socket as ServerSocket } from 'socket.io';
 import { io, type Socket } from 'socket.io-client';
-import { closureResponseSchema } from '@unsaid/contracts';
+import { closureResponseSchema, type DiscussionLifecycleChanged } from '@unsaid/contracts';
 import { chatFixture } from './chat-fixture.js';
 import { DeletionCommitError, DeletionLedgerService, type DeletionManifest } from '../src/discussions/deletion-ledger.service.js';
 import { ClosureWorker } from '../src/discussions/closure-worker.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import type { Transaction } from '../src/database/transactions.js';
 import { RedisService } from '../src/queue/redis.service.js';
+import { NotesRealtimeService } from '../src/realtime/notes-realtime.service.js';
 
 const jest = (import.meta as ImportMeta & { jest: typeof globalThis.jest }).jest;
 const confirmation = { consentVersion: 1, confirmDeletion: true };
@@ -164,9 +166,46 @@ describe('two-person closure over isolated real PostgreSQL/Redis and HTTP', () =
       const removed = next('discussions:lifecycle'); await worker.publish();
       expect(await removed).toEqual({ coupleId: p.coupleId, discussionId: p.discussionId });
       expect(await f.db.client.discussion.findUnique({ where: { id: p.discussionId } })).toBeNull();
-      const received: unknown[] = []; socket.on('discussions:lifecycle', value => received.push(value));
-      await f.app.get(RedisService).client.publish(`${process.env.QUEUE_PREFIX}:discussions-lifecycle`, JSON.stringify({ coupleId: p.coupleId, discussionId: randomUUID() }));
-      await new Promise(resolve => setTimeout(resolve, 100)); expect(received).toEqual([]);
+      const canonical = { coupleId: p.coupleId, discussionId: p.discussionId };
+      const invalidDiscussionId = randomUUID();
+      expect(await f.db.client.discussionClosure.findUnique({ where: { discussionId: invalidDiscussionId } })).toBeNull();
+      const received: unknown[] = []; const receive = (value: unknown) => received.push(value);
+      socket.on('discussions:lifecycle', receive);
+      const lifecycle = f.app.get(NotesRealtimeService) as unknown as {
+        authorizedLifecycleEmit(socket: ServerSocket, event: DiscussionLifecycleChanged): Promise<void>;
+      };
+      const authorize = lifecycle.authorizedLifecycleEmit.bind(lifecycle);
+      const barrierEvent = 'test:lifecycle-processed'; const barrierNonce = randomUUID();
+      const observed = jest.spyOn(lifecycle, 'authorizedLifecycleEmit').mockImplementation(async (serverSocket, event) => {
+        // Observe the real auth/DB path; do not replace its decision or payload.
+        await authorize(serverSocket, event);
+        if (event.discussionId === invalidDiscussionId && serverSocket.id === socket?.id) {
+          // Same transport: any hint emitted by that call precedes this marker.
+          serverSocket.emit(barrierEvent, barrierNonce);
+        }
+      });
+      try {
+        const redis = f.app.get(RedisService).client;
+        const channel = `${process.env.QUEUE_PREFIX}:discussions-lifecycle`;
+        // Deletion and purge can leave separate, legitimate outbox hints.
+        // Also deliver explicit duplicates so an empty-array assertion cannot
+        // accidentally stand in for rejecting this particular invalid UUID.
+        for (let i = 0; i < 2; i++) {
+          const duplicate = next('discussions:lifecycle');
+          await redis.publish(channel, JSON.stringify(canonical));
+          expect(await duplicate).toEqual(canonical);
+        }
+        const processed = next(barrierEvent);
+        await redis.publish(channel, JSON.stringify({ coupleId: p.coupleId, discussionId: invalidDiscussionId }));
+        expect(await processed).toBe(barrierNonce);
+        expect(received.length).toBeGreaterThanOrEqual(2);
+        expect(received).not.toContainEqual({ coupleId: p.coupleId, discussionId: invalidDiscussionId });
+        // Reject every foreign/unknown payload, while permitting only genuine
+        // repeats of the canonical, still-authorized content-free hint.
+        expect(received).toEqual(received.map(() => canonical));
+      } finally {
+        observed.mockRestore(); socket.off('discussions:lifecycle', receive);
+      }
     } finally { socket?.disconnect(); }
   });
 });

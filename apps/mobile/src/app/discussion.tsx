@@ -1,4 +1,4 @@
-import { Redirect, router, useLocalSearchParams, usePreventRemove } from 'expo-router';
+import { Redirect, router, useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { randomUUID } from 'expo-crypto';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, FlatList, View, useWindowDimensions } from 'react-native';
@@ -41,6 +41,7 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
   const scope = useNoteScope(coupleId);
   const { snapshot, outbox } = useAuth();
   const queue = useOutbox();
+  const focused = useIsFocused();
   const { colors } = useUnsaidTheme();
   const { fontScale } = useWindowDimensions();
   const avatarSize = 36 * Math.max(1, Math.min(fontScale, 1.5));
@@ -163,12 +164,14 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
     held.current = false; gesture.current++;
     void captureRef.current?.cancel().catch(() => undefined);
     void stopPlayer.current();
-    if (!closed || closedNavigation.current) return;
-    closedNavigation.current = true;
+    if (!closed) return;
     textOperation.current = null; retainedVoiceRef.current = null;
+    // A retained background thread must not replace the screen above it.
+    if (!focused || closedNavigation.current) return;
+    closedNavigation.current = true;
     // Closure bypasses draft-abandonment prompts and has no final user alert.
     router.replace('/space');
-  }, [closed, unavailable]);
+  }, [closed, focused, unavailable]);
   const openClosure = () => { closure.clearConfirmationError(); setShowClosure(true); };
   const confirmClosure = async () => {
     try { await closure.confirm(); if (alive.current && scope.isCurrent()) setShowClosure(false); }

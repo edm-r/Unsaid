@@ -4,7 +4,7 @@ import type { Bootstrap, ChatMessage, ClosureResponse, DiscussionResponse } from
 import { renderRouter, screen } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 import { randomUUID } from 'expo-crypto';
-import { useSyncExternalStore as mockUseSyncExternalStore, type PropsWithChildren } from 'react';
+import { useEffect, useSyncExternalStore as mockUseSyncExternalStore, type PropsWithChildren } from 'react';
 import { Alert, FlatList, Text } from 'react-native';
 import { ApiFailure } from '../src/api/client';
 import RootLayout from '../src/app/_layout';
@@ -34,6 +34,7 @@ const mockPermission = jest.fn<Promise<VoicePermission>, []>(async () => ({ stat
 const mockRequestPermission = jest.fn(async () => ({ status: 'granted', canAskAgain: true }));
 const mockRemoveVoice = jest.fn<Promise<void>, [unknown, string]>(async () => undefined);
 const mockCaptureCancel = jest.fn(async () => undefined);
+const mockCaptureDispose = jest.fn(async () => undefined);
 jest.mock('../src/features/discussions/voice-native', () => ({
   getVoicePermissionAsync: () => mockPermission(), requestVoicePermissionAsync: () => mockRequestPermission(),
   removeVoiceAsync: (scope: unknown, token: string) => mockRemoveVoice(scope, token),
@@ -41,7 +42,7 @@ jest.mock('../src/features/discussions/voice-native', () => ({
 }));
 jest.mock('../src/features/discussions/voice-capture', () => ({ createVoiceCapture: (callbacks: VoiceCaptureCallbacks) => {
   mockCaptureCallbacks = callbacks;
-  return { pressIn: async () => undefined, release: async () => null, cancel: () => mockCaptureCancel(), dispose: async () => undefined };
+  return { pressIn: async () => undefined, release: async () => null, cancel: () => mockCaptureCancel(), dispose: () => mockCaptureDispose() };
 } }));
 const mockListeners = new Set<() => void>();
 const mockRequest = jest.fn();
@@ -105,6 +106,7 @@ beforeEach(() => {
   mockOutbox.scopeChanged.mockReset().mockResolvedValue(undefined); mockOutbox.operationState.mockReset().mockResolvedValue(undefined);
   mockCaptureCallbacks = null; mockPermission.mockReset().mockResolvedValue({ status: 'granted', canAskAgain: true });
   mockCaptureCancel.mockClear();
+  mockCaptureDispose.mockClear();
   mockRemoveVoice.mockReset().mockResolvedValue(undefined); mockRequestPermission.mockClear();
   mockMessagesRequest.mockReset().mockResolvedValue({ coupleId, discussionId, items: [], serverNow: now, lastSequence: '0', nextBefore: null, nextAfter: null, hasMore: false });
   onlineManager.setOnline(true);
@@ -684,6 +686,50 @@ test('a remotely proven closure cancels capture and exits without a draft-abando
     expect(alert).not.toHaveBeenCalled();
     expect(mockOutbox.enqueueVoice).not.toHaveBeenCalled();
     expect(screen.queryByRole('alert')).not.toBeOnTheScreen();
+  } finally { alert.mockRestore(); }
+});
+
+test('a closed discussion retained under Profile stops its own capture without replacing Profile, then exits when refocused', async () => {
+  let mountedDiscussions = 0;
+  function RetainedDiscussion() {
+    useEffect(() => {
+      mountedDiscussions++;
+      return () => { mountedDiscussions--; };
+    }, []);
+    return <DiscussionRoute />;
+  }
+  const alert = jest.spyOn(Alert, 'alert');
+  try {
+    mockRequest.mockResolvedValue(response());
+    await renderRouter({ ...routes, discussion: RetainedDiscussion }, { initialUrl: route });
+    await waitFor(() => expect(screen.getByTestId('chat-microphone')).toBeVisible());
+    await fireEvent(screen.getByTestId('chat-microphone'), 'pressIn');
+    await waitFor(() => expect(mockCaptureCallbacks).not.toBeNull());
+    expect(mountedDiscussions).toBe(1);
+
+    await act(async () => router.push('/profile'));
+    await waitFor(() => expect(screen.getByText('Profil')).toBeVisible());
+    // This route must actually remain mounted for the background closure case.
+    expect(mountedDiscussions).toBe(1);
+    expect(mockCaptureDispose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      const proof = closureResponse({ state: 'DELETED', consentVersion: 1 });
+      await mockOutbox.acceptDiscussionClosure(proof);
+      mockClient.setQueryData(closureKey(1, coupleId, discussionId), proof);
+    });
+    await waitFor(() => expect(mockCaptureCancel).toHaveBeenCalled());
+    expect(screen).toHavePathname('/profile');
+    expect(screen.getByText('Profil')).toBeVisible();
+    expect(mountedDiscussions).toBe(1);
+    expect(mockCaptureDispose).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
+
+    await act(async () => router.back());
+    await waitFor(() => expect(screen.getByText('Espace')).toBeVisible());
+    expect(screen).toHavePathname('/space');
+    expect(alert).not.toHaveBeenCalled();
+    expect(mockOutbox.enqueueVoice).not.toHaveBeenCalled();
   } finally { alert.mockRestore(); }
 });
 

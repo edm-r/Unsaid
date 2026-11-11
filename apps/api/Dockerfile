@@ -8,6 +8,7 @@ RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 
 FROM base AS dependencies
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY patches ./patches
 COPY apps/api/package.json ./apps/api/package.json
 COPY packages/contracts/package.json ./packages/contracts/package.json
 RUN pnpm --filter @unsaid/api... install --frozen-lockfile
@@ -29,6 +30,7 @@ CMD ["pnpm", "--filter", "@unsaid/api", "test:integration"]
 
 FROM base AS production-dependencies
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY patches ./patches
 COPY apps/api/package.json ./apps/api/package.json
 COPY packages/contracts/package.json ./packages/contracts/package.json
 # pnpm 10 legacy deploy explicitly unfreezes and re-resolves the lockfile.

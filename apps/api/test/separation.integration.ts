@@ -34,9 +34,14 @@ describe('unilateral separation over isolated real PostgreSQL/Redis and HTTP', (
   const mocks: { mockRestore(): void }[] = [];
   let unavailable: 'NOT_ATTEMPTED' | 'CAS_UNCERTAIN' | null = null;
   let unreadableCouple: string | null = null;
+  let refusedLedgerReads = 0;
   beforeAll(async () => {
     f = await chatFixture(); ledger = f.app.get(SeparationLedgerService);
     worker = f.app.get(SeparationWorker); separation = f.app.get(SeparationService);
+    // This fixture advances reconciliation and cleanup explicitly. A concurrent
+    // API scanner could otherwise legitimately purge before a later read fault
+    // is armed. Endpoint and manual reconciliation still use the real service.
+    await separation.beforeApplicationShutdown();
     // Only the independent S3 boundary is replaced. SQL, authorization,
     // projection, request idempotence and worker cleanup remain real.
     mocks.push(jest.spyOn(ledger, 'record').mockImplementation(async candidate => {
@@ -48,7 +53,7 @@ describe('unilateral separation over isolated real PostgreSQL/Redis and HTTP', (
       return previous ?? candidate;
     }), jest.spyOn(ledger, 'read').mockImplementation(async key => {
       const coupleId = key.split('/').at(-1)!.slice(0, -5);
-      if (coupleId === unreadableCouple) throw Error('isolated independent-record read outage');
+      if (coupleId === unreadableCouple) { refusedLedgerReads++; throw Error('isolated independent-record read outage'); }
       return commitments.get(coupleId) ?? null;
     }));
   });
@@ -252,8 +257,11 @@ describe('unilateral separation over isolated real PostgreSQL/Redis and HTTP', (
       await f.http(actor, 'get', `${notes}/${privateNote.id}`).expect(403);
     }
     await f.http(p.a, 'post', `${p.path}/voice-uploads/${upload.id}/finalize`, {}, uploadKey).expect(403);
+    await f.db.client.coupleSeparation.update({ where: { coupleId: p.coupleId }, data: { availableAt: new Date(0) } });
+    const beforeRefusal = refusedLedgerReads;
     unreadableCouple = p.coupleId;
     try { await worker.clean(); } finally { unreadableCouple = null; }
+    expect(refusedLedgerReads).toBe(beforeRefusal + 1);
     expect(await f.db.client.note.findUnique({ where: { id: privateNote.id } })).not.toBeNull();
     await f.db.client.coupleSeparation.update({ where: { coupleId: p.coupleId }, data: { availableAt: new Date(0) } });
     await worker.clean();

@@ -23,12 +23,23 @@ function retryableConflict(error: unknown): boolean {
 }
 
 export async function transaction<T>(client: PrismaClient, run: (tx: Transaction) => Promise<T>): Promise<T> {
+  const deadline = performance.now() + 12000;
   for (let attempt = 0; ; attempt += 1) {
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining < 2) throw new DomainError('SERVICE_UNAVAILABLE', 503);
+    // Keep the existing 5s acquisition/10s transaction ceilings, sharing the
+    // remaining retry budget so repeated conflicts cannot multiply them.
+    const maxWait = Math.min(5000, Math.max(1, Math.floor(remaining / 3)));
+    const timeout = Math.min(10000, remaining - maxWait);
     try {
-      return await client.$transaction(run, { isolationLevel: 'Serializable', maxWait: 5000, timeout: 10000 });
+      return await client.$transaction(run, { isolationLevel: 'Serializable', maxWait, timeout });
     } catch (error) {
-      if (!retryableConflict(error) || attempt >= 4) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 10 * 2 ** attempt));
+      if (!retryableConflict(error)) throw error;
+      // Eight simultaneous writers may need seven fresh snapshots before
+      // their turn. Jitter avoids restarting every loser in the same wave.
+      const delay = 10 + Math.floor(Math.random() * Math.min(250, 10 * 2 ** attempt));
+      if (attempt >= 11 || performance.now() + delay >= deadline) throw new DomainError('SERVICE_UNAVAILABLE', 503);
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
 }

@@ -15,15 +15,17 @@ function prismaError(code: string, meta?: Record<string, unknown>): Error {
 
 function clientWithFailures(failures: unknown[]) {
   let attempts = 0;
+  const options: { isolationLevel?: string; maxWait?: number; timeout?: number }[] = [];
   const client = {
-    async $transaction<T>(run: (tx: Transaction) => Promise<T>): Promise<T> {
+    async $transaction<T>(run: (tx: Transaction) => Promise<T>, configuration: typeof options[number]): Promise<T> {
+      options.push(configuration);
       const attempt = attempts++;
       const result = await run({} as Transaction);
       if (attempt < failures.length) throw failures[attempt];
       return result;
     },
   } as unknown as PrismaClient;
-  return { client, attempts: () => attempts };
+  return { client, attempts: () => attempts, options };
 }
 
 describe('serializable transaction retries', () => {
@@ -59,10 +61,32 @@ describe('serializable transaction retries', () => {
     expect(executions).toBe(1);
   });
 
-  it('stops after five attempts and preserves the final conflict', async () => {
-    const errors = Array.from({ length: 5 }, () => adapterError('TransactionWriteConflict'));
+  it('allows all eight writers through successive rolled-back snapshot conflicts without changing their operation identity', async () => {
+    // Worst-case model: one more preceding writer commits in each wave, so
+    // the eighth caller needs seven complete restarts. Real SQL/HTTP ordering
+    // remains asserted by chat.integration.ts on AWS.
+    const fixtures = Array.from({ length: 8 }, (_, index) => clientWithFailures(
+      Array.from({ length: index }, () => prismaError('P2034'))));
+    const executions = Array.from({ length: 8 }, () => 0);
+    const result = await Promise.all(fixtures.map((fixture, index) => transaction(fixture.client, async () => {
+      executions[index]! += 1;
+      return `same-operation-${index}`;
+    })));
+    expect(result).toEqual(Array.from({ length: 8 }, (_, index) => `same-operation-${index}`));
+    expect(fixtures.map(fixture => fixture.attempts())).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(executions).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    for (const fixture of fixtures) for (const option of fixture.options) {
+      expect(option.isolationLevel).toBe('Serializable');
+      expect(option.maxWait).toBeGreaterThan(0); expect(option.maxWait).toBeLessThanOrEqual(5000);
+      expect(option.timeout).toBeGreaterThan(0); expect(option.timeout).toBeLessThanOrEqual(10000);
+      expect(option.maxWait! + option.timeout!).toBeLessThanOrEqual(12000);
+    }
+  });
+
+  it('stops after twelve recognized conflicts with a retryable service response', async () => {
+    const errors = Array.from({ length: 12 }, () => adapterError('TransactionWriteConflict'));
     const fixture = clientWithFailures(errors);
-    await expect(transaction(fixture.client, async () => undefined)).rejects.toBe(errors[4]);
-    expect(fixture.attempts()).toBe(5);
+    await expect(transaction(fixture.client, async () => undefined)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+    expect(fixture.attempts()).toBe(12);
   });
 });

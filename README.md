@@ -8,7 +8,7 @@ Monorepo pnpm pour le mobile Expo/React Native et l’API NestJS. La référence
 - `infrastructure` : déploiement Docker Compose sur le serveur AWS.
 - `scripts` : vérification et builds de la révision GitHub intégrée.
 
-La fondation mobile conserve pour l’instant les écrans initiaux de `main`. Les parcours V3 seront réalisés ensuite, un par branche, avec le frontend et le backend correspondants.
+Les parcours V3 01 à 05 sont livrés. Le [parcours 05 — clôture à deux](docs/validation/v3-05-cloture-discussions.md) a été fusionné par la PR #19 à `987ab78f926e7d93aaa85d790fbb88748dce3a7e`, avec validations natives et deux lanceurs postmerge réussis. Le parcours 06, séparation et nouveau cycle, démarre depuis cette intégration vérifiée sur `codex/v3-06-separation-nouveau-cycle`, avec les mêmes exigences frontend, backend, revue et livraison.
 
 ## Développement mobile et vérifications
 
@@ -45,4 +45,4 @@ Après chaque merge validé vers `v3/base` :
 pnpm build:integration
 ```
 
-Le script récupère la révision GitHub dans un checkout isolé, la vérifie, puis lance et suit l’APK Android et l’application iOS Simulator sur Expo EAS. Les fichiers sont compilés et téléchargés depuis EAS ; ils ne sont pas construits sur l’EC2. Voir [le fonctionnement et la reprise des builds](docs/operations/v3-mobile-builds.md).
+Le script récupère la révision GitHub dans un checkout isolé, exécute les contrôles puis produit ou réutilise les artefacts complets du même commit après vérification de leurs empreintes et métadonnées natives. Les exécuteurs locaux sont privilégiés : Android peut compiler sur EC2, iOS nécessite le Mac/Xcode ou un artefact cloud EAS approuvé. Les provenances restent distinctes ; un APK ARM64 d’essai ne remplace pas l’universel de livraison. Voir [le fonctionnement et la reprise des builds](docs/operations/v3-mobile-builds.md) et [les builds Android EC2](docs/operations/v3-android-ec2-builds.md).

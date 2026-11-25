@@ -4,11 +4,13 @@ import type { Transaction } from '../database/transactions.js';
 import { now } from '../database/transactions.js';
 import { AuthConfig } from '../auth/auth-config.js';
 import { DomainError } from '../common/domain-error.js';
+import { userSeparationPending } from './separation-barrier.js';
 
 @Injectable()
 export class BootstrapService {
   constructor(private readonly config: AuthConfig) {}
-  async read(tx: Transaction, userId: string): Promise<Bootstrap> {
+  async read(tx: Transaction, userId: string, reconciledCoupleId?: string): Promise<Bootstrap> {
+    if (userSeparationPending(userId, reconciledCoupleId)) throw new DomainError('SERVICE_UNAVAILABLE', 503);
     const user = await tx.user.findUnique({ where: { id: userId } });
     if (!user) throw new DomainError('SESSION_REVOKED', 401);
     const time = await now(tx);
@@ -18,9 +20,10 @@ export class BootstrapService {
     });
     const base = { serverNow: time.toISOString(), version: user.version, self: { id: user.id, email: user.email } };
     if (!membership) {
-      const invitation = await tx.invitation.findFirst({ where: { ownerId: userId, consumedAt: null, revokedAt: null } });
+      const invitation = await tx.invitation.findFirst({ where: { ownerId: userId, epoch: user.invitationEpoch, consumedAt: null, revokedAt: null } });
       return {
         ...base, gate: 'INVITATION', couple: null,
+        ...(user.separatedCoupleId && user.separatedAt ? { separation: { coupleId: user.separatedCoupleId, endedAt: user.separatedAt.toISOString() } } : {}),
         invitation: invitation?.codeEnvelope
           ? this.config.crypto.decrypt<{ code: string }>('invitation', invitation.id, invitation.codeEnvelope) : null,
       };

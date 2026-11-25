@@ -85,6 +85,11 @@ describe('real authentication and couple persistence', () => {
     return { ...credentials, userId: credentials.bootstrap.self.id, email: current.email };
   }
 
+  async function actor(userId: string) {
+    const session = await db.client.session.findFirstOrThrow({ where: { userId, revokedAt: null, expiresAt: { gt: new Date() } } });
+    return { userId, sessionId: session.id };
+  }
+
   it('does not create a user or invitation before proof, or verify before SMTP accepts', async () => {
     const current = await challenge();
     expect(await db.client.user.findUnique({ where: { email: current.email } })).toBeNull();
@@ -211,14 +216,14 @@ describe('real authentication and couple persistence', () => {
 
   it('generates exactly one explicit invitation across concurrent taps and reconnects', async () => {
     const user = await account();
-    expect((await couples.read(user.userId)).invitation).toBeNull();
-    const results = await Promise.all([couples.generate(user.userId, randomUUID()), couples.generate(user.userId, randomUUID())]);
+    expect((await couples.read(await actor(user.userId))).invitation).toBeNull();
+    const results = await Promise.all([couples.generate(await actor(user.userId), randomUUID()), couples.generate(await actor(user.userId), randomUUID())]);
     expect(results[0]!.invitation).toEqual(results[1]!.invitation);
-    expect((await couples.read(user.userId)).invitation).toEqual(results[0]!.invitation);
+    expect((await couples.read(await actor(user.userId))).invitation).toEqual(results[0]!.invitation);
     const row = await db.client.invitation.findFirstOrThrow({ where: { ownerId: user.userId } });
     expect(row.codeDigest).not.toBe(results[0]!.invitation!.code);
     expect(row.codeEnvelope).not.toContain(`"code":"${results[0]!.invitation!.code}"`);
-    await expect(couples.accept(user.userId, results[0]!.invitation!.code, randomUUID())).rejects.toMatchObject({ code: 'SELF_INVITATION' });
+    await expect(couples.accept(await actor(user.userId), results[0]!.invitation!.code, randomUUID())).rejects.toMatchObject({ code: 'SELF_INVITATION' });
 
     let absentCode = config.crypto.invitationCode();
     while (await db.client.invitation.count({ where: { codeDigest: config.crypto.digest('invitation-code', absentCode) } })) {
@@ -235,25 +240,25 @@ describe('real authentication and couple persistence', () => {
 
   it('allows only one recipient to consume a code and clears both pending invitations', async () => {
     const [a, b, c] = await Promise.all([account(), account(), account()]);
-    const code = (await couples.generate(a.userId, randomUUID())).invitation!.code;
-    await couples.generate(b.userId, randomUUID());
-    await couples.generate(c.userId, randomUUID());
-    const results = await Promise.allSettled([couples.accept(b.userId, code, randomUUID()), couples.accept(c.userId, code, randomUUID())]);
+    const code = (await couples.generate(await actor(a.userId), randomUUID())).invitation!.code;
+    await couples.generate(await actor(b.userId), randomUUID());
+    await couples.generate(await actor(c.userId), randomUUID());
+    const results = await Promise.allSettled([couples.accept(await actor(b.userId), code, randomUUID()), couples.accept(await actor(c.userId), code, randomUUID())]);
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     const rejected = results.find((result) => result.status === 'rejected');
     if (rejected?.status === 'rejected') expectDomain(rejected.reason, 'INVITATION_UNAVAILABLE');
-    const owner = await couples.read(a.userId);
+    const owner = await couples.read(await actor(a.userId));
     expect(owner.gate).toBe('NICKNAME_REQUIRED');
     expect(owner.invitation).toBeNull();
     expect(await db.client.membership.count({ where: { coupleId: owner.couple!.id } })).toBe(2);
     const winner = owner.couple!.partner.id;
-    expect((await couples.read(winner)).invitation).toBeNull();
+    expect((await couples.read(await actor(winner))).invitation).toBeNull();
     expect(await db.client.invitation.count({ where: { ownerId: { in: [a.userId, winner] }, codeEnvelope: { not: null } } })).toBe(0);
-    await expect(couples.generate(a.userId, randomUUID())).rejects.toMatchObject({ code: 'ALREADY_LINKED' });
+    await expect(couples.generate(await actor(a.userId), randomUUID())).rejects.toMatchObject({ code: 'ALREADY_LINKED' });
 
     const winnerSession = winner === b.userId ? b : c;
     const loser = winner === b.userId ? c : b;
-    const remainingInvitation = (await couples.read(loser.userId)).invitation;
+    const remainingInvitation = (await couples.read(await actor(loser.userId))).invitation;
     expect(remainingInvitation).not.toBeNull();
     const participants = [a.userId, b.userId, c.userId];
     const persistedState = async () => ({
@@ -279,11 +284,11 @@ describe('real authentication and couple persistence', () => {
 
   it('resolves reciprocal simultaneous invitations as one relationship without replacing partners', async () => {
     const [a, b] = await Promise.all([account(), account()]);
-    const ac = (await couples.generate(a.userId, randomUUID())).invitation!.code;
-    const bc = (await couples.generate(b.userId, randomUUID())).invitation!.code;
-    const results = await Promise.allSettled([couples.accept(a.userId, bc, randomUUID()), couples.accept(b.userId, ac, randomUUID())]);
+    const ac = (await couples.generate(await actor(a.userId), randomUUID())).invitation!.code;
+    const bc = (await couples.generate(await actor(b.userId), randomUUID())).invitation!.code;
+    const results = await Promise.allSettled([couples.accept(await actor(a.userId), bc, randomUUID()), couples.accept(await actor(b.userId), ac, randomUUID())]);
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-    const [aa, bb] = await Promise.all([couples.read(a.userId), couples.read(b.userId)]);
+    const [aa, bb] = await Promise.all([couples.read(await actor(a.userId)), couples.read(await actor(b.userId))]);
     expect(aa.couple!.id).toBe(bb.couple!.id);
     expect(aa.couple!.partner.id).toBe(b.userId);
     expect(await db.client.membership.count({ where: { userId: { in: [a.userId, b.userId] }, endedAt: null } })).toBe(2);
@@ -291,57 +296,57 @@ describe('real authentication and couple persistence', () => {
 
   it('enforces cross nicknames, independent versions, readiness and repeated mutation recovery', async () => {
     const [a, b] = await Promise.all([account(), account()]);
-    const code = (await couples.generate(a.userId, randomUUID())).invitation!.code;
+    const code = (await couples.generate(await actor(a.userId), randomUUID())).invitation!.code;
     const acceptKey = randomUUID();
-    await couples.accept(b.userId, code, acceptKey);
+    await couples.accept(await actor(b.userId), code, acceptKey);
     await expect(transaction(db.client, (tx) => bootstrap.requireReady(tx, a.userId))).rejects.toMatchObject({ code: 'COUPLE_NOT_READY' });
     const nicknameKey = randomUUID();
-    const first = await couples.setNickname(a.userId, { nickname: 'Chéri', expectedVersion: 0 }, nicknameKey);
+    const first = await couples.setNickname(await actor(a.userId), { coupleId: (await couples.read(await actor(a.userId))).couple!.id, nickname: 'Chéri', expectedVersion: 0 }, nicknameKey);
     expect(first.gate).toBe('WAITING_PARTNER_NICKNAME');
     expect(first.couple!.receivedNickname).toBeNull();
-    expect((await couples.read(b.userId)).couple!.receivedNickname).toEqual({ value: 'Chéri' });
-    await couples.setNickname(a.userId, { nickname: 'Chéri', expectedVersion: 0 }, nicknameKey);
+    expect((await couples.read(await actor(b.userId))).couple!.receivedNickname).toEqual({ value: 'Chéri' });
+    await couples.setNickname(await actor(a.userId), { coupleId: (await couples.read(await actor(a.userId))).couple!.id, nickname: 'Chéri', expectedVersion: 0 }, nicknameKey);
     await expect(transaction(db.client, (tx) => bootstrap.requireReady(tx, b.userId))).rejects.toMatchObject({ code: 'COUPLE_NOT_READY' });
-    await couples.setNickname(b.userId, { nickname: 'Doudou', expectedVersion: 0 }, randomUUID());
-    expect((await couples.read(a.userId)).gate).toBe('READY');
+    await couples.setNickname(await actor(b.userId), { coupleId: (await couples.read(await actor(b.userId))).couple!.id, nickname: 'Doudou', expectedVersion: 0 }, randomUUID());
+    expect((await couples.read(await actor(a.userId))).gate).toBe('READY');
     await expect(transaction(db.client, (tx) => bootstrap.requireReady(tx, a.userId))).resolves.toBe(first.couple!.id);
-    expect((await couples.accept(b.userId, code, acceptKey)).gate).toBe('READY');
+    expect((await couples.accept(await actor(b.userId), code, acceptKey)).gate).toBe('READY');
     const concurrent = await Promise.allSettled([
-      couples.setNickname(a.userId, { nickname: 'Soleil', expectedVersion: 1 }, randomUUID()),
-      couples.setNickname(a.userId, { nickname: 'Amour', expectedVersion: 1 }, randomUUID()),
+      couples.setNickname(await actor(a.userId), { coupleId: (await couples.read(await actor(a.userId))).couple!.id, nickname: 'Soleil', expectedVersion: 1 }, randomUUID()),
+      couples.setNickname(await actor(a.userId), { coupleId: (await couples.read(await actor(a.userId))).couple!.id, nickname: 'Amour', expectedVersion: 1 }, randomUUID()),
     ]);
     expect(concurrent.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     const rejected = concurrent.find((result) => result.status === 'rejected');
     if (rejected?.status === 'rejected') expectDomain(rejected.reason, 'NICKNAME_VERSION_CONFLICT');
-    const unauthorized = await request(app.getHttpServer()).put('/v1/couple/partner-nickname').set('Authorization', `Bearer ${a.accessToken}`).set('Idempotency-Key', randomUUID()).send({ nickname: 'Moi', expectedVersion: 2, targetUserId: a.userId }).expect(400);
+    const unauthorized = await request(app.getHttpServer()).put('/v1/couple/partner-nickname').set('Authorization', `Bearer ${a.accessToken}`).set('Idempotency-Key', randomUUID()).send({ coupleId: first.couple!.id, nickname: 'Moi', expectedVersion: 2, targetUserId: a.userId }).expect(400);
     expect(unauthorized.body.error.code).toBe('VALIDATION_ERROR');
-    expect((await couples.read(a.userId)).couple!.receivedNickname).toEqual({ value: 'Doudou' });
+    expect((await couples.read(await actor(a.userId))).couple!.receivedNickname).toEqual({ value: 'Doudou' });
   });
 
   it('creates only one relationship when one person simultaneously accepts two different codes', async () => {
     const [a, b, c] = await Promise.all([account(), account(), account()]);
-    const bc = (await couples.generate(b.userId, randomUUID())).invitation!.code;
-    const cc = (await couples.generate(c.userId, randomUUID())).invitation!.code;
-    const results = await Promise.allSettled([couples.accept(a.userId, bc, randomUUID()), couples.accept(a.userId, cc, randomUUID())]);
+    const bc = (await couples.generate(await actor(b.userId), randomUUID())).invitation!.code;
+    const cc = (await couples.generate(await actor(c.userId), randomUUID())).invitation!.code;
+    const results = await Promise.allSettled([couples.accept(await actor(a.userId), bc, randomUUID()), couples.accept(await actor(a.userId), cc, randomUUID())]);
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     expect(await db.client.membership.count({ where: { userId: a.userId, endedAt: null } })).toBe(1);
-    const actual = await couples.read(a.userId);
+    const actual = await couples.read(await actor(a.userId));
     const untouched = actual.couple!.partner.id === b.userId ? c.userId : b.userId;
-    expect((await couples.read(untouched)).gate).toBe('INVITATION');
-    expect((await couples.read(untouched)).invitation).not.toBeNull();
+    expect((await couples.read(await actor(untouched))).gate).toBe('INVITATION');
+    expect((await couples.read(await actor(untouched))).invitation).not.toBeNull();
   });
 
   it('accepts both initial nickname submissions concurrently and enforces SQL membership constraints', async () => {
     const [a, b] = await Promise.all([account(), account()]);
-    const code = (await couples.generate(a.userId, randomUUID())).invitation!.code;
-    const paired = await couples.accept(b.userId, code, randomUUID());
+    const code = (await couples.generate(await actor(a.userId), randomUUID())).invitation!.code;
+    const paired = await couples.accept(await actor(b.userId), code, randomUUID());
     const results = await Promise.all([
-      couples.setNickname(a.userId, { nickname: 'Soleil', expectedVersion: 0 }, randomUUID()),
-      couples.setNickname(b.userId, { nickname: 'Étoile', expectedVersion: 0 }, randomUUID()),
+      couples.setNickname(await actor(a.userId), { coupleId: (await couples.read(await actor(a.userId))).couple!.id, nickname: 'Soleil', expectedVersion: 0 }, randomUUID()),
+      couples.setNickname(await actor(b.userId), { coupleId: (await couples.read(await actor(b.userId))).couple!.id, nickname: 'Étoile', expectedVersion: 0 }, randomUUID()),
     ]);
     expect(results).toHaveLength(2);
-    expect((await couples.read(a.userId)).gate).toBe('READY');
-    expect((await couples.read(b.userId)).couple!.receivedNickname).toEqual({ value: 'Soleil' });
+    expect((await couples.read(await actor(a.userId))).gate).toBe('READY');
+    expect((await couples.read(await actor(b.userId))).couple!.receivedNickname).toEqual({ value: 'Soleil' });
     const outsider = await account();
     await expect(db.client.membership.create({ data: { coupleId: paired.couple!.id, userId: outsider.userId } })).rejects.toThrow();
     await expect(db.client.couple.create({ data: {} })).rejects.toThrow();
@@ -385,8 +390,8 @@ describe('real authentication and couple persistence', () => {
     const user = await account();
     if (mutation === 'nickname') {
       const partner = await account();
-      const code = (await couples.generate(partner.userId, randomUUID())).invitation!.code;
-      await couples.accept(user.userId, code, randomUUID());
+      const code = (await couples.generate(await actor(partner.userId), randomUUID())).invitation!.code;
+      await couples.accept(await actor(user.userId), code, randomUUID());
     }
     const redis = app.get(RedisService).client;
     const userKey = `auth-rate:${kind}-user:${config.crypto.digest('rate', user.userId)}`;
@@ -401,11 +406,12 @@ describe('real authentication and couple persistence', () => {
       nicknames: await db.client.nicknameAssignment.findMany({ where: { authorUserId: user.userId }, select: { version: true, updatedAt: true } }),
       idempotencyRecords: await db.client.idempotencyRecord.count({ where: { scope } }),
     });
+    const targetCoupleId = (await couples.read(await actor(user.userId))).couple?.id;
     const send = (expectedVersion: number) => {
       const agent = request(app.getHttpServer());
       const call = mutation === 'generate' ? agent.post('/v1/couple/invitations') : agent.put('/v1/couple/partner-nickname');
       return call.set('Authorization', `Bearer ${user.accessToken}`).set('Idempotency-Key', randomUUID())
-        .set('X-Forwarded-For', origin).send(mutation === 'generate' ? {} : { nickname: 'Soleil', expectedVersion });
+        .set('X-Forwarded-For', origin).send(mutation === 'generate' ? {} : { coupleId: targetCoupleId, nickname: 'Soleil', expectedVersion });
     };
     try {
       await send(0).expect(mutation === 'generate' ? 201 : 200);

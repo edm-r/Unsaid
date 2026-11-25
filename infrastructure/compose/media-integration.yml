@@ -13,7 +13,7 @@ services:
       - >-
         export DATABASE_URL="postgresql://unsaid:$$(cat /run/secrets/postgres_password)@postgres:5432/unsaid_test_foundation";
         pnpm --filter @unsaid/api migrate:deploy;
-        exec pnpm --filter @unsaid/api exec jest --runInBand --selectProjects integration --runTestsByPath test/media-s3.integration.ts test/closure-s3.integration.ts
+        exec pnpm --filter @unsaid/api exec jest --runInBand --selectProjects integration --runTestsByPath test/media-s3.integration.ts test/closure-s3.integration.ts test/separation-s3.integration.ts
     networks: [test, media_test_egress]
 networks:
   media_test_egress:

@@ -2,21 +2,27 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { acceptInvitationSchema, type AcceptInvitationInput, type Bootstrap } from '@unsaid/contracts';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
 import { Pressable, View } from 'react-native';
 import { ApiFailure } from '@/api/client';
 import { useApplyBootstrap, useAuth, useBootstrap } from '@/auth/provider';
 import { Button, Card, Copy, ErrorNotice, Field, Header, Icon, LinkBadge, Screen } from '@/components/unsaid/ui';
-import { CopyInvitation } from '@/features/onboarding/copy-invitation';
+import { CopyInvitation, useCopyInvitation } from '@/features/onboarding/copy-invitation';
 import { NicknameSheet } from '@/features/onboarding/nickname-sheet';
 import { useAction, useServerCountdown } from '@/features/onboarding/use-action';
 import { fontFamily, useUnsaidTheme } from '@/theme';
+import { NewCycleView } from '@/features/couples/new-cycle-view';
+import { useCoupleSeparation } from '@/features/couples/use-couple-separation';
 
-export default function ConnectionScreen() {
-  const { session } = useAuth();
+function ConnectionContent() {
+  const { session, snapshot } = useAuth();
+  const client = useQueryClient();
   const query = useBootstrap();
   const data = query.data!;
   const apply = useApplyBootstrap();
+  const copy = useCopyInvitation(data.invitation?.code ?? '');
+  const separation = useCoupleSeparation(data.separation?.coupleId ?? null);
   const { mode } = useLocalSearchParams<{ mode?: string }>();
   const initial = useRef(data.gate);
   const [stage, setStage] = useState<'choose' | 'join' | 'generated' | 'wait'>(mode === 'join' ? 'join' : data.invitation ? 'wait' : 'choose');
@@ -31,14 +37,35 @@ export default function ConnectionScreen() {
   const form = useForm<AcceptInvitationInput>({ resolver: zodResolver(acceptInvitationSchema), defaultValues: { code: '' } });
   const rate = action.error instanceof ApiFailure ? action.error : null;
   const cooldown = useServerCountdown(rate?.retryAt, rate?.serverNow);
+  const current = () => {
+    const active = session.snapshot();
+    const canonical = client.getQueryData<Bootstrap>(['bootstrap', snapshot.generation]);
+    return active.status === 'signedIn' && active.generation === snapshot.generation && active.accountId === data.self.id
+      && canonical?.self.id === data.self.id && canonical.version === data.version
+      && canonical.couple?.id === data.couple?.id && canonical.invitation?.code === data.invitation?.code;
+  };
   useEffect(() => { if (initial.current === 'READY' && data.gate === 'READY') router.replace('/space'); }, [data.gate]);
   const generate = () => { void action.run('generate', async (key) => {
-    const next = await session.request<Bootstrap>('/couple/invitations', { method: 'POST', body: {}, key }); apply(next);
+    if (!current()) throw new ApiFailure('STALE_SESSION');
+    const next = await session.request<Bootstrap>('/couple/invitations', { method: 'POST', body: {}, key });
+    if (!current()) throw new ApiFailure('STALE_SESSION');
+    apply(next);
   }, () => setStage('generated')); };
   const join = form.handleSubmit(({ code }) => { void action.run(code, async (key) => {
-    try { apply(await session.request<Bootstrap>('/couple/invitations/accept', { method: 'POST', body: { code }, key })); }
+    try {
+      if (!current()) throw new ApiFailure('STALE_SESSION');
+      const next = await session.request<Bootstrap>('/couple/invitations/accept', { method: 'POST', body: { code }, key });
+      if (!current()) throw new ApiFailure('STALE_SESSION');
+      apply(next);
+    }
     catch (error) { if (error instanceof ApiFailure && error.code === 'ALREADY_LINKED') await query.refetch(); throw error; }
   }); });
+  if (data.gate === 'INVITATION' && data.separation && data.invitation && stage !== 'join') {
+    return <NewCycleView realServerCode={data.invitation.code} copyBusy={copy.busy} copied={copy.copied} error={copy.error ?? separation.error ?? query.error}
+      onCopy={() => { void copy.copy(); }} onJoin={() => { action.clearError(); setStage('join'); }} onProfile={() => router.push('/profile')}
+      cleanupPending={separation.pending} cleanupBusy={separation.checking}
+      onRetryCleanup={separation.online ? () => { void separation.retryRead().catch(() => undefined); } : undefined} />;
+  }
   if (data.gate !== 'INVITATION' || stage === 'wait') {
     const ready = data.gate === 'READY';
     const needsName = data.gate === 'NICKNAME_REQUIRED';
@@ -65,4 +92,11 @@ export default function ConnectionScreen() {
       <ErrorNotice error={action.error ?? query.error} />
     </View>
   </Screen>;
+}
+
+export default function ConnectionScreen() {
+  const { snapshot } = useAuth();
+  const { data } = useBootstrap();
+  const identity = `${snapshot.generation}:${data?.couple?.id ?? data?.separation?.coupleId ?? 'solo'}`;
+  return <ConnectionContent key={identity} />;
 }

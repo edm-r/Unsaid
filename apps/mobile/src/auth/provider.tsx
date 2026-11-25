@@ -9,6 +9,7 @@ import { ApiFailure, createTransport } from '@/api/client';
 import { SessionStore } from './session-store';
 import { clearEmailRequest } from './email-request';
 import { pendingAccountPurges, type AccountPurgeIntent } from './pending-account-purges';
+import { pendingCoupleSeparations } from './pending-couple-separations';
 import { OutboxCoordinator } from '@/features/outbox/coordinator';
 import { getOutboxStorage } from '@/features/outbox/storage-native';
 import { applyNote, clearPrivateNoteQueries, filterDiscussionCards, notesKey, type NotesData } from '@/features/notes/data';
@@ -58,7 +59,7 @@ function confirmDiscardPending(): Promise<boolean> {
 export function AppProvider({ children }: PropsWithChildren) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } } }));
   const [outbox] = useState(() => new OutboxCoordinator({
-    session, storage: getOutboxStorage, uuid: randomUUID,
+    session, storage: getOutboxStorage, uuid: randomUUID, separations: pendingCoupleSeparations,
     getBootstrap: (generation) => client.getQueryData(['bootstrap', generation]),
     setBootstrap: (next, generation) => client.setQueryData(['bootstrap', generation], next),
     // Clear the live observer's old READY data without cancelling/refetching the
@@ -147,6 +148,8 @@ export function AppProvider({ children }: PropsWithChildren) {
         }
         await session.restore();
         if (!active) return;
+        await outbox.restoreCoupleSeparations();
+        if (!active) return;
         for (const intent of intents) {
           const current = session.snapshot();
           if (current.accountId === intent.accountId && current.status !== 'signedOut') {
@@ -174,7 +177,7 @@ export function AppProvider({ children }: PropsWithChildren) {
           // identity, and contains no server notes or private history.
           try {
             const cached = await (await getOutboxStorage()).loadBootstrap(restored.accountId);
-            if (active && session.snapshot().generation === restored.generation && cached) client.setQueryData(['bootstrap', restored.generation], cached);
+            if (active && session.snapshot().generation === restored.generation && cached?.couple && outbox.allowsCachedCouple(restored.accountId, cached.couple.id)) client.setQueryData(['bootstrap', restored.generation], cached);
           } catch { /* Online bootstrap remains available; deposits fail safely. */ }
         }
         if (active) setInitialReady(true);
@@ -278,6 +281,7 @@ export function useBootstrap() {
       const expectedScope = outbox.scope();
       const revision = outbox.revision();
       try {
+        await outbox.reconcileCoupleSeparations(snapshot.generation);
         const next = await session.request<Bootstrap>('/me/bootstrap');
         return await outbox.acceptBootstrap(next, snapshot.generation);
       } catch (error) {

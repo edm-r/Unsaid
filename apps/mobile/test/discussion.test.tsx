@@ -55,7 +55,7 @@ let mockDiscussionClosed = false;
 let mockClient: QueryClient;
 const mockSession = { snapshot: () => mockSnapshot, request: (path: string, ...args: unknown[]) => path.endsWith('/closure') ? mockClosureRequest(path, ...args) : path.includes('/messages?') ? mockMessagesRequest(path, ...args) : mockRequest(path, ...args) };
 const mockQueue = { pendingNotes: [], pendingMessages: [], ready: true, online: true, failure: null, scope: `1:${fixture.self.id}:${coupleId}` };
-const mockOutbox = { revision: () => 0, allows: () => true, allowsDiscussion: () => !mockDiscussionBlocked,
+const mockOutbox = { separationPending: () => false, revision: () => 0, allows: () => true, allowsDiscussion: () => !mockDiscussionBlocked,
   discussionWasClosed: () => mockDiscussionClosed,
   checkingDiscussionClosure: () => false,
   acceptDiscussionClosure: jest.fn(async (value: unknown) => {

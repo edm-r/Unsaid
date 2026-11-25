@@ -144,7 +144,12 @@ export class DeletionLedgerService implements OnApplicationShutdown {
   async inventory(cursor?: string) {
     if (!this.settings.enabled) throw new DomainError('SERVICE_UNAVAILABLE', 503);
     const page = await this.client.send(new ListObjectsV2Command({ Bucket: this.settings.bucket,
-      Prefix: this.settings.prefix, MaxKeys: 100, ContinuationToken: cursor }), { abortSignal: AbortSignal.timeout(5000) });
+      Prefix: this.settings.prefix, Delimiter: '/', MaxKeys: 100, ContinuationToken: cursor }), { abortSignal: AbortSignal.timeout(5000) });
+    // Couple-end records have their own schema, fencing and replay. Never
+    // traverse that namespace as if it contained discussion deletions.
+    for (const common of page.CommonPrefixes ?? []) {
+      if (common.Prefix !== `${this.settings.prefix}couples/`) throw Error('Invalid deletion inventory prefix');
+    }
     const keys = (page.Contents ?? []).map(object => object.Key);
     for (const key of keys) { if (!key) throw Error('Invalid deletion inventory'); this.assertKey(key); }
     if (page.IsTruncated && !page.NextContinuationToken) throw Error('Invalid deletion inventory cursor');

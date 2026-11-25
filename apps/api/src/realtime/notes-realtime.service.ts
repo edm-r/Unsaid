@@ -3,7 +3,7 @@ import { Injectable, type BeforeApplicationShutdown } from '@nestjs/common';
 import { Server, type Socket } from 'socket.io';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
-import { discussionLifecycleChangedSchema, messagesChangedSchema, type DiscussionLifecycleChanged, type MessagesChanged } from '@unsaid/contracts';
+import { coupleLifecycleChangedSchema, discussionLifecycleChangedSchema, messagesChangedSchema, type CoupleLifecycleChanged, type DiscussionLifecycleChanged, type MessagesChanged } from '@unsaid/contracts';
 import { AuthService } from '../auth/auth.service.js';
 import { RateLimitService } from '../auth/rate-limit.service.js';
 import { ConfigService } from '../config/config.service.js';
@@ -12,6 +12,8 @@ import { transaction } from '../database/transactions.js';
 import { requireNotesAccess } from '../notes/note-access.js';
 import { RedisService } from '../queue/redis.service.js';
 import { requireDiscussionAccess } from '../discussions/discussion-access.js';
+import { RevocationService } from '../auth/revocation.service.js';
+import { requireCoupleSession } from '../couples/couple-session.js';
 
 const credential = z.object({ accessToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/), coupleId: z.uuid() }).strict();
 export const notesChangedSchema = z.object({ coupleId: z.uuid(), version: z.number().int().nonnegative() }).strict();
@@ -25,9 +27,11 @@ export class NotesRealtimeService implements BeforeApplicationShutdown {
   private subscriber?: Redis;
   private timer?: ReturnType<typeof setInterval>;
   private checking = false;
+  private stopLifecycle?: () => void;
   private readonly subscriptions = new Map<Socket, Subscription>();
   constructor(private readonly auth: AuthService, private readonly rate: RateLimitService,
-    private readonly database: DatabaseService, private readonly redis: RedisService, private readonly config: ConfigService) {}
+    private readonly database: DatabaseService, private readonly redis: RedisService, private readonly config: ConfigService,
+    private readonly revocation: RevocationService) {}
 
   attach(http: HttpServer) {
     const io = this.io = new Server(http, { path: '/v1/realtime', transports: ['websocket'],
@@ -57,12 +61,25 @@ export class NotesRealtimeService implements BeforeApplicationShutdown {
     const channel = `${this.config.values.queuePrefix}:notes-changed`;
     const chatChannel = `${this.config.values.queuePrefix}:messages-changed`;
     const lifecycleChannel = `${this.config.values.queuePrefix}:discussions-lifecycle`;
+    const coupleChannel = `${this.config.values.queuePrefix}:couples-lifecycle`;
+    this.stopLifecycle = this.revocation.onCoupleEnded(coupleId => {
+      for (const [socket, subscription] of this.subscriptions) {
+        if (subscription.coupleId === coupleId) void this.authorizedCoupleEnded(socket, { coupleId, state: 'ENDED' });
+      }
+    });
     subscriber.on('error', () => undefined);
-    subscriber.on('ready', () => { void subscriber.subscribe(channel, chatChannel, lifecycleChannel).catch(() => undefined); });
+    subscriber.on('ready', () => { void subscriber.subscribe(channel, chatChannel, lifecycleChannel, coupleChannel).catch(() => undefined); });
     subscriber.on('message', (receivedChannel, raw) => {
-      if (![channel, chatChannel, lifecycleChannel].includes(receivedChannel) || raw.length > 512) return;
+      if (![channel, chatChannel, lifecycleChannel, coupleChannel].includes(receivedChannel) || raw.length > 512) return;
       let decoded: unknown;
       try { decoded = JSON.parse(raw); } catch { return; }
+      if (receivedChannel === coupleChannel) {
+        const event = coupleLifecycleChangedSchema.safeParse(decoded);
+        if (event.success) for (const [socket, subscription] of this.subscriptions) {
+          if (subscription.coupleId === event.data.coupleId) void this.authorizedCoupleEnded(socket, event.data);
+        }
+        return;
+      }
       if (receivedChannel === lifecycleChannel) {
         const event = discussionLifecycleChangedSchema.safeParse(decoded);
         if (event.success) for (const [socket, subscription] of this.subscriptions) {
@@ -93,6 +110,27 @@ export class NotesRealtimeService implements BeforeApplicationShutdown {
         .finally(() => { this.checking = false; });
     }, 30_000);
     this.timer.unref();
+  }
+
+  /** Ending access cannot be authorized by readyCouple. Only a still-valid
+   * account session and the irreversible former-member act authorize this hint. */
+  private async authorizedCoupleEnded(socket: Socket, event: CoupleLifecycleChanged) {
+    const subscription = this.subscriptions.get(socket);
+    if (!subscription || !socket.connected || subscription.coupleId !== event.coupleId) return;
+    try {
+      const actor = await this.auth.authenticate(subscription.accessToken);
+      await transaction(this.database.client, async tx => {
+        await requireCoupleSession(tx, actor);
+        await tx.$queryRaw`SELECT id FROM "Couple" WHERE id = ${event.coupleId}::uuid FOR SHARE`;
+        const ended = await tx.coupleSeparation.findUnique({ where: { coupleId: event.coupleId } });
+        if (!ended || ![ended.memberAId, ended.memberBId].includes(actor.userId)) throw Error('Former membership unavailable');
+        if (socket.connected && this.subscriptions.get(socket) === subscription) socket.emit('couples:lifecycle', event);
+      });
+      this.subscriptions.delete(socket); socket.disconnect(true);
+    } catch {
+      // A forged/early hint never emits an ENDED state; ordinary periodic
+      // authorization continues independently if no act has committed yet.
+    }
   }
 
   private async authorizedLifecycleEmit(socket: Socket, event: DiscussionLifecycleChanged) {
@@ -149,6 +187,7 @@ export class NotesRealtimeService implements BeforeApplicationShutdown {
   async beforeApplicationShutdown() {
     if (this.timer) clearInterval(this.timer);
     this.subscriber?.disconnect();
+    this.stopLifecycle?.();
     this.subscriptions.clear();
     if (this.io) await new Promise<void>((resolve) => this.io!.close(() => resolve()));
   }

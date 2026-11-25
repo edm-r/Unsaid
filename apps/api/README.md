@@ -1,6 +1,6 @@
 # API et worker Unsaid V3
 
-NestJS 12, Prisma 7, PostgreSQL, Redis et BullMQ. Le premier parcours comprend la connexion par code e-mail, les sessions révocables, la génération explicite d’invitations, la liaison et les surnoms croisés. Les états publics et schémas Zod sont partagés avec le mobile dans [packages/contracts](../../packages/contracts/src/index.ts).
+NestJS 12, Prisma 7, PostgreSQL, Redis et BullMQ. L’API comprend la connexion par code e-mail, les sessions révocables, les invitations, la liaison et les surnoms croisés, puis les notes et discussions persistantes. Le backend du parcours 06 ajoute la séparation unilatérale et un nouveau cycle ; sa validation distante et native reste à effectuer. Les états publics et schémas Zod sont partagés avec le mobile dans [packages/contracts](../../packages/contracts/src/index.ts).
 
 Le [contrat du parcours](../../docs/api/journey-01.md) décrit les routes `/v1`, les erreurs, les gates, l’idempotence et les limites SMTP. Les parcours notes/discussions, S3, push et WebSocket ne sont pas simulés dans cette API.
 
@@ -80,4 +80,19 @@ AUTH_ENVELOPE_KEY_FILE=/run/secrets/auth_envelope_key
 
 Le lanceur crée les secrets de test temporaires. Les suites refusent les noms de base et préfixes non réservés aux tests. Elles couvrent les dépendances réelles, OTP/rotation/révocation, retries après réponse perdue, invitations concurrentes, surnoms croisés, contraintes SQL, gates et confidentialité des jobs. Le transport de mail enregistré en mémoire est injecté uniquement dans ces suites isolées ; aucun credential Gmail n’y est nécessaire.
 
-Les tests d’intégration ne font pas partie de `pnpm test`. Leur exécution sur EC2, le véritable essai Gmail jusqu’à réception et les parcours natifs Android/iOS doivent être consignés séparément avant validation de la livraison. Ce README n’atteste pas leur réussite. Les autorisations S3, les futurs parcours métier et leurs validations restent hors du périmètre de ces suites.
+Les tests d’intégration ne font pas partie de `pnpm test`. Leur exécution sur EC2, le véritable essai Gmail jusqu’à réception et les parcours natifs Android/iOS doivent être consignés séparément avant validation de la livraison. Ce README n’atteste pas leur réussite. Les suites d’authentification ne valident pas à elles seules S3 ni les autres parcours métier ; leurs suites et preuves dédiées restent distinctes.
+
+## Parcours 06 — séparation et nouveau cycle, en validation
+
+`GET /v1/couples/:coupleId/separation` lit l’état `LINKED` ou `ENDED` pour un membre autorisé. `POST` exige `Idempotency-Key` et le corps strict `{ "consentVersion": 1, "confirmSeparation": true }`. Un accord suffit pour une liaison acceptée, `ACTIVE` ou `PENDING_NICKNAMES`. Les comptes et leurs sessions restent valides ; les deux accès à l’ancien couple sont retirés, ses contenus privés/partagés/programmés sont purgés, et chacun reçoit une nouvelle invitation. Toute nouvelle liaison a un UUID distinct.
+
+La réponse inclut un bootstrap relu maintenant, jamais un ancien code conservé dans une réponse d’idempotence. `Bootstrap.separation` est optionnel et réservé au compte séparé, sans couple courant, à la gate `INVITATION`. Le hint `couples:lifecycle` ne transporte que l’ancien `coupleId` et `state: ENDED` ; REST reste l’autorité. Un retry sur un ancien couple ne termine pas le couple ultérieur.
+
+L’acte strict `COUPLE_ENDED` est engagé par CAS S3 dans `v3/deletions/staging/couples/<UUID>.json`, sous la protection existante du registre. Il contient les identités techniques et les passages d’epoch, sans code ni contenu. Il est distinct du manifeste de clôture d’une discussion et ne fabrique pas deux consentements. Le reçu de séparation survit au cache d’idempotence d’une heure et à son nettoyage différé. Les epochs d’invitation ne diminuent jamais : un replay invalide les générations antérieures et préserve les codes/couples ultérieurs présents. Les codes enregistrés sont réutilisés lors des retries normaux.
+
+Deux changements incompatibles doivent être coordonnés :
+
+- `PUT /v1/couple/partner-nickname` exige désormais `coupleId` dans son corps. Le serveur vérifie cette cible avant le cache d’idempotence ; une commande retardée de C1 ne peut pas modifier C2. Les anciens clients sans cette propriété sont refusés.
+- Après création d’un registre `couples/`, un lecteur antérieur au parcours 06 refuse cet inventaire et ne passe pas la readiness. Ne pas supprimer ou ignorer les actes pour faciliter un rollback : employer une image compatible avec les deux familles de registre. Voir [les contraintes de restauration](../../docs/operations/v3-staging-server.md#parcours-06--compatibilité-et-restauration-préparées).
+
+À ce stade, **190 tests unitaires API**, lint, typecheck et génération Prisma ont réussi localement sous Node 22. **Seize cas d’intégration ordinaires et cinq cas S3 réels sont rédigés, mais non exécutés** ; les migrations et ces intégrations doivent être vérifiées sur AWS. Les suites S3 exigent leur préfixe de test isolé et `ALLOW_SERVER_MEDIA_TESTS=1`. Le déploiement, les builds et les validations mobiles/natives/Figma ne sont pas attestés par ces contrôles locaux. Voir [le bilan provisoire du parcours 06](../../docs/validation/v3-06-separation-nouveau-cycle.md).

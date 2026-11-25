@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { countGraphemes, splitGraphemes } from 'unicode-segmenter/grapheme';
+import type { SeparationSummary } from './separation.ts';
 export * from './notes.ts';
 export * from './schedule.ts';
 export * from './chat.ts';
 export * from './closure.ts';
+export * from './separation.ts';
 
 export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email());
 export const otpCodeSchema = z.string().regex(/^\d{6}$/);
@@ -24,7 +26,7 @@ export const requestOtpSchema = z.object({ email: emailSchema }).strict();
 export const verifyOtpSchema = z.object({ code: otpCodeSchema }).strict();
 export const refreshSessionSchema = z.object({ refreshToken: opaqueTokenSchema }).strict();
 export const acceptInvitationSchema = z.object({ code: invitationCodeSchema }).strict();
-export const setPartnerNicknameSchema = z.object({ nickname: nicknameSchema, expectedVersion: z.number().int().min(0) }).strict();
+export const setPartnerNicknameSchema = z.object({ coupleId: z.uuid(), nickname: nicknameSchema, expectedVersion: z.number().int().min(0) }).strict();
 export const emptyBodySchema = z.object({}).strict();
 
 export type RequestOtpInput = z.infer<typeof requestOtpSchema>;
@@ -41,6 +43,8 @@ export interface Bootstrap {
   self: { id: string; email: string };
   gate: Gate;
   invitation: { code: string } | null;
+  /** Present only for a separated account without a current couple, at INVITATION. */
+  separation?: SeparationSummary | null;
   couple: null | {
     id: string;
     status: 'PENDING_NICKNAMES' | 'ACTIVE';

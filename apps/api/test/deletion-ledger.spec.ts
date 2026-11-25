@@ -98,4 +98,28 @@ describe('independent irreversible consent ledger and startup fencing', () => {
     expect(() => replayConfiguration({ ...env, UNSAID_RESTORE_WRITERS_STOPPED: '0' }, ['--apply'])).toThrow();
     expect(() => replayConfiguration(env, ['--apply', '--force'])).toThrow();
   });
+  it('lists direct deletions with a delimiter and leaves only the known couples namespace to its owner', async () => {
+    const ledger = fixture().service(); const prefix = ledger.settings.prefix; const key = ledger.key(randomUUID());
+    const calls: ListObjectsV2Command[] = [];
+    Object.defineProperty(ledger, 'client', { value: { async send(command: ListObjectsV2Command) {
+      calls.push(command);
+      return { Contents: [{ Key: key }], CommonPrefixes: [{ Prefix: prefix + 'couples/' }],
+        IsTruncated: true, NextContinuationToken: 'next-page' };
+    } } });
+    expect(await ledger.inventory('current-page')).toEqual({ keys: [key], next: 'next-page' });
+    expect(calls[0]!.input).toMatchObject({ Prefix: prefix, Delimiter: '/', MaxKeys: 100, ContinuationToken: 'current-page' });
+  });
+  it('refuses unknown nested inventories, nested deletion keys and incomplete pagination', async () => {
+    const pages = [
+      { CommonPrefixes: [{ Prefix: 'v3/deletions/test/unit/unknown/' }] },
+      { CommonPrefixes: [{}] },
+      { Contents: [{ Key: 'v3/deletions/test/unit/couples/' + randomUUID() + '.json' }] },
+      { IsTruncated: true },
+    ];
+    for (const page of pages) {
+      const ledger = fixture().service();
+      Object.defineProperty(ledger, 'client', { value: { async send() { return page; } } });
+      await expect(ledger.inventory()).rejects.toThrow();
+    }
+  });
 });

@@ -39,11 +39,11 @@ export function Copy({ variant = 'body', muted, style, ...props }: TextProps & {
   const { colors } = useUnsaidTheme();
   return <Text {...props} style={[type[variant], { color: muted ? colors.muted : colors.text }, style]} />;
 }
-export function Button({ label, onPress, secondary, plain, plainTone = 'primary', compact, disabled, busy, testID }: { label: string; onPress: () => void; secondary?: boolean; plain?: boolean; plainTone?: 'primary' | 'text'; compact?: boolean; disabled?: boolean; busy?: boolean; testID?: string }) {
+export function Button({ label, onPress, secondary, destructive, plain, plainTone = 'primary', compact, disabled, busy, testID }: { label: string; onPress: () => void; secondary?: boolean; destructive?: boolean; plain?: boolean; plainTone?: 'primary' | 'text'; compact?: boolean; disabled?: boolean; busy?: boolean; testID?: string }) {
   const { colors } = useUnsaidTheme();
   const blocked = disabled || busy;
   const color = blocked ? colors.disabledText : plain ? colors[plainTone] : secondary ? colors.text : colors.onPrimary;
-  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!blocked, busy: !!busy }} disabled={blocked} onPress={onPress} style={({ pressed }) => [styles.button, compact && { minHeight: 36, paddingVertical: 8 }, { backgroundColor: plain ? 'transparent' : blocked ? colors.disabled : secondary ? colors.soft : colors.primary, opacity: pressed ? 0.8 : 1 }, !secondary && !plain && !blocked && { boxShadow: shadows.primary }]}>
+  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!blocked, busy: !!busy }} disabled={blocked} onPress={onPress} style={({ pressed }) => [styles.button, compact && { minHeight: 36, paddingVertical: 8 }, { backgroundColor: plain ? 'transparent' : blocked ? colors.disabled : secondary ? colors.soft : destructive ? colors.error : colors.primary, opacity: pressed ? 0.8 : 1 }, !secondary && !plain && !blocked && { boxShadow: shadows.primary }]}>
     {busy && <ActivityIndicator size="small" color={color} />}
     <Copy variant={compact ? 'small' : 'action'} style={{ color, textAlign: 'center' }}>{label}</Copy>
   </Pressable>;

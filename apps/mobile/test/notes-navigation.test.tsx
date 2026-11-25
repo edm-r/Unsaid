@@ -16,7 +16,8 @@ let mockSnapshot = { status: 'signedIn', generation: 1 };
 let mockBootstrap = fixture;
 let mockClient: QueryClient;
 const mockSession = { snapshot: () => mockSnapshot, request: jest.fn() };
-const mockOutbox = { revision: () => 0, allows: () => true };
+const mockEnvironment = { online: true };
+const mockOutbox = { subscribe: () => () => undefined, snapshot: () => mockEnvironment, separationPending: () => false, revision: () => 0, allows: () => true };
 jest.mock('../src/features/outbox/provider', () => ({ useOutbox: () => ({ pendingNotes: [], ready: true, online: true, failure: null, enqueueNote: jest.fn() }) }));
 jest.mock('../src/auth/provider', () => ({
   AppProvider: ({ children }: PropsWithChildren) => <MockQueryProvider client={mockClient}>{children}</MockQueryProvider>,

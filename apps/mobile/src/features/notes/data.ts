@@ -3,7 +3,7 @@ import type { NoteCard, NotesPage } from '@unsaid/contracts';
 
 /** Removing a query alone leaves its last value in a mounted observer. */
 export function clearPrivateNoteQueries(client: QueryClient) {
-  for (const prefix of ['notes', 'discussion', 'messages', 'known-discussions']) {
+  for (const prefix of ['notes', 'discussion', 'messages', 'known-discussions', 'closure']) {
     void client.cancelQueries({ queryKey: [prefix] });
     for (const query of client.getQueryCache().findAll({ queryKey: [prefix] })) {
       query.setState({ data: undefined, dataUpdatedAt: 0, error: null, status: 'pending', fetchStatus: 'idle' });

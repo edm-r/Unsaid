@@ -2,7 +2,7 @@ import { focusManager, onlineManager, useQueryClient } from '@tanstack/react-que
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { z } from 'zod';
-import { discussionLifecycleChangedSchema, messagesChangedSchema } from '@unsaid/contracts';
+import { coupleLifecycleChangedSchema, discussionLifecycleChangedSchema, messagesChangedSchema } from '@unsaid/contracts';
 import { useAuth } from '@/auth/provider';
 import { reconcileClosure } from '@/features/discussions/closure';
 import type { ClosureResponse } from '@unsaid/contracts';
@@ -89,6 +89,16 @@ export function useNotesRealtime(coupleId: string) {
           client.setQueryData<ClosureResponse>(['closure', scope.generation, coupleId, event.data.discussionId], previous => reconcileClosure(previous, result));
           refresh();
         }).catch(() => undefined);
+      });
+      candidate.on('couples:lifecycle', (value: unknown) => {
+        if (!active() || socket !== candidate) return;
+        const event = coupleLifecycleChangedSchema.safeParse(value);
+        if (!event.success || event.data.coupleId !== coupleId) return;
+        // Hints carry no private history and cannot manufacture a separation.
+        // The authenticated REST result installs the local deletion barrier.
+        void outbox.readCoupleSeparation(coupleId, scope.generation).catch(() => {
+          void client.invalidateQueries({ queryKey: ['bootstrap', scope.generation] }).catch(() => undefined);
+        });
       });
       candidate.on('connect_error', schedule);
       candidate.on('disconnect', () => { refresh(); schedule(); });

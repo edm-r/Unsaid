@@ -25,8 +25,9 @@ let mockCurrent = true;
 const mockCredential = jest.fn();
 const mockSession = { realtimeCredential: mockCredential };
 const mockReadClosure = jest.fn();
+const mockReadSeparation = jest.fn();
 const mockReconcileClosures = jest.fn(async () => undefined);
-const mockOutbox = { readDiscussionClosure: mockReadClosure, reconcileDiscussionClosures: mockReconcileClosures };
+const mockOutbox = { readDiscussionClosure: mockReadClosure, readCoupleSeparation: mockReadSeparation, reconcileDiscussionClosures: mockReconcileClosures };
 jest.mock('../src/auth/provider', () => ({ useAuth: () => ({ outbox: mockOutbox }) }));
 jest.mock('../src/features/notes/queries', () => ({ useNoteScope: () => {
   const generation = mockGeneration;
@@ -39,7 +40,7 @@ const socket = () => mockSockets.at(-1)!;
 beforeEach(() => {
   jest.useFakeTimers(); mockGeneration = 1; mockAllowed = true; mockCurrent = true; mockSockets.length = 0;
   mockCredential.mockReset().mockResolvedValue('synthetic-token'); focusManager.setFocused(true); onlineManager.setOnline(true);
-  mockReadClosure.mockReset(); mockReconcileClosures.mockClear();
+  mockReadClosure.mockReset(); mockReadSeparation.mockReset().mockResolvedValue(undefined); mockReconcileClosures.mockClear();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 afterEach(() => { client.clear(); jest.useRealTimers(); });
@@ -98,6 +99,20 @@ test('connection failure retries with a bound and never reconnects after unmount
 test('denied scope does not open a socket or refresh private queries', async () => {
   mockAllowed = false; const invalidate = jest.spyOn(client, 'invalidateQueries');
   await render(view()); expect(mockSockets).toHaveLength(0); expect(invalidate).not.toHaveBeenCalled();
+});
+
+test('couple END hints perform an authorized GET only for this mounted relationship', async () => {
+  const mounted = await render(view());
+  await act(async () => socket().event('connect'));
+  for (const payload of [{ coupleId: otherCouple, state: 'ENDED' }, { coupleId, state: 'ENDED', code: 'PRIVATE' }, { coupleId, state: 'LINKED' }])
+    await act(async () => socket().event('couples:lifecycle', payload));
+  expect(mockReadSeparation).not.toHaveBeenCalled();
+  await act(async () => socket().event('couples:lifecycle', { coupleId, state: 'ENDED' }));
+  expect(mockReadSeparation).toHaveBeenCalledTimes(1); expect(mockReadSeparation).toHaveBeenCalledWith(coupleId, 1);
+  const late = socket().listener('couples:lifecycle')!;
+  await mounted.unmount();
+  await act(async () => late({ coupleId, state: 'ENDED' }));
+  expect(mockReadSeparation).toHaveBeenCalledTimes(1);
 });
 
 test('message events invalidate only an exact current thread, reject content-bearing payloads and ignore old-session callbacks', async () => {

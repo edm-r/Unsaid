@@ -7,6 +7,7 @@ import type { ConfigService } from '../src/config/config.service.js';
 import type { DatabaseService } from '../src/database/database.service.js';
 import type { Transaction } from '../src/database/transactions.js';
 import type { RedisService } from '../src/queue/redis.service.js';
+import { RevocationService } from '../src/auth/revocation.service.js';
 
 // Jest 30.5 exposes this ESM API; @types/jest 30.0 omits its declaration.
 const jest = (import.meta as ImportMeta & { jest: typeof globalThis.jest & {
@@ -46,11 +47,12 @@ function fixture() {
     memberships: [{ userId, endedAt: null }, { userId: partnerId, endedAt: null }],
     nicknames: [{ authorUserId: userId, targetUserId: partnerId }, { authorUserId: partnerId, targetUserId: userId }] };
   const tx = { $queryRaw: jest.fn(async (query: TemplateStringsArray) => query.join('').includes('clock_timestamp') ? [{ now: new Date('2026-11-02') }] : []),
+    coupleSeparation: { findUnique: jest.fn(async (): Promise<{ memberAId: string; memberBId: string } | null> => null) },
     session: { findUnique: jest.fn(async () => session) }, couple: { findUnique: jest.fn(async () => couple) } };
   const database = { client: { $transaction: async <T>(run: (value: Transaction) => Promise<T>) => run(tx as unknown as Transaction) } };
   const subscriber = Object.assign(new EventEmitter(), { connect: jest.fn(async () => undefined), subscribe: jest.fn(async () => undefined), disconnect: jest.fn() });
   const service = new NotesRealtimeService(auth as unknown as AuthService, rate as unknown as RateLimitService, database as unknown as DatabaseService,
-    { client: { duplicate: () => subscriber } } as unknown as RedisService, { values: { queuePrefix: 'unit' } } as ConfigService);
+    { client: { duplicate: () => subscriber } } as unknown as RedisService, { values: { queuePrefix: 'unit' } } as ConfigService, new RevocationService());
   service.attach({} as HttpServer);
   const size = () => (service as unknown as { subscriptions: Map<Socket, unknown> }).subscriptions.size;
   const authorize = (socket: ReturnType<typeof fakeSocket>) => new Promise<Error | undefined>((resolve) => io.middleware(socket.cast, resolve));
@@ -106,6 +108,24 @@ test('idle revalidation expires credentials and removes disconnected entries', a
   expect(expired.socket.disconnect).toHaveBeenCalledWith(true); expect(f.size()).toBe(0);
   const disconnected = fakeSocket(); await f.connect(disconnected); disconnected.socket.connected = false;
   await jest.advanceTimersByTimeAsync(30_000); expect(f.size()).toBe(0);
+});
+test('an authenticated former-member END hint closes only the old room and never sends invitation data', async () => {
+  const socket = fakeSocket(); await f.connect(socket); socket.socket.emit.mockClear();
+  f.couple.endedAt = new Date();
+  f.tx.coupleSeparation.findUnique.mockResolvedValue({ memberAId: userId, memberBId: partnerId });
+  f.subscriber.emit('message', 'unit:couples-lifecycle', JSON.stringify({ coupleId, state: 'ENDED' })); await settle();
+  expect(socket.socket.emit).toHaveBeenCalledTimes(1);
+  expect(socket.socket.emit).toHaveBeenCalledWith('couples:lifecycle', { coupleId, state: 'ENDED' });
+  expect(socket.socket.disconnect).toHaveBeenCalledWith(true); expect(f.size()).toBe(0);
+});
+test('a malformed, uncommitted or foreign separation hint cannot assert ENDED', async () => {
+  const socket = fakeSocket(); await f.connect(socket); socket.socket.emit.mockClear();
+  for (const value of [{ coupleId, state: 'ENDED', code: 'PRIVATE' }, { coupleId, state: 'ENDED' }]) {
+    f.subscriber.emit('message', 'unit:couples-lifecycle', JSON.stringify(value)); await settle();
+  }
+  f.tx.coupleSeparation.findUnique.mockResolvedValue({ memberAId: partnerId, memberBId: otherCouple });
+  f.subscriber.emit('message', 'unit:couples-lifecycle', JSON.stringify({ coupleId, state: 'ENDED' })); await settle();
+  expect(socket.socket.emit).not.toHaveBeenCalled(); expect(socket.socket.disconnect).not.toHaveBeenCalled();
 });
 test('shutdown clears subscriptions, timer and both socket/Redis transports', async () => {
   const socket = fakeSocket(); await f.connect(socket); f.auth.authenticate.mockClear();

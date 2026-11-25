@@ -51,6 +51,9 @@ model User {
   id          String       @id @default(uuid()) @db.Uuid
   email       String       @unique @db.VarChar(254)
   version     Int          @default(0)
+  invitationEpoch Int      @default(0)
+  separatedCoupleId String? @db.Uuid
+  separatedAt DateTime?    @db.Timestamptz(3)
   createdAt   DateTime     @default(now()) @db.Timestamptz(3)
   sessions    Session[]
   invitations Invitation[]
@@ -151,6 +154,7 @@ model IdempotencyRecord {
 model Invitation {
   id           String    @id @default(uuid()) @db.Uuid
   ownerId      String    @db.Uuid
+  epoch        Int       @default(0)
   owner        User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   codeDigest   String    @unique @db.Char(64)
   codeEnvelope String?
@@ -172,6 +176,49 @@ model Couple {
   memberships Membership[]
   nicknames   NicknameAssignment[]
   notes       Note[]
+}
+
+// Content-free irreversible one-person separation; never cascades with content.
+model CoupleSeparation {
+  coupleId String @id @db.Uuid
+  memberAId String @db.Uuid
+  memberBId String @db.Uuid
+  endedByUserId String @db.Uuid
+  operationId String @db.Uuid
+  requestDigest String @db.Char(64)
+  consentVersion Int
+  memberAFromEpoch Int
+  memberAToEpoch Int
+  memberAMinimumUserVersion Int
+  memberBFromEpoch Int
+  memberBToEpoch Int
+  memberBMinimumUserVersion Int
+  endedAt DateTime @db.Timestamptz(3)
+  ledgerRecordedAt DateTime @db.Timestamptz(3)
+  purgedAt DateTime? @db.Timestamptz(3)
+  availableAt DateTime @default(now()) @db.Timestamptz(3)
+  attempts Int @default(0)
+  @@index([purgedAt, availableAt])
+}
+
+model CoupleSeparationReceipt {
+  authorUserId String @db.Uuid
+  operationId String @db.Uuid
+  coupleId String @db.Uuid
+  requestDigest String @db.Char(64)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@id([authorUserId, operationId])
+}
+
+model CoupleLifecycleOutbox {
+  coupleId String @id @db.Uuid
+  memberAId String @db.Uuid
+  memberBId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  availableAt DateTime @default(now()) @db.Timestamptz(3)
+  attempts Int @default(0)
+  @@index([completedAt, availableAt])
 }
 
 model Membership {

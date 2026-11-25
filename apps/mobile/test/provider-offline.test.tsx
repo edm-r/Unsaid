@@ -9,6 +9,7 @@ import { useEffect } from 'react';
 import { ApiFailure, type RequestOptions } from '../src/api/client';
 import { AppProvider, useAuth, useBootstrap } from '../src/auth/provider';
 import { ACCOUNT_PURGES_KEY } from '../src/auth/pending-account-purges';
+import { COUPLE_SEPARATIONS_KEY } from '../src/auth/pending-couple-separations';
 import { applyNote, noteCards, notesKey, type NotesData } from '../src/features/notes/data';
 import { useOutbox } from '../src/features/outbox/provider';
 import { SqliteOutboxStorage, type OutboxDatabase } from '../src/features/outbox/storage';
@@ -143,6 +144,47 @@ test('offline restart restores only the known READY account and its durable note
   expect(noteCards(client.getQueryData<NotesData>(notesKey(auth.snapshot.generation, coupleId)))).toEqual([expect.objectContaining({ ownership: 'AUTHOR', operationId })]);
   const paths = mockTransport.mock.calls.map(([path]) => path);
   expect(paths.indexOf('/me/bootstrap')).toBeLessThan(paths.indexOf(`/couples/${coupleId}/notes`));
+});
+
+test('an uncertain separation prevents offline READY before any cache read and reconnect only performs GET reconciliation', async () => {
+  values.set(COUPLE_SEPARATIONS_KEY, JSON.stringify([{ kind: 'CONFIRMATION', accountId: bootstrap.self.id, coupleId, operationId }]));
+  const original = mockTransport.getMockImplementation()!;
+  mockTransport.mockImplementation(async (path: string, options: RequestOptions = {}) => {
+    if (path === `/couples/${coupleId}/separation` && mockReachable) return { coupleId, serverNow: now, separation: { state: 'LINKED', consentVersion: 1 }, bootstrap };
+    return original(path, options);
+  });
+  view = await mount();
+  await waitFor(() => expect(view!.result.current.auth.initialReady).toBe(true));
+  expect(view.result.current.bootstrap).toBeUndefined(); expect(view.result.current.outbox.ready).toBe(false);
+  expect(view.result.current.auth.snapshot).toMatchObject({ status: 'signedIn', accountId: bootstrap.self.id });
+  expect(await mockStorage.list(bootstrap.self.id)).toHaveLength(1); expect(deposits()).toEqual([]);
+  await network(true);
+  await waitFor(() => expect(view!.result.current.bootstrap?.couple?.id).toBe(coupleId));
+  expect(mockTransport.mock.calls.filter(([path]) => path.endsWith('/separation'))).toEqual([
+    [`/couples/${coupleId}/separation`, expect.not.objectContaining({ method: 'POST' })],
+  ]);
+  expect(values.has(COUPLE_SEPARATIONS_KEY)).toBe(false);
+});
+
+test('a known canonical END retries local SQL and voice deletion while offline and retains both account sessions', async () => {
+  values.set(COUPLE_SEPARATIONS_KEY, JSON.stringify([{ kind: 'PURGE', accountId: bootstrap.self.id, coupleId }]));
+  view = await mount();
+  await waitFor(() => expect(view!.result.current.auth.initialReady).toBe(true));
+  expect(view.result.current.auth.snapshot).toMatchObject({ status: 'signedIn', accountId: bootstrap.self.id });
+  expect(view.result.current.bootstrap).toBeUndefined(); expect(await mockStorage.list(bootstrap.self.id)).toEqual([]);
+  expect((await mockStorage.list(otherAccount))[0]).toMatchObject({ operationId: otherOperation, state: 'PENDING' });
+  expect(values.has(COUPLE_SEPARATIONS_KEY)).toBe(false); expect(deposits()).toEqual([]);
+  expect(mockTransport.mock.calls.some(([path]) => path === '/auth/session/revoke')).toBe(false);
+});
+
+test('corrupt separation recovery metadata fails closed before restoring an old encrypted READY cache', async () => {
+  values.set(COUPLE_SEPARATIONS_KEY, JSON.stringify([{ kind: 'PURGE', accountId: bootstrap.self.id, coupleId, forbiddenContent: 'synthetic' }]));
+  const cached = jest.spyOn(mockStorage, 'loadBootstrap');
+  view = await mount();
+  await waitFor(() => expect(view!.result.current.auth.initialReady).toBe(true));
+  expect(view.result.current.auth.initialError?.code).toBe('LOCAL_CLEANUP_UNAVAILABLE');
+  expect(cached).not.toHaveBeenCalled(); expect(view.result.current.bootstrap).toBeUndefined(); expect(deposits()).toEqual([]);
+  expect(values.has(COUPLE_SEPARATIONS_KEY)).toBe(true);
 });
 
 test('an unfinished discard for another account purges only that account before offline READY, without revoking the restored account', async () => {

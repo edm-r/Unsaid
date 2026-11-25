@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { setPartnerNicknameSchema, type Bootstrap, type SetPartnerNicknameInput } from '@unsaid/contracts';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,31 +12,46 @@ import { useUnsaidTheme } from '@/theme';
 import { useAction } from './use-action';
 
 export function NicknameSheet({ visible, onClose, bootstrap }: { visible: boolean; onClose: () => void; bootstrap: Bootstrap }) {
-  const { session } = useAuth();
+  const { session, snapshot } = useAuth();
+  const client = useQueryClient();
   const current = useBootstrap();
   const apply = useApplyBootstrap();
   const action = useAction();
   const { colors } = useUnsaidTheme();
   const insets = useSafeAreaInsets();
-  const form = useForm<SetPartnerNicknameInput>({ resolver: zodResolver(setPartnerNicknameSchema), mode: 'onChange', defaultValues: { nickname: '', expectedVersion: 0 } });
+  const latest = useRef({ visible, coupleId: bootstrap.couple?.id });
+  latest.current = { visible, coupleId: bootstrap.couple?.id };
+  const form = useForm<SetPartnerNicknameInput>({ resolver: zodResolver(setPartnerNicknameSchema), mode: 'onChange', defaultValues: { coupleId: bootstrap.couple?.id ?? '', nickname: '', expectedVersion: 0 } });
   useEffect(() => {
-    if (visible) { form.reset({ nickname: bootstrap.couple?.givenNickname?.value ?? '', expectedVersion: bootstrap.couple?.givenNickname?.version ?? 0 }); action.clearError(); }
+    if (visible) { form.reset({ coupleId: bootstrap.couple?.id ?? '', nickname: bootstrap.couple?.givenNickname?.value ?? '', expectedVersion: bootstrap.couple?.givenNickname?.version ?? 0 }); action.clearError(); }
     // Reset on opening only, so a background refresh does not erase the user's draft.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
   const close = () => { if (!action.busy) onClose(); };
-  const submit = form.handleSubmit(({ nickname, expectedVersion }) => { void action.run(JSON.stringify({ nickname, expectedVersion }), async (key) => {
+  const submit = form.handleSubmit(({ nickname, expectedVersion }) => {
+    const coupleId = bootstrap.couple?.id;
+    const generation = snapshot.generation;
+    const valid = () => {
+      const active = session.snapshot();
+      const canonical = client.getQueryData<Bootstrap>(['bootstrap', generation]);
+      return latest.current.visible && !!coupleId && latest.current.coupleId === coupleId
+        && active.status === 'signedIn' && active.generation === generation && active.accountId === bootstrap.self.id
+        && canonical?.self.id === bootstrap.self.id && canonical.couple?.id === coupleId;
+    };
+    void action.run(JSON.stringify({ generation, coupleId, nickname, expectedVersion }), async (key, isCurrent) => {
     try {
-      const next = await session.request<Bootstrap>('/couple/partner-nickname', { method: 'PUT', body: { nickname, expectedVersion }, key });
+      if (!isCurrent() || !valid()) throw new ApiFailure('STALE_SESSION');
+      const next = await session.request<Bootstrap>('/couple/partner-nickname', { method: 'PUT', body: { coupleId, nickname, expectedVersion }, key });
+      if (!isCurrent() || !valid()) throw new ApiFailure('STALE_SESSION');
       apply(next);
     } catch (error) {
-      if (error instanceof ApiFailure && ['NICKNAME_VERSION_CONFLICT', 'COUPLE_ACCESS_REVOKED'].includes(error.code)) {
+      if (isCurrent() && valid() && error instanceof ApiFailure && ['NICKNAME_VERSION_CONFLICT', 'COUPLE_ACCESS_REVOKED'].includes(error.code)) {
         const latest = await current.refetch();
-        if (latest.data) form.setValue('expectedVersion', latest.data.couple?.givenNickname?.version ?? 0);
+        if (isCurrent() && valid() && latest.data?.couple && latest.data.couple.id === coupleId) form.setValue('expectedVersion', latest.data.couple.givenNickname?.version ?? 0);
       }
       throw error;
     }
-  }, onClose); });
+  }, () => { if (valid()) onClose(); }); });
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={close} statusBarTranslucent>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(41,25,40,0.28)' }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Fermer le choix du surnom" onPress={close} style={{ flex: 1 }} />

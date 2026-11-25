@@ -7,7 +7,8 @@ type Event =
   | 'redis_connection_failed' | 'http_request_failed'
   | 'mail_worker_error' | 'mail_delivery_retry'
   | 'note_outbox_error' | 'note_outbox_delayed' | 'chat_worker_error' | 'media_purge_retry'
-  | 'closure_reconciliation_retry' | 'closure_worker_error';
+  | 'closure_reconciliation_retry' | 'closure_worker_error'
+  | 'separation_reconciliation_retry' | 'separation_worker_error';
 
 export function operationalLog(event: Event): void {
   process.stdout.write(`${JSON.stringify({ timestamp: new Date().toISOString(), event })}\n`);

@@ -26,4 +26,12 @@ describe('active media authorizers', () => {
     registry.revokeDiscussion('closed'); expect([a, b, other]).toEqual([1, 1, 0]);
     closeA!(); closeB!(); closeOther!(); registry.revokeDiscussion('closed'); expect([a, b, other]).toEqual([1, 1, 0]);
   });
+  it('ends streams for both former members without revoking their other couple or account sessions', () => {
+    const registry = new RevocationService(); let a = 0; let b = 0; let later = 0;
+    const closeA = registry.watch('a', async () => undefined, () => { a++; }, 'd1', 'old');
+    const closeB = registry.watch('b', async () => undefined, () => { b++; }, 'd2', 'old');
+    const closeLater = registry.watch('a', async () => undefined, () => { later++; }, 'd3', 'new');
+    registry.revokeCouple('old'); expect([a, b, later]).toEqual([1, 1, 0]);
+    closeA!(); closeB!(); registry.revokeCouple('old'); expect([a, b, later]).toEqual([1, 1, 0]); closeLater!();
+  });
 });

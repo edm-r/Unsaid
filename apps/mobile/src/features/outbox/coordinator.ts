@@ -1,6 +1,7 @@
-import { authorNoteResponseSchema, closureResponseSchema, noteContentSchema, noteExcerpt, type Bootstrap, type ClosureResponse, type NoteCard, type ChatMessage, type DiscussionResponse, type MessageResponse } from '@unsaid/contracts';
+import { authorNoteResponseSchema, closureResponseSchema, coupleSeparationResponseSchema, SEPARATION_CONSENT_VERSION, noteContentSchema, noteExcerpt, type Bootstrap, type ClosureResponse, type CoupleSeparationResponse, type NoteCard, type ChatMessage, type DiscussionResponse, type MessageResponse } from '@unsaid/contracts';
 import { ApiFailure, isTemporaryFailure } from '@/api/client';
 import type { SessionStore } from '@/auth/session-store';
+import type { CoupleSeparationIntent, PendingCoupleSeparations } from '@/auth/pending-couple-separations';
 import type { OutboxStorage , DurableVoice, OutboxEntry } from './storage';
 import type { PendingNote } from './types';
 import { ChatOutbox, pendingMessage, type PendingMessage } from './chat-coordinator';
@@ -33,6 +34,7 @@ type Dependencies = {
   voice?: EncryptedVoiceAdapter;
   uuid: () => string;
   now?: () => number;
+  separations?: PendingCoupleSeparations;
 };
 
 /** One foreground coordinator. SQLite owns durability; this snapshot only presents it. */
@@ -45,6 +47,9 @@ export class OutboxCoordinator {
   private online = false;
   private paused = false;
   private blockedCouples = new Set<string>();
+  private separatingCouples = new Set<string>();
+  private separationIntents: CoupleSeparationIntent[] = [];
+  private separationRequests = new Map<string, Promise<CoupleSeparationResponse>>();
   private suspendedGeneration: number | null = null;
   private persistedBootstrap: string | null = null;
   private epoch = 0;
@@ -198,7 +203,7 @@ export class OutboxCoordinator {
     const session = this.deps.session.snapshot();
     const data = this.deps.getBootstrap(session.generation);
     return !this.paused && session.status === 'signedIn' && session.accountId === data?.self.id && data?.gate === 'READY' && data.couple?.status === 'ACTIVE'
-      && !this.blockedCouples.has(`${data.self.id}:${data.couple.id}`)
+      && !this.blockedCouples.has(`${data.self.id}:${data.couple.id}`) && !this.separatingCouples.has(`${data.self.id}:${data.couple.id}`)
       ? { accountId: data.self.id, coupleId: data.couple.id, generation: session.generation } : null;
   }
   private current(scope: OutboxScope, epoch = this.epoch) { return epoch === this.epoch && scopeKey(this.scope()) === scopeKey(scope); }
@@ -219,6 +224,155 @@ export class OutboxCoordinator {
     this.publish({ ready: this.recoveryReady(scope, epoch), scope: scopeKey(scope), pendingMessages: entries.filter(entry => !!entry.discussionId && this.chat.allows(entry.discussionId)).map(pendingMessage).filter((item): item is PendingMessage => item !== null), pendingNotes: entries.filter((entry) => entry.kind === 'CREATE_NOTE' && entry.content !== null && (entry.state === 'PENDING' || entry.state === 'SENDING')).map((entry) => ({
       operationId: entry.operationId, coupleId: entry.coupleId, content: entry.content!, excerpt: noteExcerpt(entry.content!), createdAt: entry.createdAt, state: entry.state as 'PENDING' | 'SENDING',
     })) });
+  }
+  private fenceSeparation(accountId: string, coupleId: string, ended = false) {
+    const key = `${accountId}:${coupleId}`;
+    const alreadyBlocked = this.blockedCouples.has(key) || this.separatingCouples.has(key);
+    if (ended) this.blockedCouples.add(key);
+    this.separatingCouples.add(key);
+    this.persistedBootstrap = null;
+    if (this.deps.session.snapshot().accountId !== accountId || this.deps.getBootstrap(this.deps.session.snapshot().generation)?.couple?.id !== coupleId) return;
+    if (!alreadyBlocked) { this.chat.stop(); this.epoch++; this.deps.clearNotes(); }
+    this.publish({ pendingMessages: [], pendingNotes: [], ready: false, scope: '' });
+  }
+  /** Called before restoring any encrypted READY cache. It never sends consent. */
+  async restoreCoupleSeparations() {
+    if (!this.deps.separations) return;
+    this.separationIntents = await this.deps.separations.list();
+    for (const intent of this.separationIntents) this.fenceSeparation(intent.accountId, intent.coupleId, intent.kind === 'PURGE');
+    for (const intent of [...this.separationIntents]) {
+      if (intent.kind !== 'PURGE') continue;
+      await this.exclusive(() => this.purgeEndedCouple(intent.accountId, intent.coupleId))
+        .catch(() => this.publish({ ready: false, failure: localUnavailable }));
+    }
+  }
+  separationPending(coupleId: string) {
+    const accountId = this.deps.session.snapshot().accountId;
+    return !!accountId && this.separatingCouples.has(`${accountId}:${coupleId}`);
+  }
+  allowsCachedCouple(accountId: string, coupleId: string) {
+    return !this.blockedCouples.has(`${accountId}:${coupleId}`) && !this.separatingCouples.has(`${accountId}:${coupleId}`);
+  }
+  private separationAccount(coupleId: string, generation: number) {
+    const session = this.deps.session.snapshot();
+    if (session.status !== 'signedIn' || session.generation !== generation || !session.accountId || this.paused) throw new ApiFailure('STALE_SESSION');
+    const bootstrap = this.deps.getBootstrap(generation);
+    if (bootstrap?.self.id !== session.accountId || bootstrap.couple?.id !== coupleId) {
+      if (!this.separationIntents.some(intent => intent.accountId === session.accountId && intent.coupleId === coupleId)) throw new ApiFailure('STALE_SESSION');
+      if (bootstrap?.couple && bootstrap.couple.id !== coupleId) throw new ApiFailure('STALE_SESSION');
+    }
+    return session.accountId;
+  }
+  private async recordSeparationEnd(accountId: string, coupleId: string) {
+    this.fenceSeparation(accountId, coupleId, true);
+    if (!this.deps.separations) return;
+    const intent: CoupleSeparationIntent = { kind: 'PURGE', accountId, coupleId };
+    this.separationIntents = [...this.separationIntents.filter(item => item.accountId !== accountId || item.coupleId !== coupleId), intent];
+    try { await this.deps.separations.markEnded(accountId, coupleId); }
+    catch {
+      // Independent protection still gets its chance if the journal write is
+      // unavailable: invalidate the offline cache and actually purge the scope.
+      // Failure leaves the runtime barrier closed and is never a cleanup receipt.
+      await this.purgeEndedCouple(accountId, coupleId);
+    }
+  }
+  /** Complete the journal only after both SQL and native files really purged. */
+  private async purgeEndedCouple(accountId: string, coupleId: string) {
+    try {
+      const store = await this.deps.storage();
+      await store.clearBootstrap(accountId);
+      await store.purgeCouple(accountId, coupleId);
+    } finally { await this.chat.purgeFiles({ accountId, coupleId }); }
+    // A failed markEnded write can leave the older CONFIRMATION on disk. Once
+    // actual deletion finished, complete that exact persisted record as well.
+    const persisted = (await this.deps.separations?.list())?.find(item => item.accountId === accountId && item.coupleId === coupleId);
+    if (persisted) await this.deps.separations?.complete(persisted);
+    this.separationIntents = this.separationIntents.filter(item => item.accountId !== accountId || item.coupleId !== coupleId);
+    this.separatingCouples.delete(`${accountId}:${coupleId}`);
+    this.publish({});
+  }
+  private async acceptCoupleSeparation(value: unknown, coupleId: string, accountId: string, generation: number) {
+    const parsed = coupleSeparationResponseSchema.safeParse(value);
+    if (!parsed.success || parsed.data.coupleId !== coupleId || parsed.data.bootstrap.self.id !== accountId) throw new ApiFailure('INVALID_RESPONSE');
+    const result = parsed.data;
+    await this.exclusive(async () => {
+      const session = this.deps.session.snapshot();
+      if (session.status !== 'signedIn' || session.generation !== generation || session.accountId !== accountId || this.paused) throw new ApiFailure('STALE_SESSION');
+      if (result.separation.state === 'ENDED') await this.recordSeparationEnd(accountId, coupleId);
+      else {
+        if (this.blockedCouples.has(`${accountId}:${coupleId}`)) throw new ApiFailure('STALE_SESSION');
+        const current = this.deps.getBootstrap(generation);
+        if (current && (current.version > result.bootstrap.version || current.couple?.id !== coupleId)) throw new ApiFailure('STALE_SESSION');
+        const intent = this.separationIntents.find(item => item.accountId === accountId && item.coupleId === coupleId);
+        if (intent?.kind === 'CONFIRMATION') await this.deps.separations?.complete(intent);
+        this.separationIntents = this.separationIntents.filter(item => item !== intent);
+        this.separatingCouples.delete(`${accountId}:${coupleId}`);
+        this.publish({});
+      }
+    });
+    const bootstrap = await this.acceptBootstrap(result.bootstrap, generation);
+    if (result.separation.state === 'ENDED' && this.separationIntents.some(intent => intent.accountId === accountId && intent.coupleId === coupleId)) throw new ApiFailure('LOCAL_CLEANUP_UNAVAILABLE');
+    return { ...result, bootstrap };
+  }
+  readCoupleSeparation(coupleId: string, generation: number): Promise<CoupleSeparationResponse> {
+    const accountId = this.separationAccount(coupleId, generation);
+    const key = `${generation}:${accountId}:${coupleId}`;
+    const active = this.separationRequests.get(key);
+    if (active) return active;
+    if (!this.online) return Promise.reject(new ApiFailure('NETWORK_UNAVAILABLE'));
+    const task = this.deps.session.request(`/couples/${encodeURIComponent(coupleId)}/separation`)
+      .then(value => this.acceptCoupleSeparation(value, coupleId, accountId, generation))
+      .finally(() => { if (this.separationRequests.get(key) === task) this.separationRequests.delete(key); });
+    this.separationRequests.set(key, task);
+    return task;
+  }
+  /** Explicit UI action only. No outbox lane, timer or reconnect calls POST. */
+  confirmCoupleSeparation(coupleId: string, generation: number): Promise<CoupleSeparationResponse> {
+    const accountId = this.separationAccount(coupleId, generation);
+    const key = `${generation}:${accountId}:${coupleId}`;
+    const active = this.separationRequests.get(key);
+    if (active) return active;
+    if (!this.online) return Promise.reject(new ApiFailure('NETWORK_UNAVAILABLE'));
+    const task = (async () => {
+      if (!this.deps.separations) throw new ApiFailure('LOCAL_CLEANUP_UNAVAILABLE');
+      this.fenceSeparation(accountId, coupleId);
+      let intent: CoupleSeparationIntent & { kind: 'CONFIRMATION' };
+      try { intent = await this.deps.separations.begin(accountId, coupleId); }
+      catch (error) { await this.restoreCoupleSeparations().catch(() => undefined); throw error; }
+      this.separationIntents = [...this.separationIntents.filter(item => item.accountId !== accountId || item.coupleId !== coupleId), intent];
+      this.separationAccount(coupleId, generation);
+      try {
+        const value = await this.deps.session.request(`/couples/${encodeURIComponent(coupleId)}/separation`, {
+          method: 'POST', key: intent.operationId,
+          body: { consentVersion: SEPARATION_CONSENT_VERSION, confirmSeparation: true },
+        });
+        return await this.acceptCoupleSeparation(value, coupleId, accountId, generation);
+      } catch (failure) {
+        // An ACK can be lost after the permanent act. Reconcile with GET, never
+        // automatically send another consent (including after a process restart).
+        if (this.deps.session.snapshot().generation === generation && this.deps.session.snapshot().accountId === accountId) {
+          const value = await this.deps.session.request(`/couples/${encodeURIComponent(coupleId)}/separation`).catch(() => null);
+          if (value) {
+            const result = await this.acceptCoupleSeparation(value, coupleId, accountId, generation);
+            if (result.separation.state === 'ENDED') return result;
+          }
+        }
+        throw failure;
+      }
+    })().finally(() => { if (this.separationRequests.get(key) === task) this.separationRequests.delete(key); });
+    this.separationRequests.set(key, task);
+    return task;
+  }
+  async reconcileCoupleSeparations(generation: number) {
+    const accountId = this.deps.session.snapshot().accountId;
+    for (const intent of [...this.separationIntents]) {
+      if (intent.accountId !== accountId || intent.kind !== 'CONFIRMATION') continue;
+      const canonical = this.deps.getBootstrap(generation);
+      // A newly linked scope is reconciled by the following fresh bootstrap;
+      // an old command must not prevent polling the current relationship.
+      if (canonical?.couple && canonical.couple.id !== intent.coupleId) continue;
+      await this.readCoupleSeparation(intent.coupleId, generation);
+    }
   }
   async scopeChanged() {
     if (this.state.scope !== scopeKey(this.scope())) {
@@ -302,7 +456,7 @@ export class OutboxCoordinator {
       // durable invalidation and re-enable the old relationship after restart.
       if (next.couple && this.blockedCouples.has(`${next.self.id}:${next.couple.id}`)) throw new ApiFailure('STALE_SESSION');
       const previous = this.deps.getBootstrap(generation);
-      if (previous && previous.self.id === next.self.id && previous.version > next.version) return previous;
+      if (previous && previous.self.id === next.self.id && previous.version > next.version) next = previous;
       const coupleId = next.gate === 'READY' && next.couple?.status === 'ACTIVE' ? next.couple.id : null;
       // Polling still authenticates against the server on every request. Only
       // identical encrypted persistence work is skipped; clock ticks are not a
@@ -313,6 +467,16 @@ export class OutboxCoordinator {
       try {
         if (!alreadyPersisted) {
           this.persistedBootstrap = null;
+          // Persist the canonical loss of access before opening SQLite. A full
+          // SQL disk must not erase the independent cold-start barrier.
+          if (this.deps.separations) {
+            const knownEnded = new Set([
+              ...(next.separation ? [next.separation.coupleId] : []),
+              ...(previous?.couple?.id && previous.couple.id !== next.couple?.id ? [previous.couple.id] : []),
+              ...this.separationIntents.filter(intent => intent.accountId === next.self.id && intent.coupleId !== next.couple?.id).map(intent => intent.coupleId),
+            ]);
+            for (const id of knownEnded) { await this.recordSeparationEnd(next.self.id, id); if (!active()) throw new ApiFailure('STALE_SESSION'); }
+          }
           const store = await this.deps.storage();
           if (!active()) throw new ApiFailure('STALE_SESSION');
           if (!coupleId || (previous?.couple?.id && previous.couple.id !== coupleId)) {
@@ -321,24 +485,37 @@ export class OutboxCoordinator {
             await store.clearBootstrap(next.self.id);
             if (!active()) throw new ApiFailure('STALE_SESSION');
           }
-          const obsolete = (await store.listCoupleIds(next.self.id)).filter((id) => id !== coupleId);
-          for (const id of obsolete) {
+          const obsolete = (await store.listCoupleIds(next.self.id)).filter((id) => id !== next.couple?.id);
+          const ended = new Set([
+            ...obsolete,
+            ...(next.separation ? [next.separation.coupleId] : []),
+            ...(previous?.couple?.id && previous.couple.id !== next.couple?.id ? [previous.couple.id] : []),
+            ...this.separationIntents.filter(intent => intent.accountId === next.self.id && (intent.kind === 'PURGE' || intent.coupleId !== next.couple?.id)).map(intent => intent.coupleId),
+          ]);
+          if (this.deps.separations) {
+            for (const id of ended) { await this.recordSeparationEnd(next.self.id, id); if (!active()) throw new ApiFailure('STALE_SESSION'); }
+          }
+          for (const id of this.deps.separations ? ended : obsolete) {
             if (!active()) throw new ApiFailure('STALE_SESSION');
-            try { await store.purgeCouple(next.self.id, id); }
-            finally { await this.chat.purgeFiles({ accountId: next.self.id, coupleId: id }); }
+            if (this.deps.separations) {
+              await this.purgeEndedCouple(next.self.id, id);
+            } else {
+              try { await store.purgeCouple(next.self.id, id); }
+              finally { await this.chat.purgeFiles({ accountId: next.self.id, coupleId: id }); }
+            }
           }
           if (!active()) throw new ApiFailure('STALE_SESSION');
           if (obsolete.length) this.publish({ failure: impossible });
-          if (coupleId) await store.saveBootstrap(next);
+          if (coupleId && !this.separatingCouples.has(`${next.self.id}:${coupleId}`)) await store.saveBootstrap(next);
           else await store.clearBootstrap(next.self.id);
           if (!active()) throw new ApiFailure('STALE_SESSION');
-          this.persistedBootstrap = persistenceKey;
+          if (!coupleId || !this.separatingCouples.has(`${next.self.id}:${coupleId}`)) this.persistedBootstrap = persistenceKey;
         }
       } catch (error) {
         if (error instanceof ApiFailure && error.code === 'STALE_SESSION') throw error;
         // Failed encrypted persistence must not overwrite the newly known access
         // state with stale READY data, nor make an online account unusable.
-        this.publish({ ready: false });
+        this.publish({ ready: false, ...(this.separationIntents.some(intent => intent.kind === 'PURGE' && intent.accountId === next.self.id) ? { failure: localUnavailable } : {}) });
       }
       if (!active()) throw new ApiFailure('STALE_SESSION');
       this.suspendedGeneration = null;

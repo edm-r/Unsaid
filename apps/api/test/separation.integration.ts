@@ -89,27 +89,31 @@ describe('unilateral separation over isolated real PostgreSQL/Redis and HTTP', (
       }, commandKey)).status;
       else if (kind === 'generate') write = async () => (await f.http(p.b, 'post', '/v1/couple/invitations', {}, commandKey)).status;
       else if (kind === 'old-code-accept') write = async () => (await f.http(outsider, 'post', '/v1/couple/invitations/accept', { code: p.oldCodes[0] }, commandKey)).status;
-      else {
+      else if (kind === 'schedule') {
         const note = authorNoteResponseSchema.parse((await f.http(p.b, 'post', notes, { content: 'CONCURRENT_OLD_SPACE_SCHEDULE' }).expect(201)).body).note;
         const future = new Date(Date.now() + 3600_000); future.setUTCSeconds(0, 0);
         const body = { expectedVersion: note.version, localDateTime: future.toISOString().slice(0, 16),
           timeZone: 'UTC', offsetMinutes: 0, revealAt: future.toISOString() };
-        if (kind === 'schedule') write = async () => (await f.http(p.b, 'post', `${notes}/${note.id}/schedule`, body, commandKey)).status;
-        else {
-          await f.http(p.b, 'post', `${notes}/${note.id}/schedule`, body).expect(201);
-          const event = await f.db.client.noteOutbox.findFirstOrThrow({ where: { noteId: note.id, kind: 'REVEAL' } });
-          revealId = event.id;
-          // A due-time SQL fixture, not a claim that a wall-clock scheduled
-          // reveal was observed. The actual worker still performs its locks,
-          // current-couple checks and due-state transition against real SQL.
-          const due = new Date(Date.now() - 1000);
-          await f.db.client.$transaction(async tx => {
-            await tx.note.update({ where: { id: note.id }, data: { revealAt: due } });
-            await tx.discussion.updateMany({ where: { noteId: note.id }, data: { openedAt: due } });
-            await tx.noteOutbox.update({ where: { id: event.id }, data: { dueAt: due, availableAt: due } });
-          });
-          write = async () => await f.app.get(NoteOutboxService).process(event.id) ? 200 : 204;
-        }
+        write = async () => (await f.http(p.b, 'post', `${notes}/${note.id}/schedule`, body, commandKey)).status;
+      } else {
+        // Construct an initially due fixture, as in sharing.integration.ts.
+        // Never retime an existing immutable schedule or weaken its triggers.
+        // This exercises the real worker, not a natural wall-clock reveal.
+        const event = await f.db.client.$transaction(async tx => {
+          const rows = await tx.$queryRaw<{ instant: Date }[]>`SELECT clock_timestamp() - interval '1 second' AS instant`;
+          const due = rows[0]!.instant;
+          const note = await tx.note.create({ data: {
+            coupleId: p.coupleId, authorUserId: p.b.userId, content: 'CONCURRENT_OLD_SPACE_REVEAL',
+            visibility: 'SCHEDULED', revealAt: due, scheduledLocalDateTime: due.toISOString().slice(0, 16),
+            scheduledTimeZone: 'UTC', scheduledOffsetMinutes: 0, sharingKey: randomUUID(), sharingRequestDigest: '0'.repeat(64),
+          } });
+          const discussion = await tx.discussion.create({ data: { noteId: note.id, coupleId: p.coupleId, openedAt: due } });
+          await tx.noteCreationReceipt.create({ data: { authorUserId: p.b.userId, key: randomUUID(), noteId: note.id, requestDigest: '0'.repeat(64) } });
+          return tx.noteOutbox.create({ data: { noteId: note.id, coupleId: p.coupleId, discussionId: discussion.id,
+            kind: 'REVEAL', dueAt: due, availableAt: due } });
+        });
+        revealId = event.id;
+        write = async () => await f.app.get(NoteOutboxService).process(event.id) ? 200 : 204;
       }
       // Both actual requests/jobs are dispatched together. The test accepts
       // either serialized order; it never assumes which operation wins.

@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.merh.unsaid.protection.harness" android:versionCode="1" android:versionName="1">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="37" />
+  <application android:testOnly="true" android:debuggable="false" android:allowBackup="false" android:label="Unsaid privacy validation" />
+  <instrumentation android:name="com.merh.unsaid.protection.harness.PrivacyInstrumentation" android:targetPackage="com.merh.unsaid" android:functionalTest="true" />
+</manifest>

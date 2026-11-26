@@ -6,6 +6,10 @@ test('accepts only the actual signer digest, including uppercase and CRLF output
   assert.equal(verifyPrintedSigner(`Signer #1 certificate SHA-256 digest: ${pinned.toUpperCase()}\r\n`), pinned);
 });
 
+test('accepts the certificate line emitted by Android build-tools 37 apksigner', () => {
+  assert.equal(verifyPrintedSigner(`V2 Signer: certificate SHA-256 digest: ${pinned}\nV2 Signer: public key SHA-256 digest: ${'0'.repeat(64)}\n`), pinned);
+});
+
 for (const [name, output] of [
   ['different historical identity', `Signer #1 certificate SHA-256 digest: ${'0'.repeat(64)}\n`],
   ['additional signer', `Signer #1 certificate SHA-256 digest: ${pinned}\nSigner #2 certificate SHA-256 digest: ${pinned}\n`],

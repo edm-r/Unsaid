@@ -1,0 +1,12 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'com.merh.unsaid.protection'
+version = '1.0.0'
+// Match expo-local-authentication 58.0.3, already selected by Expo's SDK installer.
+dependencies { implementation 'androidx.biometric:biometric:1.2.0-alpha04' }
+android {
+  namespace 'com.merh.unsaid.protection'
+  defaultConfig { versionCode 1; versionName '1.0.0' }
+}

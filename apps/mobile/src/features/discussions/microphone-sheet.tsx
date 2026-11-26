@@ -1,5 +1,6 @@
+import { ProtectedModal } from '@/features/protection/protected-modal';
 import { useState } from 'react';
-import { Linking, Modal, Pressable, ScrollView, View } from 'react-native';
+import { Linking,  Pressable, ScrollView, View } from 'react-native';
 import { Button, Copy, Icon } from '@/components/unsaid/ui';
 import { palette, useUnsaidTheme } from '@/theme';
 
@@ -17,7 +18,7 @@ function MicrophoneSheetContent({ permanentDenial, onAuthorize, onClose }: { per
     catch { setError(true); }
     finally { setBusy(false); }
   };
-  return <Modal visible transparent animationType="fade" onRequestClose={() => { if (!busy) onClose(); }}>
+  return <ProtectedModal visible transparent animationType="fade" onRequestClose={() => { if (!busy) onClose(); }}>
     <View style={{ flex: 1, padding: 24, justifyContent: 'center', backgroundColor: `${palette.ink}52` }}>
       <View accessibilityViewIsModal style={{ borderRadius: 32, backgroundColor: colors.surface, maxHeight: '90%' }}>
         <ScrollView contentContainerStyle={{ padding: 24, gap: 16 }}>
@@ -33,5 +34,5 @@ function MicrophoneSheetContent({ permanentDenial, onAuthorize, onClose }: { per
         </ScrollView>
       </View>
     </View>
-  </Modal>;
+  </ProtectedModal>;
 }

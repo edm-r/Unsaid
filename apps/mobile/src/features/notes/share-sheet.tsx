@@ -1,7 +1,8 @@
+import { ProtectedModal } from '@/features/protection/protected-modal';
 import { scheduleChoices } from '@unsaid/contracts';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator,  Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Copy, ErrorNotice, Icon } from '@/components/unsaid/ui';
 import { palette, useUnsaidTheme } from '@/theme';
@@ -102,7 +103,7 @@ function ShareSheetContent({ onClose, onShare, onSchedule, serverNow, timeZone =
   const calendarRowHeight = Math.max(44, 25 * fontScale + 16);
   const timeRowHeight = Math.max(44, 25 * fontScale + 16);
   const changeTime = (part: 0 | 1, value: string) => { const parts = draftTime.split(':'); parts[part] = value; setDraftTime(parts.join(':')); };
-  return <Modal visible transparent animationType="slide" onRequestClose={close} onShow={refreshStatusBar} statusBarTranslucent>
+  return <ProtectedModal visible transparent animationType="slide" onRequestClose={close} onShow={refreshStatusBar} statusBarTranslucent>
     <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: `${palette.ink}47` }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Fermer le partage" disabled={busy} onPress={close} style={{ flex: 1 }} />
       <View accessibilityViewIsModal style={{ maxHeight: '90%', backgroundColor: colors.surface, borderTopLeftRadius: 32, borderTopRightRadius: 32 }}>
@@ -171,5 +172,5 @@ function ShareSheetContent({ onClose, onShare, onSchedule, serverNow, timeZone =
         </ScrollView>
       </View>
     </View>
-  </Modal>;
+  </ProtectedModal>;
 }

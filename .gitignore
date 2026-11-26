@@ -47,6 +47,10 @@ example
 .env.*
 !.env.example
 credentials.json
+# Private FCM service-account exports; google-services.json is public client configuration.
+*service-account*.json
+*adminsdk*.json
+unsaid-3ee1d-*.json
 coverage/
 __pycache__/
 *.pyc

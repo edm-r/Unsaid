@@ -17,7 +17,7 @@ import kotlin.math.abs
 
 /** Only explicit release or the declared 15-minute cap may commit; interruptions discard staging. */
 internal class VoiceCapture(private val context:Context,val request:JSONObject,private val store:VoiceStore,
-  private val allowed:()->Boolean,private val emit:(Map<String,Any?>)->Unit) {
+  private val allowed:()->Boolean,private val interactive:()->Boolean,private val emit:(Map<String,Any?>)->Unit) {
   val scope=VoiceScope.parse(request)
   val captureId=request.getString("captureId")
   private val operationId=request.getString("operationId")
@@ -55,7 +55,7 @@ internal class VoiceCapture(private val context:Context,val request:JSONObject,p
     try {
       Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
       if(stopping.get())return
-      requireVoice(allowed(),"VOICE_ACCESS_REVOKED")
+      requireVoice(allowed() && interactive(),"VOICE_ACCESS_REVOKED")
       state("starting",0)
       focus=VoiceFocus(context,true){interrupt()};requireVoice(focus.acquire(),"VOICE_CAPTURE_UNAVAILABLE")
       stage=store.begin(scope,operationId)
@@ -66,12 +66,21 @@ internal class VoiceCapture(private val context:Context,val request:JSONObject,p
         .setAudioFormat(AudioFormat.Builder().setSampleRate(SAMPLE_RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
         .setBufferSizeInBytes(maxOf(minimum,pcm.size*2*4)).build()
       recorder=record;requireVoice(record.state==AudioRecord.STATE_INITIALIZED,"VOICE_CAPTURE_UNAVAILABLE")
-      if(stopping.get())return
-      record.startRecording();requireVoice(record.recordingState==AudioRecord.RECORDSTATE_RECORDING,"VOICE_CAPTURE_UNAVAILABLE")
+      synchronized(stopLock) {
+        if(stopping.get())return
+        requireVoice(interactive(),"VOICE_CAPTURE_INTERRUPTED")
+        record.startRecording();requireVoice(record.recordingState==AudioRecord.RECORDSTATE_RECORDING,"VOICE_CAPTURE_UNAVAILABLE")
+      }
       started.countDown();state("recording",0)
       var samples=0L;var lastEvent=0L
       while(!stopping.get()) {
         requireVoice(allowed(),"VOICE_ACCESS_REVOKED")
+        synchronized(stopLock) {
+          // A release already accepted by stop(true) owns its durable finalization,
+          // even when this loop iteration entered before that release.
+          if(!interactive() && !commitRequested){failure="VOICE_CAPTURE_INTERRUPTED";cancelled=true;stopping.set(true)}
+        }
+        if(stopping.get())break
         val remaining=(MAX_SAMPLES-samples).coerceAtMost(pcm.size.toLong()).toInt()
         if(remaining<=0){stop(true);break}
         val count=record.read(pcm,0,remaining,AudioRecord.READ_BLOCKING)

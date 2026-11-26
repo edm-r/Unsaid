@@ -102,3 +102,5 @@ Docs: https://docs.expo.dev/eas/index.md
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
 
 On 2026-11-26 the owner confirmed that a physical iPhone is available but Apple Developer membership is not yet operational. Investigate free Xcode Personal Team signing for local protection checks; do not claim real iOS push or physical-device validation before its prerequisites and tests succeed. The owner confirmed Firebase project `unsaid-3ee1d` solely for Android FCM transport. Backend application services remain on AWS.
+
+On 2026-11-26 the dedicated FCM service-account key for `unsaid-3ee1d` was imported into `@edmr/unsaid` and read back as assigned to `com.merh.unsaid`. The historical Android signing certificate remains unchanged. The private JSON stays outside the repository with owner-only permissions. Assignment is configuration evidence, not real-device push receipt; APNs and physical-iPhone validation remain prerequisites.

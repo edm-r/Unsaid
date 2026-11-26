@@ -15,6 +15,7 @@ import { MicrophoneSheet } from '@/features/discussions/microphone-sheet';
 import { useVoicePlayer } from '@/features/discussions/player';
 import { useMessages } from '@/features/discussions/queries';
 import { createVoiceCapture } from '@/features/discussions/voice-capture';
+import { useProtection } from '@/features/protection/provider';
 import { getVoicePermissionAsync, requestVoicePermissionAsync, removeVoiceAsync } from '@/features/discussions/voice-native';
 import type { DurableVoice, VoiceCaptureController, VoiceCaptureState, VoiceErrorCode } from '@/features/discussions/voice-types';
 import { NotesFrame } from '@/features/notes/chrome';
@@ -40,6 +41,7 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
   const query = useDiscussion(coupleId, discussionId);
   const scope = useNoteScope(coupleId);
   const { snapshot, outbox } = useAuth();
+  const { canInteract, subscribeLocked } = useProtection();
   const queue = useOutbox();
   const focused = useIsFocused();
   const { colors } = useUnsaidTheme();
@@ -94,7 +96,7 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
   const latest = useRef({ scope, snapshot, discussion, queue });
   useLayoutEffect(() => { latest.current = { scope, snapshot, discussion, queue }; });
   const active = () => alive.current && latest.current.scope.isCurrent() && !!latest.current.discussion && outbox.allowsDiscussion(discussionId);
-  const canSend = () => active() && latest.current.queue.ready && retainedVoiceRef.current === null;
+  const canSend = () => active() && canInteract() && latest.current.queue.ready && retainedVoiceRef.current === null;
   const resolveRetained = async (operationId: string, recovered = false) => {
     if (!active() || retainedVoiceRef.current?.operationId !== operationId) return;
     const state = await outbox.operationState(operationId).catch(() => null);
@@ -188,7 +190,7 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
       await controller().pressIn({ accountId: latest.current.snapshot.accountId!, coupleId, discussionId });
     } catch { if (active()) setError(voiceError('VOICE_CAPTURE_UNAVAILABLE')); }
   };
-  const release = async () => { held.current = false; gesture.current++; await captureRef.current?.release(); };
+  const release = async () => { held.current = false; gesture.current++; if (!canInteract()) { await captureRef.current?.cancel(); return; } await captureRef.current?.release(); };
   const sendText = async () => {
     if (!canSend() || savingRef.current || !draft.trim()) return;
     savingRef.current = true; setSaving(true); setError(null);
@@ -217,10 +219,11 @@ export function Discussion({ coupleId, discussionId, partnerName }: { coupleId: 
   useEffect(() => {
     alive.current = true;
     const app = AppState.addEventListener('change', state => { if (state !== 'active') void cancel(); });
+    const locked = subscribeLocked(() => { void cancel(); });
     const captures = captureRef;
-    return () => { alive.current = false; held.current = false; app.remove(); void captures.current?.dispose(); };
+    return () => { alive.current = false; held.current = false; app.remove(); locked(); void captures.current?.dispose(); };
     // A route instance owns its memory-only draft and capture controller.
-  }, [coupleId, discussionId]);
+  }, [coupleId, discussionId, subscribeLocked]);
   useEffect(() => outbox.subscribe(() => {
     const voice = retainedVoiceRef.current;
     if (alive.current && voice && outbox.snapshot().pendingMessages.some(message => message.operationId === voice.operationId && message.discussionId === voice.discussionId)) {

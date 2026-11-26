@@ -197,6 +197,7 @@ final class VoicePlayback {
   private let condition = NSCondition()
   private let capacity = DispatchSemaphore(value: 3)
   private let event: ([String: Any]) -> Void
+  private let interactive: () -> Bool
   private var source: VoiceByteSource!
   private var active = true
   private var paused = false
@@ -213,16 +214,18 @@ final class VoicePlayback {
     return active
   }
 
-  init(request: VoicePlaybackRequest, store: VoiceStore, event: @escaping ([String: Any]) -> Void) throws {
+  init(request: VoicePlaybackRequest, store: VoiceStore, interactive: @escaping () -> Bool = { true }, event: @escaping ([String: Any]) -> Void) throws {
+    self.interactive = interactive
     self.request = request; self.event = event
     try request.scope.validate(); guard UUID(uuidString: request.playbackId) != nil else { throw VoiceFailure.invalid }
     if request.source.type == "local", let token = request.source.token { source = try VoiceLocalSource(store: store, scope: request.scope, token: token) }
     else if request.source.type == "remote" { source = try VoiceRemoteSource(request: request, buffering: { [weak self] in self?.emit("buffering") }) }
     else { throw VoiceFailure.invalid }
+    guard interactive() else { source.cancel(); throw VoiceFailure.playback }
     try VoiceAudioSession.activate(owner: audioSessionId, recording: false)
     let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
     engine.attach(node); engine.connect(node, to: engine.mainMixerNode, format: format)
-    do { engine.prepare(); try engine.start(); node.play() }
+    do { engine.prepare(); guard interactive() else { throw VoiceFailure.playback }; try engine.start(); node.play() }
     catch { source.cancel(); VoiceAudioSession.deactivate(owner: audioSessionId); throw VoiceFailure.playback }
     emit("loading")
     worker.async { [weak self] in self?.run() }
@@ -241,7 +244,7 @@ final class VoicePlayback {
       condition.lock()
       while active && (paused || waitingForResume) { condition.wait() }
       let keep = active; condition.unlock()
-      guard keep else { return }
+      guard keep, interactive() else { stop(); return }
       source.failure = nil
       let decoder = uv_decoder_create(Unmanaged.passUnretained(source).toOpaque(), { context, offset, bytes, length in
         guard let context, let bytes else { return -1 }
@@ -267,11 +270,11 @@ final class VoicePlayback {
       condition.lock()
       while active && paused { condition.wait() }
       let keep = active; let seek = self.seek; self.seek = nil; let generation = self.generation; condition.unlock()
-      guard keep else { return nil }
+      guard keep, interactive() else { stop(); return nil }
       if let seek {
         node.stop()
         condition.lock(); let play = active && !paused && !waitingForResume; condition.unlock()
-        if play { node.play() }
+        if play && interactive() { node.play() }
         if uv_decoder_seek_ms(decoder, seek) != 0 { return source.failure ?? .invalid }
       }
       if capacity.wait(timeout: .now() + 0.2) == .timedOut { continue }
@@ -292,7 +295,7 @@ final class VoicePlayback {
       buffer.frameLength = AVAudioFrameCount(count)
       for index in 0..<Int(count) { buffer.floatChannelData![0][index] = Float(pcm[index]) / 32768 }
       condition.lock()
-      guard active, generation == self.generation else { condition.unlock(); capacity.signal(); continue }
+      guard active, generation == self.generation, interactive() else { condition.unlock(); capacity.signal(); continue }
       pending += 1
       node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
         guard let self else { return }
@@ -319,7 +322,7 @@ final class VoicePlayback {
   }
 
   func pause() { condition.lock(); paused = true; condition.unlock(); node.pause(); emit("paused") }
-  func resume() { condition.lock(); paused = false; waitingForResume = false; condition.broadcast(); condition.unlock(); node.play(); emit("playing") }
+  func resume() { guard interactive() else { return }; condition.lock(); paused = false; waitingForResume = false; condition.broadcast(); condition.unlock(); node.play(); emit("playing") }
   func seek(to milliseconds: Int64) throws {
     guard milliseconds >= 0, milliseconds <= 900000 else { throw VoiceFailure.invalid }
     node.pause()

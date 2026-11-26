@@ -1,3 +1,4 @@
+import { ActivityProvider } from '@/features/activity/provider';
 import { PlusJakartaSans_400Regular, PlusJakartaSans_500Medium, PlusJakartaSans_600SemiBold, PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold, useFonts } from '@expo-google-fonts/plus-jakarta-sans';
 import { router, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -10,6 +11,8 @@ import { useUnsaidTheme } from '@/theme';
 import { useAction } from '@/features/onboarding/use-action';
 import { useNotesRealtime } from '@/features/notes/realtime';
 import { useSeparationPending } from '@/features/couples/use-couple-separation';
+import { ProtectionBoundary, ProtectionProvider } from '@/features/protection/provider';
+import { LockScreen } from '@/features/protection/lock-screen';
 
 function NotesRealtime({ coupleId }: { coupleId: string }) { useNotesRealtime(coupleId); return null; }
 
@@ -55,5 +58,5 @@ export default function RootLayout() {
   useEffect(() => { if (fontsLoaded || fontError) void SplashScreen.hideAsync(); }, [fontsLoaded, fontError]);
   if (!fontsLoaded && !fontError) return null;
   if (fontError) return <Screen><Copy>Les polices n’ont pas pu être chargées. Ferme puis rouvre Unsaid.</Copy></Screen>;
-  return <AppProvider><Navigation /></AppProvider>;
+  return <AppProvider><ProtectionProvider><ActivityProvider><ProtectionBoundary lockedContent={<LockScreen />}><Navigation /></ProtectionBoundary></ActivityProvider></ProtectionProvider></AppProvider>;
 }

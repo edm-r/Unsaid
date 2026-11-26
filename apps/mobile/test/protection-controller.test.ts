@@ -3,13 +3,14 @@ import { ProtectionController, type PrivacyBridge, type PrivacySnapshot, type Au
 const accountA = 'a95c044d-d0c0-4286-a7a5-085e6904316b';
 const accountB = '4bbf6465-1970-4d52-bb54-0318e4d20eb6';
 const deferred = <T,>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(value => { resolve = value; }); return { promise, resolve }; };
-const success = (state: PrivacySnapshot): AuthenticationResult => ({ status: 'success', receipt: { scope: state.scope, epoch: state.epoch, cycle: state.cycle, promptId: '20447d36-7c63-47fa-ae12-37dbd581a722' } });
+const success = (state: PrivacySnapshot): Extract<AuthenticationResult, { status: 'success' }> => ({ status: 'success', receipt: { scope: state.scope, epoch: state.epoch, cycle: state.cycle, promptId: '20447d36-7c63-47fa-ae12-37dbd581a722' } });
 const settle = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 function environment(enabled = false) {
   let policyEnabled = true;
   let state: PrivacySnapshot = { scope: '', epoch: 0, cycle: 0, active: true, open: false, requiresAuthentication: true };
   let listener: (value: PrivacySnapshot) => void = () => undefined;
-  const emit = (changes: Partial<PrivacySnapshot>) => { state = { ...state, ...changes }; listener({ ...state }); };
+  const changeNative = (changes: Partial<PrivacySnapshot>) => { state = { ...state, ...changes }; };
+  const emit = (changes: Partial<PrivacySnapshot>) => { changeNative(changes); listener({ ...state }); };
   const bridge: PrivacyBridge = {
     configure: jest.fn(async scope => (state = { ...state, scope, epoch: state.epoch + 1, cycle: state.cycle + 1, open: false, requiresAuthentication: true })),
     setPolicy: jest.fn(async (_scope, enabled) => { policyEnabled = enabled; state = { ...state, requiresAuthentication: enabled && !state.open }; }),
@@ -26,7 +27,7 @@ function environment(enabled = false) {
   const storage = { read: jest.fn(async () => enabled), write: jest.fn(async (): Promise<void> => undefined) };
   const frame = jest.fn(async (): Promise<void> => undefined);
   const controller = new ProtectionController(storage, bridge, frame);
-  return { controller, bridge, storage, frame, emit, state: () => ({ ...state }), background: () => emit({ epoch: state.epoch + 1, cycle: state.cycle + 1, active: false, open: false, requiresAuthentication: policyEnabled }), active: () => emit({ active: true }) };
+  return { controller, bridge, storage, frame, emit, changeNative, state: () => ({ ...state }), background: () => emit({ epoch: state.epoch + 1, cycle: state.cycle + 1, active: false, open: false, requiresAuthentication: policyEnabled }), active: () => emit({ active: true }) };
 }
 test('default disabled policy opens only after the native safe-frame handshake', async () => {
   const e = environment(); expect(e.controller.canInteract()).toBe(false);
@@ -98,6 +99,94 @@ test('disable requires fresh verification and successful durable false', async (
   const e = environment(true); await e.controller.setScope({ accountId: accountA, generation: 1 });
   expect(await e.controller.disable()).toBe(true); expect(e.bridge.authenticate).toHaveBeenCalledTimes(2);
   expect(e.storage.write).toHaveBeenCalledWith(accountA, false); expect(e.controller.snapshot().policy).toBe('disabled');
+});
+test.each(['enable', 'disable'] as const)('%s waits for authoritative focus when its subscription event is late', async purpose => {
+  const e = environment(purpose === 'disable'); await e.controller.setScope({ accountId: accountA, generation: 1 });
+  const auth = deferred<AuthenticationResult>(); jest.mocked(e.bridge.authenticate).mockClear().mockReturnValueOnce(auth.promise);
+  jest.mocked(e.bridge.reveal).mockClear(); jest.mocked(e.bridge.snapshot).mockClear();
+  const operation = e.controller[purpose](); await settle();
+  // The OS has removed focus, but the corresponding bridge event has not reached JS.
+  e.changeNative({ active: false }); const issued = success(e.state()); auth.resolve(issued); await settle();
+  expect(e.bridge.snapshot).toHaveBeenCalled(); expect(e.storage.write).not.toHaveBeenCalled();
+  expect(e.bridge.reveal).not.toHaveBeenCalled(); expect(e.controller.snapshot()).toMatchObject({ access: 'closed', busy: true });
+  e.active(); expect(await operation).toBe(true);
+  expect(e.bridge.authenticate).toHaveBeenCalledTimes(1); expect(e.storage.write).toHaveBeenCalledTimes(1);
+  expect(e.storage.write).toHaveBeenCalledWith(accountA, purpose === 'enable');
+  expect(e.bridge.reveal).toHaveBeenCalledTimes(1);
+  expect(e.bridge.reveal).toHaveBeenCalledWith(issued.receipt.scope, issued.receipt.epoch, issued.receipt);
+  expect(e.controller.snapshot()).toMatchObject({ policy: purpose === 'enable' ? 'enabled' : 'disabled', access: 'open', busy: false });
+});
+test.each(['enable', 'disable'] as const)('%s cannot persist a receipt from an older background cycle', async purpose => {
+  const e = environment(purpose === 'disable'); await e.controller.setScope({ accountId: accountA, generation: 1 });
+  const auth = deferred<AuthenticationResult>(); jest.mocked(e.bridge.authenticate).mockReturnValueOnce(auth.promise);
+  jest.mocked(e.bridge.reveal).mockClear();
+  const operation = e.controller[purpose](); await settle(); const issued = success(e.state());
+  e.background(); e.active(); auth.resolve(issued);
+  expect(await operation).toBe(false); expect(e.storage.write).not.toHaveBeenCalled(); expect(e.bridge.reveal).not.toHaveBeenCalled();
+  expect(e.controller.snapshot()).toMatchObject({ policy: purpose === 'enable' ? 'disabled' : 'enabled', access: 'closed', busy: false });
+});
+test.each(['enable', 'disable'] as const)('%s does not let a delayed inactive snapshot overwrite a newer focus event', async purpose => {
+  const e = environment(purpose === 'disable'); await e.controller.setScope({ accountId: accountA, generation: 1 });
+  const auth = deferred<AuthenticationResult>(); jest.mocked(e.bridge.authenticate).mockReturnValueOnce(auth.promise);
+  const operation = e.controller[purpose](); await settle(); e.changeNative({ active: false });
+  const inactive = e.state(), read = deferred<PrivacySnapshot>(); jest.mocked(e.bridge.snapshot).mockClear().mockReturnValueOnce(read.promise);
+  auth.resolve(success(inactive)); await settle(); expect(e.bridge.snapshot).toHaveBeenCalledTimes(1);
+  // Native focus returns after this read, but its event reaches JS before the read's result.
+  e.active(); read.resolve(inactive); await settle();
+  expect(e.bridge.snapshot).toHaveBeenCalledTimes(3); expect(await operation).toBe(true);
+  expect(e.storage.write).toHaveBeenCalledTimes(1); expect(e.storage.write).toHaveBeenCalledWith(accountA, purpose === 'enable');
+});
+test.each(['enable', 'disable'] as const)('cancelled %s waits for focus without changing its preference', async purpose => {
+  const e = environment(purpose === 'disable'); await e.controller.setScope({ accountId: accountA, generation: 1 });
+  const auth = deferred<AuthenticationResult>(); jest.mocked(e.bridge.authenticate).mockClear().mockReturnValueOnce(auth.promise);
+  const operation = e.controller[purpose](); await settle(); e.changeNative({ active: false }); auth.resolve({ status: 'cancelled' }); await settle();
+  expect(e.controller.snapshot()).toMatchObject({ access: 'closed', busy: true }); expect(e.storage.write).not.toHaveBeenCalled();
+  e.active(); expect(await operation).toBe(false); expect(e.storage.write).not.toHaveBeenCalled();
+  expect(e.bridge.authenticate).toHaveBeenCalledTimes(1);
+  expect(e.controller.snapshot()).toMatchObject({ policy: purpose === 'enable' ? 'disabled' : 'enabled', access: purpose === 'enable' ? 'open' : 'closed', busy: false, error: 'cancelled' });
+});
+test.each(['enable', 'disable'] as const)('%s rejects a receipt invalidated while waiting for focus', async purpose => {
+  const e = environment(purpose === 'disable'); await e.controller.setScope({ accountId: accountA, generation: 1 });
+  const auth = deferred<AuthenticationResult>(); jest.mocked(e.bridge.authenticate).mockReturnValueOnce(auth.promise);
+  jest.mocked(e.bridge.reveal).mockClear();
+  const operation = e.controller[purpose](); await settle(); e.changeNative({ active: false }); auth.resolve(success(e.state())); await settle();
+  e.background(); e.active(); expect(await operation).toBe(false);
+  expect(e.storage.write).not.toHaveBeenCalled(); expect(e.bridge.reveal).not.toHaveBeenCalled();
+  expect(e.controller.snapshot()).toMatchObject({ policy: purpose === 'enable' ? 'disabled' : 'enabled', access: 'closed', busy: false });
+});
+test('a focus loss during the safe frame waits for the same receipt instead of failing', async () => {
+  const e = environment(true); await e.controller.setScope({ accountId: accountA, generation: 1 }); await e.controller.lockNow();
+  const frame = deferred<void>(); e.frame.mockResolvedValueOnce(undefined).mockReturnValueOnce(frame.promise);
+  jest.mocked(e.bridge.authenticate).mockClear(); jest.mocked(e.bridge.reveal).mockClear();
+  const operation = e.controller.unlock(); await settle();
+  e.changeNative({ active: false }); frame.resolve(); await settle();
+  expect(e.controller.snapshot()).toMatchObject({ access: 'closed', busy: true }); expect(e.bridge.reveal).not.toHaveBeenCalled();
+  e.active(); expect(await operation).toBe(true);
+  expect(e.bridge.authenticate).toHaveBeenCalledTimes(1); expect(e.bridge.reveal).toHaveBeenCalledTimes(1);
+});
+test.each(['acknowledgement', 'reveal'] as const)('focus loss during %s waits without consuming or replacing the receipt', async stage => {
+  const e = environment(true); await e.controller.setScope({ accountId: accountA, generation: 1 }); await e.controller.lockNow();
+  jest.mocked(e.bridge.authenticate).mockClear(); jest.mocked(e.bridge.reveal).mockClear(); jest.mocked(e.bridge.acknowledgeSafeFrame).mockClear();
+  const failOnce = async () => { e.changeNative({ active: false }); return false; };
+  if (stage === 'acknowledgement') jest.mocked(e.bridge.acknowledgeSafeFrame).mockImplementationOnce(failOnce);
+  else jest.mocked(e.bridge.reveal).mockImplementationOnce(failOnce);
+  const operation = e.controller.unlock(); await settle();
+  expect(e.controller.snapshot()).toMatchObject({ access: 'closed', busy: true });
+  expect(e.bridge.reveal).toHaveBeenCalledTimes(stage === 'reveal' ? 1 : 0);
+  e.active(); expect(await operation).toBe(true); expect(e.bridge.authenticate).toHaveBeenCalledTimes(1);
+  expect(e.bridge.acknowledgeSafeFrame).toHaveBeenCalledTimes(2); expect(e.bridge.reveal).toHaveBeenCalledTimes(stage === 'reveal' ? 2 : 1);
+  const issued = (await jest.mocked(e.bridge.authenticate).mock.results[0].value) as Extract<AuthenticationResult, { status: 'success' }>;
+  for (const [scope, epoch, receipt] of jest.mocked(e.bridge.reveal).mock.calls) expect({ scope, epoch, receipt }).toEqual({ scope: issued.receipt.scope, epoch: issued.receipt.epoch, receipt: issued.receipt });
+});
+test.each(['acknowledgement', 'reveal'] as const)('a new background during %s invalidates the receipt instead of waiting or replaying', async stage => {
+  const e = environment(true); await e.controller.setScope({ accountId: accountA, generation: 1 }); await e.controller.lockNow();
+  jest.mocked(e.bridge.authenticate).mockClear(); jest.mocked(e.bridge.reveal).mockClear(); jest.mocked(e.bridge.acknowledgeSafeFrame).mockClear();
+  const failOnce = async () => { e.background(); return false; };
+  if (stage === 'acknowledgement') jest.mocked(e.bridge.acknowledgeSafeFrame).mockImplementationOnce(failOnce);
+  else jest.mocked(e.bridge.reveal).mockImplementationOnce(failOnce);
+  expect(await e.controller.unlock()).toBe(false);
+  expect(e.controller.snapshot()).toMatchObject({ access: 'closed', busy: false }); expect(e.bridge.authenticate).toHaveBeenCalledTimes(1);
+  expect(e.bridge.acknowledgeSafeFrame).toHaveBeenCalledTimes(1); expect(e.bridge.reveal).toHaveBeenCalledTimes(stage === 'reveal' ? 1 : 0);
 });
 test('Lock now is disabled before activation and does not start a new prompt', async () => {
   const e = environment(); await e.controller.setScope({ accountId: accountA, generation: 1 });

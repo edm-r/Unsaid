@@ -31,6 +31,7 @@ export class ProtectionController {
   private revision = 0;
   private attempt = 0;
   private native: PrivacySnapshot | null = null;
+  private nativeEvents = 0;
   private autoCycle = -1;
   private disposed = false;
   private stop: () => void;
@@ -38,6 +39,7 @@ export class ProtectionController {
 
   constructor(private storage: ProtectionStorage, private bridge: PrivacyBridge, private safeFrame: () => Promise<void>) {
     this.stop = bridge.subscribe(value => {
+      ++this.nativeEvents;
       const revision = this.revision;
       void this.onNative(value).catch(() => {
         if (this.current(revision) && this.value.scope === value.scope) this.publish({ access: 'closed', busy: false, error: 'native', reason: 'lock' });
@@ -104,20 +106,59 @@ export class ProtectionController {
       this.activeWaiters.add(wake);
     });
   }
+  private matchesCycle(native: PrivacySnapshot, expected?: Pick<PrivacySnapshot, 'scope' | 'epoch' | 'cycle'>) {
+    return !expected || (native.scope === expected.scope && native.epoch === expected.epoch && native.cycle === expected.cycle);
+  }
+  private async readSnapshot(revision: number, attempt: number) {
+    while (this.current(revision, attempt)) {
+      const events = this.nativeEvents;
+      const native = await this.bridge.snapshot();
+      if (!this.current(revision, attempt)) return null;
+      // Do not let an older async response overwrite a focus event already received.
+      if (events !== this.nativeEvents) continue;
+      return this.acceptNative(native) ? native : null;
+    }
+    return null;
+  }
+  private async activeSnapshot(revision: number, attempt: number, authorization?: AuthenticationReceipt) {
+    while (this.current(revision, attempt)) {
+      // A prompt's success callback may beat the window-focus event to JS.
+      const native = await this.readSnapshot(revision, attempt);
+      if (!native || !this.matchesCycle(native, authorization)) return null;
+      if (native.active) return native;
+      await this.waitActive(revision, attempt);
+    }
+    return null;
+  }
+  private async focusWasLost(revision: number, attempt: number, expected: PrivacySnapshot) {
+    const native = await this.readSnapshot(revision, attempt);
+    return native !== null && this.matchesCycle(native, expected) && !native.active;
+  }
   private async open(revision: number, attempt = this.attempt, authorization?: AuthenticationReceipt) {
-    await this.waitActive(revision, attempt);
-    if (!this.current(revision, attempt)) return false;
-    await this.safeFrame();
-    if (!this.current(revision, attempt)) return false;
-    const native = await this.bridge.snapshot();
-    if (!this.current(revision, attempt) || !this.acceptNative(native) || !native.active) return false;
-    if (authorization && (native.scope !== authorization.scope || native.epoch !== authorization.epoch || native.cycle !== authorization.cycle)) return false;
-    if (!await this.bridge.acknowledgeSafeFrame(native.scope, native.epoch)) return false;
-    if (!this.current(revision, attempt)) return false;
-    const opened = await this.bridge.reveal(native.scope, native.epoch, authorization);
-    if (!this.current(revision, attempt) || this.native?.epoch !== native.epoch || !this.native.active) return false;
-    if (opened) { this.native = { ...native, open: true, requiresAuthentication: false }; this.publish({ access: 'open', reason: null, error: null }); }
-    return opened;
+    while (this.current(revision, attempt)) {
+      await this.waitActive(revision, attempt);
+      if (!this.current(revision, attempt)) return false;
+      await this.safeFrame();
+      if (!this.current(revision, attempt)) return false;
+      const native = await this.readSnapshot(revision, attempt);
+      if (!native || !this.matchesCycle(native, authorization)) return false;
+      if (!native.active) continue;
+      if (!await this.bridge.acknowledgeSafeFrame(native.scope, native.epoch)) {
+        if (await this.focusWasLost(revision, attempt, native)) continue;
+        return false;
+      }
+      if (!this.current(revision, attempt)) return false;
+      const opened = await this.bridge.reveal(native.scope, native.epoch, authorization);
+      if (!opened) {
+        // Native reveal refuses an unfocused window before consuming its receipt.
+        if (await this.focusWasLost(revision, attempt, native)) continue;
+        return false;
+      }
+      if (!this.current(revision, attempt) || this.native?.epoch !== native.epoch || !this.native.active) return false;
+      this.native = { ...native, open: true, requiresAuthentication: false }; this.publish({ access: 'open', reason: null, error: null });
+      return true;
+    }
+    return false;
   }
   private async verify(purpose: 'enable' | 'disable' | 'unlock') {
     if (this.value.busy || this.value.policy === 'unknown' || !this.account || !this.native?.active ||
@@ -134,9 +175,10 @@ export class ProtectionController {
       const result = await this.bridge.authenticate(this.value.scope!);
       if (!this.current(revision, attempt)) return false;
       const authorization = result.status === 'success' ? result.receipt : undefined;
-      await this.waitActive(revision, attempt);
+      const ready = await this.activeSnapshot(revision, attempt, authorization);
       if (!this.current(revision, attempt)) return false;
-      this.autoCycle = this.native?.cycle ?? this.autoCycle;
+      if (!ready) { this.publish({ busy: false, error: 'native', reason: 'lock' }); return false; }
+      this.autoCycle = ready.cycle;
       if (result.status !== 'success') {
         const error = result.status === 'failure' ? 'verification' : result.status;
         this.publish({ busy: false, error, reason: 'lock' });

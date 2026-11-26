@@ -33,7 +33,7 @@ object ProtectionCoordinator {
   private val sealListeners = CopyOnWriteArraySet<() -> Unit>()
   var changed: ((Map<String, Any>) -> Unit)? = null
   fun observeSeal(listener: () -> Unit): () -> Unit { sealListeners.add(listener); return { sealListeners.remove(listener) } }
-  fun snapshot(): Map<String, Any> = mapOf("scope" to scope, "epoch" to interactionEpoch, "cycle" to cycle, "active" to active, "open" to canInteract, "requiresAuthentication" to requiresAuthentication)
+  fun snapshot(): Map<String, Any> = mapOf("scope" to scope, "epoch" to interactionEpoch, "cycle" to cycle, "active" to (active && anyWindowFocused()), "open" to canInteract, "requiresAuthentication" to requiresAuthentication)
   fun anyWindowFocused(): Boolean = surfaces.any { it.isAttachedToWindow && it.hasWindowFocus() }
   fun attach(view: UnsaidPrivacyView) { surfaces.add(view); view.applyPrivacy(!canInteract || !view.presentationOpen || view.scopeToken.isNullOrEmpty() || view.scopeToken != scope) }
   fun tag(view: UnsaidPrivacyView, value: String) {
@@ -54,6 +54,15 @@ object ProtectionCoordinator {
     changed?.invoke(snapshot()); return snapshot()
   }
   fun inactive() { active = false; seal(false) }
+  fun windowFocusLost() {
+    if (anyWindowFocused()) return
+    if (canInteract) inactive()
+    else if (active) {
+      // A sealed OS prompt can finish before our Dialog regains focus. Publish
+      // readiness without changing the epoch or revoking its fresh receipt.
+      active = false; changed?.invoke(snapshot())
+    }
+  }
   fun background() { active = false; seal(true) }
   fun foreground() { active = anyWindowFocused(); changed?.invoke(snapshot()) }
   fun setPolicy(value: String, enabled: Boolean) { if (scope == value) { policyEnabled = enabled; requiresAuthentication = enabled && !canInteract } }
@@ -85,9 +94,8 @@ class UnsaidPrivacyView(context: Context, appContext: AppContext): ExpoView(cont
     if (!hasFocus) {
       applyPrivacy(true)
       post {
-        if (!ProtectionCoordinator.canInteract) return@post
-        val anyFocused = ProtectionCoordinator.anyWindowFocused()
-        if (!anyFocused) ProtectionCoordinator.inactive() else ProtectionCoordinator.attach(this)
+        ProtectionCoordinator.windowFocusLost()
+        if (ProtectionCoordinator.canInteract) ProtectionCoordinator.attach(this)
       }
     } else if (ProtectionCoordinator.canInteract) ProtectionCoordinator.attach(this)
     else ProtectionCoordinator.foreground()

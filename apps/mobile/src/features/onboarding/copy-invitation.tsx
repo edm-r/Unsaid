@@ -18,7 +18,9 @@ export function useCopyInvitation(code: string) {
   const coupleId = data?.couple?.id;
   const identity = `${generation}:${accountId ?? ''}:${version ?? ''}:${coupleId ?? ''}:${code}`;
   const action = useRef({ identity, busy: false });
-  if (action.current.identity !== identity) action.current = { identity, busy: false };
+  useLayoutEffect(() => {
+    if (action.current.identity !== identity) action.current = { identity, busy: false };
+  }, [identity]);
   const mounted = useRef(true);
   useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [state, setState] = useState<{ identity: string; copied: boolean; busy: boolean; error?: unknown }>({ identity, copied: false, busy: false });

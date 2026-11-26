@@ -21,12 +21,17 @@ export function useCoupleSeparation(coupleId: string | null) {
   const accountId = snapshot.accountId;
   const identity = `${generation}:${accountId ?? ''}:${coupleId ?? ''}`;
   const action = useRef({ identity, submitting: false });
-  if (action.current.identity !== identity) action.current = { identity, submitting: false };
+  useLayoutEffect(() => {
+    if (action.current.identity !== identity) action.current = { identity, submitting: false };
+  }, [identity]);
   const mounted = useRef(true);
   useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [state, setState] = useState<{ identity: string; busy: boolean; error?: unknown }>({ identity, busy: false });
   const busy = state.identity === identity && state.busy;
   const pending = !!coupleId && outbox.separationPending(coupleId);
+  const renderBootstrap = client.getQueryData<Bootstrap>(['bootstrap', generation]);
+  const readableScope = snapshot.status === 'signedIn' && !!coupleId && !!renderBootstrap && renderBootstrap.self.id === accountId
+    && (renderBootstrap.couple?.id === coupleId || !renderBootstrap.couple && renderBootstrap.separation?.coupleId === coupleId);
   const current = (owned = action.current) => {
     const active = session.snapshot();
     const canonical = client.getQueryData<Bootstrap>(['bootstrap', generation]);
@@ -38,7 +43,7 @@ export function useCoupleSeparation(coupleId: string | null) {
   };
   const query = useQuery({
     queryKey: ['couple-separation', generation, accountId, coupleId],
-    enabled: pending && environment.online && focused && !busy && current(),
+    enabled: pending && environment.online && focused && !busy && readableScope,
     retry: false, gcTime: 0, networkMode: 'always', refetchInterval: 2_000, refetchIntervalInBackground: false,
     queryFn: async () => {
       const owned = action.current;

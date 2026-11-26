@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { setPartnerNicknameSchema, type Bootstrap, type SetPartnerNicknameInput } from '@unsaid/contracts';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
@@ -20,7 +20,9 @@ export function NicknameSheet({ visible, onClose, bootstrap }: { visible: boolea
   const { colors } = useUnsaidTheme();
   const insets = useSafeAreaInsets();
   const latest = useRef({ visible, coupleId: bootstrap.couple?.id });
-  latest.current = { visible, coupleId: bootstrap.couple?.id };
+  useLayoutEffect(() => {
+    latest.current = { visible, coupleId: bootstrap.couple?.id };
+  }, [visible, bootstrap.couple?.id]);
   const form = useForm<SetPartnerNicknameInput>({ resolver: zodResolver(setPartnerNicknameSchema), mode: 'onChange', defaultValues: { coupleId: bootstrap.couple?.id ?? '', nickname: '', expectedVersion: 0 } });
   useEffect(() => {
     if (visible) { form.reset({ coupleId: bootstrap.couple?.id ?? '', nickname: bootstrap.couple?.givenNickname?.value ?? '', expectedVersion: bootstrap.couple?.givenNickname?.version ?? 0 }); action.clearError(); }
@@ -28,7 +30,7 @@ export function NicknameSheet({ visible, onClose, bootstrap }: { visible: boolea
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
   const close = () => { if (!action.busy) onClose(); };
-  const submit = form.handleSubmit(({ nickname, expectedVersion }) => {
+  const submit = () => form.handleSubmit(({ nickname, expectedVersion }) => {
     const coupleId = bootstrap.couple?.id;
     const generation = snapshot.generation;
     const valid = () => {
@@ -51,7 +53,7 @@ export function NicknameSheet({ visible, onClose, bootstrap }: { visible: boolea
       }
       throw error;
     }
-  }, () => { if (valid()) onClose(); }); });
+  }, () => { if (valid()) onClose(); }); })();
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={close} statusBarTranslucent>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(41,25,40,0.28)' }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Fermer le choix du surnom" onPress={close} style={{ flex: 1 }} />

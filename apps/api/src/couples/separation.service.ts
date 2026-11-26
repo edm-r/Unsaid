@@ -20,6 +20,7 @@ type Actor = AuthenticatedRequest['auth'];
 export class SeparationService implements OnModuleInit, BeforeApplicationShutdown {
   private timer?: ReturnType<typeof setInterval>;
   private reconciling?: Promise<void>;
+  private readonly recordings = new Map<string, Promise<SeparationManifest>>();
   constructor(private readonly database: DatabaseService, private readonly config: AuthConfig,
     private readonly bootstrap: BootstrapService, private readonly ledger: SeparationLedgerService,
     private readonly revocation: RevocationService) {}
@@ -31,9 +32,29 @@ export class SeparationService implements OnModuleInit, BeforeApplicationShutdow
   }
   async beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); await this.reconciling; }
 
+  private recordPending(candidate: SeparationManifest, initial = false): Promise<SeparationManifest> {
+    const existing = this.recordings.get(candidate.coupleId);
+    if (existing) return existing;
+    // Share only ledger I/O. Holding this owner through SQL projection would
+    // deadlock a reconciler against the confirming transaction's Couple lock.
+    const recording = this.ledger.record(candidate).catch((error: unknown) => {
+      // Only the initial owner can prove that no destructive CAS was attempted.
+      // Release before publishing its failure/removing the shared attempt, so
+      // another reader cannot start a CAS whose fence this owner then removes.
+      if (initial && (!(error instanceof DeletionCommitError) || error.outcome === 'NOT_ATTEMPTED')
+        && pendingSeparations().includes(candidate)) finishSeparation(candidate.coupleId);
+      throw error;
+    }).finally(() => { this.recordings.delete(candidate.coupleId); });
+    this.recordings.set(candidate.coupleId, recording);
+    return recording;
+  }
+
   async reconcilePending(userId?: string) {
     for (const candidate of pendingSeparations().filter(value => !userId || value.members.some(member => member.userId === userId))) {
-      const committed = await this.ledger.record(candidate);
+      // An earlier awaited couple may have outlived a later initial command's
+      // NOT_ATTEMPTED cancellation. Never execute that stale snapshot entry.
+      if (!pendingSeparations().includes(candidate)) continue;
+      const committed = await this.recordPending(candidate);
       await transaction(this.database.client, tx => projectSeparation(tx, committed, this.config, true));
       finishSeparation(candidate.coupleId); this.revocation.notifyCoupleEnded(candidate.coupleId);
     }
@@ -120,11 +141,7 @@ export class SeparationService implements OnModuleInit, BeforeApplicationShutdow
           coupleId, endedByUserId: actor.userId, operationId, requestDigest, endedAt: (await now(tx)).toISOString(),
           members: [participants[0]!, participants[1]!] };
         blockSeparation(candidate); this.revocation.revokeCouple(coupleId);
-        try { intent = await this.ledger.record(candidate); }
-        catch (error) {
-          if (!(error instanceof DeletionCommitError) || error.outcome === 'NOT_ATTEMPTED') finishSeparation(coupleId);
-          throw error;
-        }
+        intent = await this.recordPending(candidate, true);
       }
       await projectSeparation(tx, intent, this.config, false);
       await recordSeparationReceipt(tx, actor.userId, operationId, coupleId, requestDigest);

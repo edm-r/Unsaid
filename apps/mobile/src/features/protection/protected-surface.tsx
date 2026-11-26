@@ -1,9 +1,16 @@
 import { requireNativeView } from 'expo';
 import { type PropsWithChildren } from 'react';
-import { StyleSheet, View, type ViewProps } from 'react-native';
+import { Platform, StyleSheet, View, type ViewProps } from 'react-native';
 import { useProtection } from './provider';
 
-const NativeSurface = requireNativeView<ViewProps & { scopeToken: string; presentationOpen: boolean }>('UnsaidProtection');
+type SurfaceProps = ViewProps & { scopeToken: string; presentationOpen: boolean };
+// Expo Router also imports routes in its server manifest export. No native-view
+// API exists there; omit the private tree instead of providing an open fallback.
+function ClosedServerSurface({ style }: SurfaceProps) {
+  return <View style={style} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />;
+}
+const NativeSurface = Platform.OS === 'android' || Platform.OS === 'ios'
+  ? requireNativeView<SurfaceProps>('UnsaidProtection') : ClosedServerSurface;
 /** Keep the private tree mounted; the native surface also masks while JS is suspended. */
 export function ProtectedSurface({ children, style, ...props }: PropsWithChildren<ViewProps>) {
   const protection = useProtection();

@@ -66,12 +66,12 @@ public final class PrivacyInstrumentation extends Instrumentation {
       JSONObject before;
       do {
         before = snapshot();
-        if (before.getInt("attached") > 0 && (mode.equals("snapshot") || before.getBoolean("open") && before.getBoolean("authenticatedScope") && before.getBoolean("protectionEnabled"))) break;
+        if (before.getInt("attached") > 0 && (mode.equals("snapshot") || ready(before))) break;
         Thread.sleep(200);
       } while (SystemClock.elapsedRealtime() < deadline);
       require(before.getInt("attached") > 0); phase = "before"; emit(before);
       if (mode.equals("stall")) {
-        require(before.getBoolean("authenticatedScope") && before.getBoolean("protectionEnabled") && before.getBoolean("open") && before.getBoolean("focused") && before.getBoolean("secure"));
+        require(ready(before));
         final Object react = main(() -> {
           Object host = type("com.facebook.react.ReactApplication").getMethod("getReactHost").invoke(application);
           return type("com.facebook.react.ReactHost").getMethod("getCurrentReactContext").invoke(host);
@@ -88,7 +88,8 @@ public final class PrivacyInstrumentation extends Instrumentation {
         };
         posted = Boolean.TRUE.equals(type("com.facebook.react.bridge.ReactContext").getMethod("runOnJSQueueThread", Runnable.class).invoke(react, stall));
         require(posted && entered.await(2, TimeUnit.SECONDS) && jsThreadVerified);
-        phase = "js-stalled"; emit(snapshot());
+        phase = "js-stalled";
+        JSONObject stalled = snapshot(); require(ready(stalled)); emit(stalled);
         UiAutomation ui = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
         require(ui != null);
         long now = SystemClock.uptimeMillis();
@@ -136,15 +137,18 @@ public final class PrivacyInstrumentation extends Instrumentation {
       safe.put("authenticatedScope", scope instanceof String && ((String) scope).matches("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9]+"));
       safe.put("protectionEnabled", field(coordinator, "policyEnabled").getBoolean(instance));
       for (String key : new String[]{"epoch", "cycle", "active", "open", "requiresAuthentication"}) safe.put(key, state.get(key));
-      int attached = 0, sealed = 0, axHidden = 0;
+      int attached = 0, sealed = 0, axHidden = 0, unsealedVisible = 0;
       for (Object surface : (Set<?>) field(coordinator, "surfaces").get(instance)) {
         View view = (View) surface;
         if (!view.isAttachedToWindow()) continue;
         attached++;
-        if (field(view.getClass(), "sealed").getBoolean(view)) sealed++;
-        if (view.getImportantForAccessibility() == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) axHidden++;
+        boolean isSealed = field(view.getClass(), "sealed").getBoolean(view);
+        boolean isAxHidden = view.getImportantForAccessibility() == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS;
+        if (isSealed) sealed++;
+        if (isAxHidden) axHidden++;
+        if (!isSealed && !isAxHidden && view.isShown()) unsealedVisible++;
       }
-      return safe.put("attached", attached).put("sealed", sealed).put("axHidden", axHidden)
+      return safe.put("attached", attached).put("sealed", sealed).put("axHidden", axHidden).put("unsealedVisible", unsealedVisible)
           .put("focused", activity != null && activity.hasWindowFocus())
           .put("secure", activity != null && (activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0);
     });
@@ -155,6 +159,10 @@ public final class PrivacyInstrumentation extends Instrumentation {
     require(!state.getBoolean("open") && state.getInt("attached") > 0);
     require(state.getInt("sealed") == state.getInt("attached") && state.getInt("axHidden") == state.getInt("attached"));
     require(exited.getCount() == 1);
+  }
+  private boolean ready(JSONObject state) throws Exception {
+    return state.getInt("unsealedVisible") > 0 && state.getBoolean("authenticatedScope") && state.getBoolean("protectionEnabled")
+        && state.getBoolean("open") && state.getBoolean("focused") && state.getBoolean("secure");
   }
   private void emit(JSONObject state) {
     Bundle status = new Bundle(); status.putString("runId", runId); status.putString("phase", phase);

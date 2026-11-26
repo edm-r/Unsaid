@@ -89,21 +89,34 @@ describe('activity persistence and push authorization on isolated AWS PostgreSQL
   it('writes no activity at schedule time, then records one reveal per member at the actual worker transition', async () => {
     const p = await f.pair(); const notes = f.app.get(NotesService); const outbox = f.app.get(NoteOutboxService);
     const note = await notes.create(actor(p.a), p.coupleId, { content: 'Scheduled fixture' }, randomUUID());
-    const minute = new Date(Math.ceil((Date.now() + 120_000) / 60_000) * 60_000);
+    // The public schedule accepts whole local minutes. Use PostgreSQL's clock
+    // returned by the real deposit and retain five seconds for pre-H checks;
+    // the selected UTC minute is between five and sixty-five seconds away.
+    const minute = new Date(Math.ceil((Date.parse(note.serverNow) + 5000) / 60_000) * 60_000);
     await notes.schedule(actor(p.a), p.coupleId, note.note.id, { expectedVersion: note.note.version, revealAt: minute.toISOString(), localDateTime: minute.toISOString().slice(0, 16), timeZone: 'UTC', offsetMinutes: 0 }, randomUUID());
-    expect((await page(p.b)).items.filter(row => row.kind === 'NOTE_REVEALED')).toHaveLength(0);
-    // Advance this isolated fixture's persisted deadline coherently; this is not
-    // a natural wall-clock reveal observation.
-    const due = new Date(Date.now() - 1000);
     const event = await f.db.client.noteOutbox.findFirstOrThrow({ where: { noteId: note.note.id, kind: 'REVEAL' } });
-    await transaction(f.db.client, async tx => {
-      await tx.note.update({ where: { id: note.note.id }, data: { revealAt: due } });
-      await tx.discussion.update({ where: { noteId: note.note.id }, data: { openedAt: due } });
-      await tx.noteOutbox.update({ where: { id: event.id }, data: { dueAt: due } });
-    });
-    await outbox.process(event.id); await outbox.process(event.id);
+    expect(event.dueAt).toEqual(minute);
+    for (const account of [p.a, p.b]) {
+      const before = await page(account);
+      expect(Date.parse(before.serverNow)).toBeLessThan(minute.getTime());
+      expect(before.items.filter(row => row.kind === 'NOTE_REVEALED')).toHaveLength(0);
+    }
+    expect(await outbox.process(event.id)).toBeNull();
+    // Wait for the real server deadline. Never rewrite a scheduled note, its
+    // discussion, an outbox deadline, the immutability trigger or a global clock.
+    const deadline = performance.now() + 75_000;
+    for (;;) {
+      const clock = (await f.db.client.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`)[0]!.now;
+      if (clock >= minute) break;
+      if (performance.now() >= deadline) throw Error('Real scheduled activity deadline was not reached within the bounded wait');
+      await new Promise(resolve => setTimeout(resolve, Math.min(1000, minute.getTime() - clock.getTime())));
+    }
+    expect(await outbox.process(event.id)).toMatchObject({ coupleId: p.coupleId });
+    await Promise.all([outbox.process(event.id), outbox.process(event.id)]);
     for (const account of [p.a, p.b]) expect((await page(account)).items.filter(row => row.kind === 'NOTE_REVEALED')).toHaveLength(1);
-  });
+    expect(await f.db.client.note.findUniqueOrThrow({ where: { id: note.note.id } })).toMatchObject({ visibility: 'SHARED', revealAt: minute, sharedAt: minute });
+    expect(await f.db.client.noteOutbox.findUniqueOrThrow({ where: { id: event.id } })).toMatchObject({ dueAt: minute });
+  }, 90_000);
   it('purges every discussion activity at the second consent before physical deletion, silently', async () => {
     const p = await f.pair();
     await enable(p.b); await device(p.b);

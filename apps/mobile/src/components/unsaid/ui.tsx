@@ -39,7 +39,7 @@ export function Copy({ variant = 'body', muted, style, ...props }: TextProps & {
   const { colors } = useUnsaidTheme();
   return <Text {...props} style={[type[variant], { color: muted ? colors.muted : colors.text }, style]} />;
 }
-export function Button({ label, onPress, secondary, destructive, plain, plainTone = 'primary', compact, disabled, busy, testID }: { label: string; onPress: () => void; secondary?: boolean; destructive?: boolean; plain?: boolean; plainTone?: 'primary' | 'text'; compact?: boolean; disabled?: boolean; busy?: boolean; testID?: string }) {
+export function Button({ label, onPress, secondary, destructive, plain, plainTone = 'primary', compact, disabled, busy, testID }: { label: string; onPress: () => void; secondary?: boolean; destructive?: boolean; plain?: boolean; plainTone?: 'primary' | 'text' | 'error'; compact?: boolean; disabled?: boolean; busy?: boolean; testID?: string }) {
   const { colors } = useUnsaidTheme();
   const blocked = disabled || busy;
   const color = blocked ? colors.disabledText : plain ? colors[plainTone] : secondary ? colors.text : colors.onPrimary;

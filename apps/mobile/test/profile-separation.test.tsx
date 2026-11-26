@@ -38,7 +38,7 @@ afterEach(() => mockClient.clear());
 test.each(['ACTIVE', 'PENDING_NICKNAMES'] as const)('the %s Profile can cancel separation without any request', async status => {
   mockBootstrap = { ...mockBootstrap, couple: { ...mockBootstrap.couple!, status } };
   await show(); const user = userEvent.setup();
-  await user.press(screen.getByRole('button', { name: 'Mettre fin à la relation' }));
+  await user.press(screen.getByRole('button', { name: 'Mettre fin à la liaison' }));
   expect(screen.getByText('Mettre fin à votre lien ?')).toBeVisible();
   await user.press(screen.getByRole('button', { name: 'Rester ensemble' }));
   expect(screen.queryByText('Mettre fin à votre lien ?')).not.toBeOnTheScreen();

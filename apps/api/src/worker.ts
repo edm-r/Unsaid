@@ -15,6 +15,7 @@ import { DatabaseService } from './database/database.service.js';
 import { HealthService } from './health/health.service.js';
 import { createFoundationWorker } from './queue/foundation-worker.js';
 import { operationalLog } from './common/operational-log.js';
+import { NotificationsWorker } from './notifications/notifications-worker.js';
 
 async function main() {
   const app = await NestFactory.createApplicationContext(WorkerModule, { logger: false, abortOnError: false });
@@ -30,13 +31,15 @@ async function main() {
   await chat.start();
   const closure = app.get(ClosureWorker);
   await closure.start();
+  const notifications = app.get(NotificationsWorker);
+  await notifications.start();
   const server = createServer((_request, response) => {
     if (_request.url !== '/health/ready') {
       response.writeHead(404).end();
       return;
     }
     void app.get(HealthService).ready().then((ready) => {
-      const healthy = ready && worker.isRunning() && connection.status === 'ready' && mail.isRunning() && notes.isRunning() && chat.healthy() && closure.healthy() && separation.healthy();
+      const healthy = ready && worker.isRunning() && connection.status === 'ready' && mail.isRunning() && notes.isRunning() && chat.healthy() && closure.healthy() && separation.healthy() && notifications.healthy();
       response.writeHead(healthy ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       response.end(JSON.stringify({ service: 'unsaid-worker', status: healthy ? 'ok' : 'unavailable', revision: config.revision }));
     }).catch(() => response.writeHead(503).end());
@@ -54,7 +57,7 @@ async function main() {
     });
     const deadline = setTimeout(() => process.exit(1), 25000);
     deadline.unref();
-    void Promise.all([httpClosed, worker.close(), mail.close(), notes.close(), chat.close(), closure.close(), separation.close()]).then(async () => {
+    void Promise.all([httpClosed, worker.close(), mail.close(), notes.close(), chat.close(), closure.close(), separation.close(), notifications.close()]).then(async () => {
       connection.disconnect();
       await app.close();
       operationalLog('worker_stopped');

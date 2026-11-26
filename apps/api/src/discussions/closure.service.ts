@@ -12,6 +12,7 @@ import { blockDeletion, finishDeletion, pendingDeletions } from './deletion-barr
 import { DeletionCommitError, DeletionLedgerService, type DeletionManifest } from './deletion-ledger.service.js';
 import { projectDeletion } from './deletion-projection.js';
 import { requireDiscussionAccess } from './discussion-access.js';
+import { recordPartnerActivity } from '../notifications/activity-effects.js';
 
 type Actor = AuthenticatedRequest['auth'];
 @Injectable()
@@ -100,6 +101,8 @@ export class ClosureService implements OnModuleInit, BeforeApplicationShutdown {
         await tx.discussionClosure.create({ data: { discussionId, noteId: discussion.noteId, coupleId,
           consentVersion: input.consentVersion, proposerUserId: actor.userId, requestedAt: time } });
         await tx.discussionLifecycleOutbox.create({ data: { coupleId, discussionId } });
+        await recordPartnerActivity(tx, coupleId, actor.userId, { kind: 'CLOSURE_REQUESTED', sourceKey: `closure:${discussionId}`,
+          noteId: discussion.noteId, discussionId, createdAt: time });
       } else if (existing.proposerUserId !== actor.userId) {
         if (!existing.proposerUserId || existing.consentVersion !== input.consentVersion
           || !couple.memberships.some(member => !member.endedAt && member.userId === existing.proposerUserId)) {

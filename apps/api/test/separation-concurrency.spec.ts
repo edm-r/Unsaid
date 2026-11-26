@@ -117,7 +117,7 @@ test('a failed later read cannot erase a previous uncertain act and the next rec
   await expect(f.service.reconcilePending()).rejects.toMatchObject({ outcome: 'NOT_ATTEMPTED' });
   expect(separationPending(f.act.coupleId)).toBe(true);
   await f.service.reconcilePending();
-  expect(f.record).toHaveBeenCalledTimes(2); expect(project).toHaveBeenCalledWith(expect.anything(), f.act, expect.anything(), true);
+  expect(f.record).toHaveBeenCalledTimes(2); expect(project).toHaveBeenCalledWith(expect.anything(), f.act, expect.anything(), true, expect.any(Map), true);
   expect(separationPending(f.act.coupleId)).toBe(false);
 });
 

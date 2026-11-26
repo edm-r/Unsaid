@@ -4,6 +4,7 @@ import { DomainError } from '../common/domain-error.js';
 import { lockUsers, now, type Transaction } from '../database/transactions.js';
 import { ensureCurrentInvitation } from './invitation-epoch.js';
 import { separationManifestSchema, type SeparationManifest } from './separation-ledger.service.js';
+import { purgeActivities, recordActivity } from '../notifications/activity-effects.js';
 
 function canonicalManifest(input: SeparationManifest): SeparationManifest {
   const value = separationManifestSchema.parse(input);
@@ -30,7 +31,7 @@ export async function recordSeparationReceipt(tx: Transaction, authorUserId: str
 /** The independent act is already committed. Locks existing Couple -> sorted
  * Users; never invents a Session, a User, or a replacement Couple on restore. */
 export async function projectSeparation(tx: Transaction, input: SeparationManifest, config: AuthConfig,
-  purge: boolean, epochFloors: ReadonlyMap<string, number> = new Map()) {
+  purge: boolean, epochFloors: ReadonlyMap<string, number> = new Map(), notifyCurrentAct = false) {
   const manifest = canonicalManifest(input);
   await tx.$queryRaw`SELECT id FROM "Couple" WHERE id = ${manifest.coupleId}::uuid FOR UPDATE`;
   await lockUsers(tx, manifest.members.map(member => member.userId));
@@ -50,6 +51,7 @@ export async function projectSeparation(tx: Transaction, input: SeparationManife
   }
   await tx.membership.updateMany({ where: { coupleId: manifest.coupleId, endedAt: null }, data: { endedAt } });
   await tx.nicknameAssignment.deleteMany({ where: { coupleId: manifest.coupleId } });
+  await purgeActivities(tx, { coupleId: manifest.coupleId });
   // Queued/revealed work can never authorize an old space. Redis jobs are only
   // hints; their SQL intent disappears and workers reauthorize before use.
   await tx.noteOutbox.deleteMany({ where: { coupleId: manifest.coupleId } });
@@ -88,6 +90,16 @@ export async function projectSeparation(tx: Transaction, input: SeparationManife
   if (!previous || couple && !couple.endedAt) {
     await tx.coupleLifecycleOutbox.upsert({ where: { coupleId: manifest.coupleId },
       create: { coupleId: manifest.coupleId, memberAId: a.userId, memberBId: b.userId }, update: {} });
+  }
+  // Explicitly disabled by ledger replay/restoration. Historical acts never
+  // recreate an END activity or enqueue a new alert after a later relationship.
+  // Conservative limit: a process crash after the S3 act but before its SQL
+  // projection may lose this END alert. Startup still revokes/purges the space;
+  // it never invents a fresh historical notification to compensate.
+  if (notifyCurrentAct && !previous) {
+    const recipient = manifest.members.find(member => member.userId !== manifest.endedByUserId)!;
+    await recordActivity(tx, { recipientUserId: recipient.userId, kind: 'COUPLE_ENDED', sourceKey: `ended:${manifest.coupleId}`,
+      accountEpoch: recipient.toEpoch, createdAt: endedAt });
   }
   return manifest;
 }

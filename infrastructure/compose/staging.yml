@@ -21,6 +21,8 @@ services:
       MEDIA_BUCKET: unsaid-v3-staging-media
       AUTH_CODE_HMAC_KEY_FILE: /run/secrets/auth_code_hmac_key
       AUTH_ENVELOPE_KEY_FILE: /run/secrets/auth_envelope_key
+      # Enable only after the project's real FCM/APNs credentials are configured.
+      UNSAID_PUSH_ENABLED: ${UNSAID_PUSH_ENABLED:-0}
     secrets: [app_database_password, auth_code_hmac_key, auth_envelope_key]
     group_add: ['2000']
     depends_on:

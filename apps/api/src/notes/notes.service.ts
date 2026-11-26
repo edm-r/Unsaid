@@ -10,6 +10,7 @@ import { now, transaction, type Transaction } from '../database/transactions.js'
 import { effectiveVisibility, noteCard } from './note-projection.js';
 import { requireNotesAccess } from './note-access.js';
 import { enqueueNoteChange } from './note-outbox.service.js';
+import { recordPartnerActivity } from '../notifications/activity-effects.js';
 
 type Actor = AuthenticatedRequest['auth'];
 // Keep the delivered strict V3.03 wire shape readable while new native builds
@@ -94,6 +95,7 @@ export class NotesService {
         await enqueueNoteChange(tx, coupleId, note.id, await now(tx));
         await tx.noteCreationReceipt.create({ data: { authorUserId: actor.userId, key, noteId: note.id, requestDigest } });
         await tx.couple.update({ where: { id: coupleId }, data: { notesVersion: { increment: 1 } } });
+        await recordPartnerActivity(tx, coupleId, actor.userId, { kind: 'NOTE_DEPOSITED', sourceKey: `deposit:${note.id}`, noteId: note.id, createdAt: note.createdAt });
         return { noteId: note.id };
       });
       // A receipt is never a permission or a snapshot of private content. This
@@ -132,6 +134,7 @@ export class NotesService {
           await tx.noteShareRequest.create({ data: { noteId, coupleId, requesterUserId: actor.userId } });
           await enqueueNoteChange(tx, coupleId, noteId, await now(tx));
           await tx.couple.update({ where: { id: coupleId }, data: { notesVersion: { increment: 1 } } });
+          await recordPartnerActivity(tx, coupleId, actor.userId, { kind: 'SHARE_REQUESTED', sourceKey: `share-request:${noteId}`, noteId, createdAt: await now(tx) });
         }
         return { applied: true };
       });
@@ -221,6 +224,7 @@ export class NotesService {
         if (schedule) await tx.noteOutbox.create({ data: {
           coupleId, noteId, discussionId: discussion.id, kind: 'REVEAL', dueAt: revealAt, availableAt: time,
         } });
+        if (!schedule) await recordPartnerActivity(tx, coupleId, actor.userId, { kind: 'NOTE_REVEALED', sourceKey: `reveal:${noteId}`, noteId, discussionId: discussion.id, createdAt: time });
         return { noteId };
       });
       return this.authorResponse(tx, actor.userId, coupleId, noteId);

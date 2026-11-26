@@ -1,6 +1,7 @@
 import type { Transaction } from '../database/transactions.js';
 import { now } from '../database/transactions.js';
 import { deletionManifestSchema, type DeletionManifest } from './deletion-ledger.service.js';
+import { purgeActivities } from '../notifications/activity-effects.js';
 
 /** The ledger has already committed the two authorized explicit agreements.
  * No session is invented on restoration; this only reapplies that irreversible
@@ -39,6 +40,7 @@ export async function projectDeletion(tx: Transaction, input: DeletionManifest, 
   const newlyHidden = discussion?.state === 'OPEN' || !!note && !discussion;
   const changed = !existing?.deletedAt || newlyHidden || (purge && (!!note || !!discussion));
   await tx.discussion.updateMany({ where: { id: manifest.discussionId, coupleId: manifest.coupleId }, data: { state: 'DELETING' } });
+  await purgeActivities(tx, { OR: [{ noteId: manifest.noteId }, { discussionId: manifest.discussionId }] });
   if (purge) await tx.note.deleteMany({ where: { id: manifest.noteId, coupleId: manifest.coupleId } });
   const agreements = purge || existing?.purgedAt ? { proposerUserId: null, consentingUserId: null }
     : { proposerUserId: manifest.proposerUserId, consentingUserId: manifest.consentingUserId };

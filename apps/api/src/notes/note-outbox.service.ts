@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 import { now, transaction, type Transaction } from '../database/transactions.js';
 import { readyCouple } from './note-access.js';
+import { recordActivity } from '../notifications/activity-effects.js';
 
 export async function enqueueNoteChange(tx: Transaction, coupleId: string, noteId: string, time: Date) {
   await tx.noteOutbox.create({ data: { coupleId, noteId, kind: 'CHANGE', dueAt: time, availableAt: time } });
@@ -35,6 +36,10 @@ export class NoteOutboxService {
         await tx.note.update({ where: { id: note.id }, data: { visibility: 'SHARED', sharedAt: note.revealAt, updatedAt: note.updatedAt } });
         await tx.noteShareRequest.updateMany({ where: { noteId: note.id, resolvedAt: null }, data: { resolvedAt: note.revealAt } });
         await tx.couple.update({ where: { id: couple.id }, data: { notesVersion: { increment: 1 } } });
+        for (const member of [...couple.memberships].filter(member => !member.endedAt).sort((a, b) => a.userId.localeCompare(b.userId))) {
+          await recordActivity(tx, { recipientUserId: member.userId, kind: 'NOTE_REVEALED', sourceKey: `reveal:${note.id}`,
+            coupleId: couple.id, noteId: note.id, discussionId: note.discussion!.id, createdAt: note.revealAt! });
+        }
       }
       const current = await tx.couple.findUniqueOrThrow({ where: { id: event.coupleId }, select: { notesVersion: true } });
       return { coupleId: event.coupleId, version: current.notesVersion };

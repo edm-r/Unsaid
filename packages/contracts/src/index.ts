@@ -6,6 +6,7 @@ export * from './schedule.ts';
 export * from './chat.ts';
 export * from './closure.ts';
 export * from './separation.ts';
+export * from './activity.ts';
 
 export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email());
 export const otpCodeSchema = z.string().regex(/^\d{6}$/);
@@ -70,6 +71,7 @@ export interface RefreshResponse {
 }
 export interface VerifyResponse extends RefreshResponse { bootstrap: Bootstrap }
 export type ApiErrorCode =
+  | 'ACTIVITY_UNAVAILABLE' | 'PREFERENCE_VERSION_CONFLICT' | 'PUSH_DEVICE_UNAVAILABLE'
   | 'VALIDATION_ERROR' | 'OTP_INVALID_OR_EXPIRED' | 'SESSION_EXPIRED' | 'SESSION_REVOKED'
   | 'REFRESH_ALREADY_ROTATED' | 'IDEMPOTENCY_CONFLICT' | 'IDEMPOTENCY_KEY_EXPIRED'
   | 'NICKNAME_VERSION_CONFLICT' | 'ALREADY_LINKED' | 'SELF_INVITATION'

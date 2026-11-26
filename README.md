@@ -8,7 +8,7 @@ Monorepo pnpm pour le mobile Expo/React Native et l’API NestJS. La référence
 - `infrastructure` : déploiement Docker Compose sur le serveur AWS.
 - `scripts` : vérification et builds de la révision GitHub intégrée.
 
-Les parcours V3 01 à 05 sont livrés. Le [parcours 05 — clôture à deux](docs/validation/v3-05-cloture-discussions.md) a été fusionné par la PR #19 à `987ab78f926e7d93aaa85d790fbb88748dce3a7e`, avec validations natives et deux lanceurs postmerge réussis. Le parcours 06, séparation et nouveau cycle, démarre depuis cette intégration vérifiée sur `codex/v3-06-separation-nouveau-cycle`, avec les mêmes exigences frontend, backend, revue et livraison.
+Les parcours V3 01 à 06 sont livrés. Le [parcours 06 — séparation et nouveau cycle](docs/validation/v3-06-separation-nouveau-cycle.md) a été fusionné par la PR #20 à `4bc177d97e9255a67a188210f24f3a4e5cece33c` : lint/typecheck, 969 contrôles locaux, 113 intégrations AWS et trois compilations natives complètes réussies (Android ARM64 70/universel 72 sur EC2, iOS Simulator sur Mac), avec installations en place et revues visuelles acceptées. Les preuves natives profondes et de restauration conservent leur provenance `06b0de9` sous équivalence de composants, avec leurs limites documentées. Les deux lanceurs postmerge ont revérifié les trois artefacts du même commit sans nouvelle compilation ni quota cloud. Le parcours 07, profil, protection locale, activité persistante et notifications, démarre depuis cette intégration vérifiée sur `codex/v3-07-profil-protection`, avec les mêmes exigences frontend, backend, revue et livraison.
 
 ## Développement mobile et vérifications
 

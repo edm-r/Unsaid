@@ -30,10 +30,10 @@ export function useProtection() {
   return { snapshot, enable: controller.enable, disable: controller.disable, unlock: controller.unlock,
     lockNow: controller.lockNow, retry: controller.retry, canInteract: controller.canInteract, subscribeLocked: controller.subscribeLocked };
 }
-export function ProtectionBoundary({ children, lockedContent }: PropsWithChildren<{ lockedContent: ReactNode }>) {
+export function ProtectionBoundary({ children, lockedContent, publicCover = false }: PropsWithChildren<{ lockedContent: ReactNode; publicCover?: boolean }>) {
   const { snapshot } = useProtection();
   const closed = snapshot.access !== 'open';
-  return <View style={styles.fill}><ProtectedSurface>{children}</ProtectedSurface>
+  return <View style={styles.fill}><ProtectedSurface publicCover={publicCover}>{children}</ProtectedSurface>
     {closed && <View style={styles.overlay} accessibilityViewIsModal>{lockedContent}</View>}
   </View>;
 }

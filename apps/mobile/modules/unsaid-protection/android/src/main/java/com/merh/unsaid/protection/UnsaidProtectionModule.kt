@@ -3,13 +3,20 @@ package com.merh.unsaid.protection
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Picture
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import com.caverock.androidsvg.SVG
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -89,6 +96,70 @@ class UnsaidPrivacyView(context: Context, appContext: AppContext): ExpoView(cont
   var scopeToken: String? = null
   var presentationOpen = false
   private var sealed = true
+  var publicCover = false
+    set(value) { if (field != value) { field = value; invalidate() } }
+  private var privacyBackgroundColor = Color.rgb(245, 242, 242)
+  private var privacyAccentColor = Color.rgb(217, 26, 98)
+  private var coverTopInset = 0f
+  private var coverBottomInset = 0f
+  private var publicCoverUnavailable = false
+  private val coverTint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    colorFilter = PorterDuffColorFilter(privacyAccentColor, PorterDuff.Mode.SRC_IN)
+  }
+  private val coverPicture: Picture? by lazy {
+    try {
+      SVG.getFromAsset(context.assets, "unsaid-protection/icon-protection-lock.svg").renderToPicture()
+    } catch (_: Exception) { publicCoverFailed(); null }
+  }
+  fun setPrivacyBackgroundColor(value: String?) {
+    opaqueColor(value)?.let { if (privacyBackgroundColor != it) { privacyBackgroundColor = it; invalidate() } }
+  }
+  fun setPrivacyAccentColor(value: String?) {
+    opaqueColor(value)?.let {
+      if (privacyAccentColor != it) {
+        privacyAccentColor = it
+        coverTint.colorFilter = PorterDuffColorFilter(it, PorterDuff.Mode.SRC_IN)
+        invalidate()
+      }
+    }
+  }
+  fun setCoverTopInset(value: Double) { coverTopInset = validInset(value); invalidate() }
+  fun setCoverBottomInset(value: Double) { coverBottomInset = validInset(value); invalidate() }
+  private fun opaqueColor(value: String?): Int? = try {
+    value?.let { Color.parseColor(it) }?.takeIf { Color.alpha(it) == 255 }
+  } catch (_: IllegalArgumentException) { null }
+  private fun validInset(value: Double): Float = value.toFloat().takeIf { value.isFinite() && it.isFinite() && it >= 0f } ?: 0f
+  private fun publicCoverFailed() {
+    if (!publicCoverUnavailable) Log.w("UnsaidProtection", "PUBLIC_COVER_ASSET_UNAVAILABLE")
+    publicCoverUnavailable = true
+  }
+  private fun drawPublicCover(canvas: Canvas) {
+    if (publicCoverUnavailable || width <= 0 || height <= 0) return
+    val density = resources.displayMetrics.density
+    val top = (coverTopInset * density).coerceIn(0f, height.toFloat())
+    val bottom = (coverBottomInset * density).coerceIn(0f, height - top)
+    val availableHeight = height - top - bottom
+    if (availableHeight <= 0f) return
+    val scale = minOf(1f, width / (48f * density), availableHeight / (48f * density))
+    val slot = 48f * density * scale
+    val centerX = width / 2f
+    // Match the public LockScreen's 48 + 20 + 36 + 20 + 56 dp centered block.
+    val centerY = if (availableHeight <= slot) top + availableHeight / 2f
+      else (top + availableHeight / 2f - 66f * density * scale)
+        .coerceIn(top + slot / 2f, height - bottom - slot / 2f)
+    val iconWidth = 40.8f * density * scale
+    val iconHeight = 44.8f * density * scale
+    val bounds = RectF(centerX - iconWidth / 2f, centerY - iconHeight / 2f,
+      centerX + iconWidth / 2f, centerY + iconHeight / 2f)
+    val picture = coverPicture ?: return
+    val checkpoint = canvas.save()
+    try {
+      canvas.clipRect(0f, top, width.toFloat(), height - bottom)
+      canvas.saveLayer(bounds, coverTint)
+      canvas.drawPicture(picture, bounds)
+    } catch (_: Exception) { publicCoverFailed() }
+    finally { canvas.restoreToCount(checkpoint) }
+  }
   // Focus transfer into another Unsaid Dialog isn't an external interruption.
   private val windowFocus = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
     if (!hasFocus) {
@@ -121,7 +192,9 @@ class UnsaidPrivacyView(context: Context, appContext: AppContext): ExpoView(cont
     invalidate()
   }
   override fun dispatchDraw(canvas: Canvas) {
-    if (sealed) canvas.drawColor(Color.rgb(245, 242, 242)) else super.dispatchDraw(canvas)
+    if (!sealed) { super.dispatchDraw(canvas); return }
+    canvas.drawColor(privacyBackgroundColor)
+    if (publicCover) drawPublicCover(canvas)
   }
   override fun onInterceptTouchEvent(event: MotionEvent): Boolean = sealed || super.onInterceptTouchEvent(event)
   override fun onTouchEvent(event: MotionEvent): Boolean = sealed || super.onTouchEvent(event)
@@ -149,6 +222,11 @@ class UnsaidProtectionModule: Module() {
     View(UnsaidPrivacyView::class) {
       Prop("scopeToken") { view: UnsaidPrivacyView, value: String -> ProtectionCoordinator.tag(view, value) }
       Prop("presentationOpen") { view: UnsaidPrivacyView, value: Boolean -> ProtectionCoordinator.requestPresentation(view, value) }
+      Prop("publicCover") { view: UnsaidPrivacyView, value: Boolean -> view.publicCover = value }
+      Prop("privacyBackgroundColor") { view: UnsaidPrivacyView, value: String? -> view.setPrivacyBackgroundColor(value) }
+      Prop("privacyAccentColor") { view: UnsaidPrivacyView, value: String? -> view.setPrivacyAccentColor(value) }
+      Prop("coverTopInset") { view: UnsaidPrivacyView, value: Double -> view.setCoverTopInset(value) }
+      Prop("coverBottomInset") { view: UnsaidPrivacyView, value: Double -> view.setCoverBottomInset(value) }
       GroupView {
         AddChildView { parent: UnsaidPrivacyView, child: View, index: Int -> parent.addView(child, index) }
         GetChildCount { parent: UnsaidPrivacyView -> parent.childCount }

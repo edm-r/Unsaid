@@ -58,5 +58,5 @@ export default function RootLayout() {
   useEffect(() => { if (fontsLoaded || fontError) void SplashScreen.hideAsync(); }, [fontsLoaded, fontError]);
   if (!fontsLoaded && !fontError) return null;
   if (fontError) return <Screen><Copy>Les polices n’ont pas pu être chargées. Ferme puis rouvre Unsaid.</Copy></Screen>;
-  return <AppProvider><ProtectionProvider><ActivityProvider><ProtectionBoundary lockedContent={<LockScreen />}><Navigation /></ProtectionBoundary></ActivityProvider></ProtectionProvider></AppProvider>;
+  return <AppProvider><ProtectionProvider><ActivityProvider><ProtectionBoundary publicCover lockedContent={<LockScreen />}><Navigation /></ProtectionBoundary></ActivityProvider></ProtectionProvider></AppProvider>;
 }

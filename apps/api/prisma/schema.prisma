@@ -51,6 +51,9 @@ model User {
   id          String       @id @default(uuid()) @db.Uuid
   email       String       @unique @db.VarChar(254)
   version     Int          @default(0)
+  activityVersion Int      @default(0)
+  pushEnabled Boolean      @default(false)
+  pushVersion Int          @default(0)
   invitationEpoch Int      @default(0)
   separatedCoupleId String? @db.Uuid
   separatedAt DateTime?    @db.Timestamptz(3)
@@ -60,6 +63,8 @@ model User {
   memberships Membership[]
   noteCreationReceipts NoteCreationReceipt[]
   messageCreationReceipts MessageCreationReceipt[]
+  activities Activity[]
+  pushDevices PushDevice[]
 }
 
 model EmailAuthState {
@@ -110,6 +115,7 @@ model Session {
   revokedAt     DateTime?      @db.Timestamptz(3)
   accessTokens  AccessToken[]
   refreshTokens RefreshToken[]
+  pushDevices PushDevice[]
 
   @@index([userId])
 }
@@ -176,6 +182,7 @@ model Couple {
   memberships Membership[]
   nicknames   NicknameAssignment[]
   notes       Note[]
+  activities Activity[]
 }
 
 // Content-free irreversible one-person separation; never cascades with content.
@@ -266,6 +273,7 @@ model Note {
   scheduledOffsetMinutes Int?
   discussion Discussion?
   outbox NoteOutbox[]
+  activities Activity[]
 
   @@unique([id, coupleId])
   @@unique([authorUserId, sharingKey])
@@ -312,8 +320,93 @@ model Discussion {
   uploads VoiceUpload[]
   media MediaAsset[]
   changes DiscussionOutbox[]
+  activities Activity[]
   @@unique([noteId, coupleId])
   @@unique([id, coupleId])
+}
+
+enum ActivityKind {
+  INVITATION_ACCEPTED
+  NOTE_DEPOSITED
+  SHARE_REQUESTED
+  NOTE_REVEALED
+  MESSAGE_RECEIVED
+  CLOSURE_REQUESTED
+  COUPLE_ENDED
+}
+enum PushPermission {
+  GRANTED
+  DENIED
+  UNDETERMINED
+}
+enum PushDeliveryState {
+  PENDING
+  SUBMITTING
+  EXPO_ACCEPTED
+  PROVIDER_ACCEPTED
+  UNKNOWN
+  FAILED
+  CANCELLED
+}
+model Activity {
+  id String @id @default(uuid()) @db.Uuid
+  recipientUserId String @db.Uuid
+  recipient User @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+  kind ActivityKind
+  sourceKey String @db.VarChar(180)
+  coupleId String? @db.Uuid
+  couple Couple? @relation(fields: [coupleId], references: [id], onDelete: Cascade)
+  noteId String? @db.Uuid
+  note Note? @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  discussionId String? @db.Uuid
+  discussion Discussion? @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+  accountEpoch Int?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  readAt DateTime? @db.Timestamptz(3)
+  deliveries PushDelivery[]
+  @@unique([recipientUserId, sourceKey])
+  @@index([recipientUserId, createdAt, id])
+  @@index([coupleId])
+  @@index([noteId])
+  @@index([discussionId])
+}
+model PushDevice {
+  id String @id @db.Uuid
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionId String @db.Uuid
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  platform String @db.VarChar(7)
+  permission PushPermission
+  tokenDigest String? @unique @db.Char(64)
+  tokenEnvelope String?
+  version Int @default(1)
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  deliveries PushDelivery[]
+  @@index([sessionId])
+  @@index([userId])
+}
+model PushDelivery {
+  id String @id @default(uuid()) @db.Uuid
+  activityId String @db.Uuid
+  activity Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  deviceId String @db.Uuid
+  device PushDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  deviceVersion Int
+  preferenceVersion Int
+  state PushDeliveryState @default(PENDING)
+  ticketId String? @db.VarChar(100)
+  errorCode String? @db.VarChar(64)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  availableAt DateTime @default(now()) @db.Timestamptz(3)
+  attempts Int @default(0)
+  receiptAttempts Int @default(0)
+  leaseId String? @db.Uuid
+  leaseUntil DateTime? @db.Timestamptz(3)
+  @@unique([activityId, deviceId, deviceVersion])
+  @@index([state, availableAt])
 }
 
 model ChatMessage {

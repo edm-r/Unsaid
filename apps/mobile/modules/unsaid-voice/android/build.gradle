@@ -4,6 +4,7 @@ plugins {
 }
 group = 'com.merh.unsaid.voice'
 version = '1.0.0'
+dependencies { implementation project(':unsaid-protection') }
 def voiceAbis = (project.findProperty('reactNativeArchitectures') ?: 'armeabi-v7a,arm64-v8a,x86,x86_64').split(',').collect { it.trim() }
 if (voiceAbis.any { !(it in ['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64']) }) throw new GradleException('VOICE_ABI_INVALID')
 android {

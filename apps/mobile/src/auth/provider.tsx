@@ -16,6 +16,7 @@ import { applyNote, clearPrivateNoteQueries, filterDiscussionCards, notesKey, ty
 import { OutboxProvider } from '@/features/outbox/provider';
 import { applyMessage, messagesKey, type MessagesData } from '@/features/discussions/data';
 import { readVoiceRangeAsync, removeVoiceAsync, removeAcknowledgedVoiceAsync, purgeVoiceScopeAsync, listDurableVoicesAsync } from '@/features/discussions/voice-native';
+import { clearActivityQueries } from '@/features/activity/privacy';
 
 export const transport = createTransport(process.env.EXPO_PUBLIC_API_URL ?? 'https://13.62.247.76');
 // Use the actual API, not Wi-Fi association or an unrelated Internet endpoint.
@@ -67,6 +68,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     clearBootstrap: (generation) => client.getQueryCache().find({ queryKey: ['bootstrap', generation], exact: true })?.setState({ data: undefined, dataUpdatedAt: 0 }),
     clearNotes: () => clearPrivateNoteQueries(client),
     clearDiscussion: (discussionId) => {
+      clearActivityQueries(client);
       for (const query of client.getQueryCache().findAll({ queryKey: ['notes'] })) {
         client.setQueryData<NotesData>(query.queryKey, data => data && filterDiscussionCards(data, id => id !== discussionId));
       }

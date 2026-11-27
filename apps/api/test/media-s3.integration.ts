@@ -78,6 +78,9 @@ function manifest(bytes: Buffer, durationMs: number) {
     const repeated = voiceUploadResponseSchema.parse((await f.http(p.a, 'post', `${path}/finalize`, {}, key).expect(200)).body);
     expect(repeated.upload.message?.id).toBe(accepted.upload.message?.id);
     expect(await f.db.client.chatMessage.count({ where: { discussionId: p.discussionId } })).toBe(1);
+    const activities = await f.db.client.activity.findMany({ where: { discussionId: p.discussionId, kind: 'MESSAGE_RECEIVED' } });
+    expect(activities).toHaveLength(1);
+    expect(activities[0]).toMatchObject({ recipientUserId: p.b.userId, sourceKey: `message:${accepted.upload.message!.id}` });
     const asset = await f.db.client.mediaAsset.findFirstOrThrow({ where: { discussionId: p.discussionId } });
     const inspector = new S3Client({ region: 'eu-north-1', maxAttempts: 2,
       requestHandler: { connectionTimeout: 3000, requestTimeout: 5000 } });

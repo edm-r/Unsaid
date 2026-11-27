@@ -1,8 +1,10 @@
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import type { NoteCard, NotesPage } from '@unsaid/contracts';
+import { clearActivityQueries } from '@/features/activity/privacy';
 
 /** Removing a query alone leaves its last value in a mounted observer. */
 export function clearPrivateNoteQueries(client: QueryClient) {
+  clearActivityQueries(client);
   for (const prefix of ['notes', 'discussion', 'messages', 'known-discussions', 'closure']) {
     void client.cancelQueries({ queryKey: [prefix] });
     for (const query of client.getQueryCache().findAll({ queryKey: [prefix] })) {

@@ -1,4 +1,5 @@
-import { Modal, Pressable, ScrollView, View } from 'react-native';
+import { ProtectedModal } from '@/features/protection/protected-modal';
+import {  Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Copy, ErrorNotice, Icon } from '@/components/unsaid/ui';
 import { palette, useUnsaidTheme } from '@/theme';
@@ -20,7 +21,7 @@ export function SeparationSheet({ busy, online, error, onConfirm, onClose, pendi
   const insets = useSafeAreaInsets();
   const blockedClose = busy || pending;
   const close = () => { if (!blockedClose) onClose(); };
-  return <Modal visible transparent animationType="slide" statusBarTranslucent onRequestClose={close}>
+  return <ProtectedModal visible transparent animationType="slide" statusBarTranslucent onRequestClose={close}>
     <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: `${palette.ink}47` }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Fermer la séparation" disabled={blockedClose} onPress={close} style={{ flex: 1 }} />
       <View accessibilityViewIsModal style={{ maxHeight: '90%', backgroundColor: colors.surface, borderTopLeftRadius: 32, borderTopRightRadius: 32 }}>
@@ -40,5 +41,5 @@ export function SeparationSheet({ busy, online, error, onConfirm, onClose, pendi
         </ScrollView>
       </View>
     </View>
-  </Modal>;
+  </ProtectedModal>;
 }

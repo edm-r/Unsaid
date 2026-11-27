@@ -10,6 +10,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
+import com.merh.unsaid.protection.ProtectionCoordinator
 
 /** Native I/O never exposes file paths, cipher keys, raw errors or bearer credentials to logs. */
 class UnsaidVoiceModule:Module() {
@@ -19,6 +20,7 @@ class UnsaidVoiceModule:Module() {
   @Volatile private var player:VoicePlayback?=null
   @Volatile private var foreground=true
   private val versions=mutableMapOf<String,Long>()
+  private var privacySeal: (() -> Unit)? = null
   private fun context():Context=appContext.reactContext?.applicationContext ?: throw VoiceFailure("VOICE_LOCAL_STORAGE_FAILED")
   private fun store():VoiceStore=synchronized(lock){storage ?: VoiceStore(context()).also{storage=it}}
   private fun revision(scope:VoiceScope):List<Long> = synchronized(lock){listOf(versions[scope.accountId]?:0L,versions["${scope.accountId}:${scope.coupleId}"]?:0L,versions["${scope.accountId}:${scope.coupleId}:${scope.discussionId}"]?:0L)}
@@ -46,22 +48,24 @@ class UnsaidVoiceModule:Module() {
   override fun definition()=ModuleDefinition {
     Name("UnsaidVoice")
     Events("onCapture","onPlayback")
+    Function("getInteractionEpoch") { ProtectionCoordinator.interactionEpoch }
+    OnCreate { privacySeal=ProtectionCoordinator.observeSeal { capture?.interrupt();player?.stop() } }
     AsyncFunction("getPermissionAsync"){promise:Promise->permissions(promise,false)}
     AsyncFunction("requestPermissionAsync"){promise:Promise->permissions(promise,true)}
-    AsyncFunction("startCaptureAsync"){json:String,promise:Promise->respond(promise,"VOICE_CAPTURE_UNAVAILABLE") {
+    AsyncFunction("startCaptureAsync"){json:String,epoch:Int,promise:Promise->respond(promise,"VOICE_CAPTURE_UNAVAILABLE") {
       val request=JSONObject(json);val scope=VoiceScope.parse(request);val value=revision(scope)
-      requireVoice(foreground && current(scope,value),"VOICE_ACCESS_REVOKED")
+      requireVoice(foreground && ProtectionCoordinator.canInteract && ProtectionCoordinator.interactionEpoch==epoch && current(scope,value),"VOICE_ACCESS_REVOKED")
       val previous=player;previous?.stop();previous?.awaitStopped();player=null
-      val next=VoiceCapture(context(),request,store(),{captureScopeCurrent(scope,value)},::emitCapture)
+      val next=VoiceCapture(context(),request,store(),{captureScopeCurrent(scope,value)},{ProtectionCoordinator.canInteract && ProtectionCoordinator.interactionEpoch==epoch},::emitCapture)
       synchronized(lock){if(capture?.isFinished==true)capture=null;requireVoice(capture==null,"VOICE_CAPTURE_UNAVAILABLE");capture=next}
-      try{next.start()}catch(error:Exception){next.stop(false);try{next.awaitStopped()}catch(_:Exception){};synchronized(lock){if(capture===next)capture=null};throw error}
+      try{requireVoice(ProtectionCoordinator.canInteract && ProtectionCoordinator.interactionEpoch==epoch,"VOICE_CAPTURE_INTERRUPTED");next.start()}catch(error:Exception){next.stop(false);try{next.awaitStopped()}catch(_:Exception){};synchronized(lock){if(capture===next)capture=null};throw error}
       null
     }}
-    AsyncFunction("stopCaptureAsync"){captureId:String,commit:Boolean,promise:Promise->respond(promise,"VOICE_CAPTURE_INTERRUPTED") {
+    AsyncFunction("stopCaptureAsync"){captureId:String,commit:Boolean,epoch:Int,promise:Promise->respond(promise,"VOICE_CAPTURE_INTERRUPTED") {
       requireVoice(UUID_PATTERN.matches(captureId),"VOICE_INVALID_SCOPE")
       val active=capture
       if(active==null || active.captureId!=captureId)null else {
-        active.stop(commit)
+        active.stop(commit && ProtectionCoordinator.canInteract && ProtectionCoordinator.interactionEpoch==epoch)
         try{active.awaitResult()?.toString()}finally{synchronized(lock){if(capture===active)capture=null}}
       }
     }}
@@ -99,21 +103,22 @@ class UnsaidVoiceModule:Module() {
       null
     }}
     AsyncFunction("listDurableAsync"){json:String,promise:Promise->respond(promise) {store().list(VoicePurge.parse(JSONObject(json))).toString()}}
-    AsyncFunction("playAsync"){json:String,promise:Promise->respond(promise,"VOICE_PLAYBACK_UNAVAILABLE") {
+    AsyncFunction("playAsync"){json:String,epoch:Int,promise:Promise->respond(promise,"VOICE_PLAYBACK_UNAVAILABLE") {
       val request=JSONObject(json);val scope=VoiceScope.parse(request.getJSONObject("scope"));val value=revision(scope)
-      requireVoice(foreground && current(scope,value),"VOICE_ACCESS_REVOKED")
+      requireVoice(foreground && ProtectionCoordinator.canInteract && ProtectionCoordinator.interactionEpoch==epoch && current(scope,value),"VOICE_ACCESS_REVOKED")
       val recording=capture;recording?.interrupt();recording?.awaitStopped();if(capture===recording)capture=null
       val previous=player;val initial=if(previous?.playbackId==request.getString("playbackId"))previous.positionMs else 0
       previous?.stop();previous?.awaitStopped()
-      val next=VoicePlayback(context(),request,store(),origin(),{current(scope,value)},::emitPlayback,initial)
+      requireVoice(foreground && ProtectionCoordinator.canInteract && ProtectionCoordinator.interactionEpoch==epoch && current(scope,value),"VOICE_ACCESS_REVOKED")
+      val next=VoicePlayback(context(),request,store(),origin(),{ProtectionCoordinator.canInteract && ProtectionCoordinator.interactionEpoch==epoch && current(scope,value)},::emitPlayback,initial)
       player=next;next.start();null
     }}
     AsyncFunction("pauseAsync"){id:String,promise:Promise->respond(promise,"VOICE_PLAYBACK_UNAVAILABLE") {player?.takeIf{it.playbackId==id}?.pause();null}}
-    AsyncFunction("resumeAsync"){id:String,promise:Promise->respond(promise,"VOICE_PLAYBACK_UNAVAILABLE") {requireVoice(foreground,"VOICE_PLAYBACK_UNAVAILABLE");player?.takeIf{it.playbackId==id}?.resume();null}}
-    AsyncFunction("seekAsync"){id:String,milliseconds:Long,promise:Promise->respond(promise,"VOICE_PLAYBACK_UNAVAILABLE") {player?.takeIf{it.playbackId==id}?.seek(milliseconds);null}}
+    AsyncFunction("resumeAsync"){id:String,epoch:Int,promise:Promise->respond(promise,"VOICE_PLAYBACK_UNAVAILABLE") {requireVoice(foreground && ProtectionCoordinator.canInteract && ProtectionCoordinator.interactionEpoch==epoch,"VOICE_PLAYBACK_UNAVAILABLE");player?.takeIf{it.playbackId==id}?.resume();null}}
+    AsyncFunction("seekAsync"){id:String,milliseconds:Long,epoch:Int,promise:Promise->respond(promise,"VOICE_PLAYBACK_UNAVAILABLE") {requireVoice(foreground && ProtectionCoordinator.canInteract && ProtectionCoordinator.interactionEpoch==epoch,"VOICE_PLAYBACK_UNAVAILABLE");player?.takeIf{it.playbackId==id}?.seek(milliseconds);null}}
     AsyncFunction("stopPlaybackAsync"){id:String,promise:Promise->respond(promise,"VOICE_PLAYBACK_UNAVAILABLE") {val active=player?.takeIf{it.playbackId==id};active?.stop();active?.awaitStopped();if(player===active)player=null;null}}
     OnActivityEntersForeground { foreground=true }
     OnActivityEntersBackground { foreground=false;capture?.interrupt();player?.pause() }
-    OnDestroy { destroyed.set(true);capture?.interrupt();player?.stop() }
+    OnDestroy { privacySeal?.invoke();privacySeal=null;destroyed.set(true);capture?.interrupt();player?.stop() }
   }
 }

@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useAuth } from '@/auth/provider';
 import { useNoteScope } from '@/features/notes/queries';
+import { useProtection } from '@/features/protection/provider';
 import { playVoiceAsync, seekVoiceAsync, stopVoiceAsync, subscribeVoicePlayback } from './voice-native';
 import type { VoicePlaybackSource, VoicePlaybackState, VoiceScope } from './voice-types';
 
@@ -11,6 +12,7 @@ type Source = { type: 'local'; token: string } | { type: 'remote'; messageId: st
 /** One player per visible discussion, stopped before navigation, recording or scope loss. */
 export function useVoicePlayer(coupleId: string, discussionId: string) {
   const { outbox, snapshot } = useAuth();
+  const { canInteract, subscribeLocked } = useProtection();
   const client = useQueryClient();
   const scope = useNoteScope(coupleId);
   const [state, setState] = useState<VoicePlaybackState | null>(null);
@@ -20,7 +22,7 @@ export function useVoicePlayer(coupleId: string, discussionId: string) {
   const live = useRef(true);
   const current = useRef(scope);
   useLayoutEffect(() => { current.current = scope; });
-  const available = () => live.current && current.current.isCurrent() && outbox.allowsDiscussion(discussionId);
+  const available = () => live.current && current.current.isCurrent() && outbox.allowsDiscussion(discussionId) && canInteract();
   const release = async (playbackId: string) => {
     await stopVoiceAsync(playbackId).catch(() => undefined);
     await outbox.cleanupVoiceFiles().catch(() => undefined);
@@ -30,6 +32,8 @@ export function useVoicePlayer(coupleId: string, discussionId: string) {
     if (live.current) { setState(null); setMessageId(null); }
     if (previous) await release(previous.playbackId);
   };
+  const latestStop = useRef(stop);
+  useLayoutEffect(() => { latestStop.current = stop; });
   const start = async (request: NonNullable<typeof active.current>, renew = false) => {
     let source: VoicePlaybackSource;
     if (request.source.type === 'local') source = request.source;
@@ -78,10 +82,11 @@ export function useVoicePlayer(coupleId: string, discussionId: string) {
     // Native module loading is lazy: a malformed incoming note cannot open the
     // microphone, and a missing module is reported only when voice is requested.
     try { subscription = subscribeVoicePlayback(event => handler.current(event)); } catch { /* Full native builds must supply the module. */ }
-    const app = AppState.addEventListener('change', next => { if (next !== 'active') void stop(); });
-    return () => { live.current = false; subscription?.remove(); app.remove(); void stop(); };
+    const app = AppState.addEventListener('change', next => { if (next !== 'active') void latestStop.current(); });
+    const locked = subscribeLocked(() => { void latestStop.current(); });
+    return () => { live.current = false; subscription?.remove(); app.remove(); locked(); void latestStop.current(); };
     // Each mounted route owns one player; token/scope checks use current refs.
-  }, [coupleId, discussionId, scope.generation]);
+  }, [coupleId, discussionId, scope.generation, subscribeLocked]);
   async function play(id: string, source: Source, startAt = 0) {
     if (!available() || !snapshot.accountId) return;
     await stop(); if (!available()) return;

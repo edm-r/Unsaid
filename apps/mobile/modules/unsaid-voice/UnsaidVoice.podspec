@@ -13,6 +13,7 @@ Pod::Spec.new do |s|
   s.source = { :git => 'https://github.com/edm-r/Unsaid.git' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
+  s.dependency 'UnsaidProtection'
   s.frameworks = 'AVFAudio', 'CryptoKit', 'Security'
   s.source_files = 'ios/**/*.swift', 'common/**/*.{h,c}', *JSON.parse(File.read(File.join(__dir__, 'codec-sources.json')))
   s.public_header_files = 'common/UnsaidVoiceCodec.h'

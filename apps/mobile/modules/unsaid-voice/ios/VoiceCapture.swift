@@ -33,6 +33,7 @@ final class VoiceCapture {
   private let queue: DispatchQueue
   private let event: ([String: Any]) -> Void
   private let onFinished: (VoiceDescriptor?) -> Void
+  private let interactive: () -> Bool
   private let engine = AVAudioEngine()
   private let audioSessionId = UUID().uuidString
   private var encoder: OpaquePointer?
@@ -53,12 +54,14 @@ final class VoiceCapture {
   }
 
   init(request: VoiceCaptureRequest, store: VoiceStore, queue: DispatchQueue,
+       interactive: @escaping () -> Bool = { true },
        event: @escaping ([String: Any]) -> Void, onFinished: @escaping (VoiceDescriptor?) -> Void) throws {
-    self.request = request; self.queue = queue; self.event = event; self.onFinished = onFinished
+    self.request = request; self.queue = queue; self.event = event; self.onFinished = onFinished; self.interactive = interactive
     writer = try VoiceWriter(store: store, scope: request.scope, operationId: request.operationId)
   }
 
   func start() throws {
+    guard interactive() else { throw VoiceFailure.interrupted }
     guard AVAudioSession.sharedInstance().recordPermission == .granted else { throw VoiceFailure.permission }
     try VoiceAudioSession.activate(owner: audioSessionId, recording: true)
     let input = engine.inputNode
@@ -95,12 +98,13 @@ final class VoiceCapture {
       }
     }
     tapped = true
-    engine.prepare(); try engine.start()
+    engine.prepare(); guard interactive() else { throw VoiceFailure.interrupted }; try engine.start()
     event(["captureId": request.captureId, "type": "state", "phase": "recording", "durationMs": 0, "metering": 0])
   }
 
   private func consume(_ buffer: AVAudioPCMBuffer) {
     guard !stopped, let encoder, let converter, let format = outputFormat else { return }
+    guard interactive() else { fail(.interrupted); return }
     guard !overran() else { fail(.interrupted); return }
     let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * 48000 / buffer.format.sampleRate) + 64)
     guard let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { fail(.capture); return }

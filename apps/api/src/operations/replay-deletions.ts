@@ -10,6 +10,7 @@ import { projectDeletion } from '../discussions/deletion-projection.js';
 import { AuthConfig } from '../auth/auth-config.js';
 import { SeparationLedgerService, type SeparationManifest } from '../couples/separation-ledger.service.js';
 import { projectSeparation, separationEpochFloors } from '../couples/separation-projection.js';
+import { invalidateRestoredPush } from '../notifications/restore-push.js';
 
 export interface ReplayLedger {
   settings: { enabled: boolean; isolated: boolean };
@@ -45,7 +46,10 @@ export async function replayDeletionLedger(database: PrismaClient, ledger: Repla
   if (!ledger.settings.enabled) throw Error('Deletion registry unavailable');
   if (apply) await ledger.fenceOpenRecords();
   const { manifests, examined } = await readInventory(ledger);
-  if (apply) for (const manifest of manifests) await transaction(database, tx => projectDeletion(tx, manifest, true));
+  if (apply) {
+    await invalidateRestoredPush(database);
+    for (const manifest of manifests) await transaction(database, tx => projectDeletion(tx, manifest, true));
+  }
   return { examined, committedDeletions: manifests.length, applied: apply ? manifests.length : 0,
     openFencesRotated: apply, privateContentRead: false };
 }
@@ -53,7 +57,10 @@ export async function replayDeletionLedger(database: PrismaClient, ledger: Repla
 export async function replaySeparationLedger(database: PrismaClient, ledger: ReplaySeparationLedger, config: AuthConfig, apply: boolean) {
   if (apply) await ledger.fenceOpenRecords();
   const { manifests, examined } = await readInventory(ledger); const floors = separationEpochFloors(manifests);
-  if (apply) for (const manifest of manifests) await transaction(database, tx => projectSeparation(tx, manifest, config, true, floors));
+  if (apply) {
+    await invalidateRestoredPush(database);
+    for (const manifest of manifests) await transaction(database, tx => projectSeparation(tx, manifest, config, true, floors));
+  }
   return { examined, committedSeparations: manifests.length, applied: apply ? manifests.length : 0,
     openFencesRotated: apply, privateContentRead: false };
 }
@@ -66,6 +73,7 @@ export async function replayAllDeletionLedgers(database: PrismaClient, discussio
   const deleted = await readInventory(discussions); const ended = await readInventory(couples);
   const floors = separationEpochFloors(ended.manifests);
   if (apply) {
+    await invalidateRestoredPush(database);
     for (const manifest of ended.manifests) await transaction(database, tx => projectSeparation(tx, manifest, config, true, floors));
     for (const manifest of deleted.manifests) await transaction(database, tx => projectDeletion(tx, manifest, true));
   }

@@ -1,6 +1,7 @@
 import AVFAudio
 import ExpoModulesCore
 import Foundation
+import UnsaidProtection
 
 public final class UnsaidVoiceModule: Module {
   private let queue = DispatchQueue(label: "com.merh.unsaid.voice.storage", qos: .userInitiated)
@@ -10,6 +11,7 @@ public final class UnsaidVoiceModule: Module {
   private var completed: [String: VoiceDescriptor] = [:]
   private var interruption: NSObjectProtocol?
   private var routeChange: NSObjectProtocol?
+  private var privacySeal: NSObjectProtocol?
 
   private func protected<T>(_ action: () throws -> T) throws -> T {
     do { return try action() }
@@ -51,8 +53,12 @@ public final class UnsaidVoiceModule: Module {
   public func definition() -> ModuleDefinition {
     Name("UnsaidVoice")
     Events("onCapture", "onPlayback")
+    Function("getInteractionEpoch") { UnsaidPrivacyCoordinator.shared.interactionEpoch }
 
     OnCreate {
+      self.privacySeal = NotificationCenter.default.addObserver(forName: UnsaidPrivacyCoordinator.sealedNotification, object: nil, queue: nil) { [weak self = self] _ in
+        self?.queue.async { [weak self = self] in self?.capture?.interrupt(); self?.playback?.stop(); self?.playback = nil }
+      }
       self.interruption = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self = self] notification in
         guard let type = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
           type == AVAudioSession.InterruptionType.began.rawValue else { return }
@@ -71,6 +77,7 @@ public final class UnsaidVoiceModule: Module {
     OnDestroy {
       if let interruption = self.interruption { NotificationCenter.default.removeObserver(interruption) }
       if let routeChange = self.routeChange { NotificationCenter.default.removeObserver(routeChange) }
+      if let privacySeal = self.privacySeal { NotificationCenter.default.removeObserver(privacySeal) }
       self.playback?.stop()
       let capture = self.capture
       self.queue.async { _ = try? capture?.finish(commit: false) }
@@ -84,13 +91,15 @@ public final class UnsaidVoiceModule: Module {
       }
     }.runOnQueue(.main)
 
-    AsyncFunction("startCaptureAsync") { (json: String) in
+    AsyncFunction("startCaptureAsync") { (json: String, epoch: Int) in
       try self.protected {
+        guard UnsaidPrivacyCoordinator.shared.canInteract, UnsaidPrivacyCoordinator.shared.interactionEpoch == epoch else { throw VoiceFailure.interrupted }
         let request = try voiceDecode(VoiceCaptureRequest.self, json)
         try request.scope.validate()
         guard UUID(uuidString: request.captureId) != nil, UUID(uuidString: request.operationId) != nil, self.capture == nil else { throw VoiceFailure.capture }
         self.playback?.stop(); self.playback = nil
         let capture = try VoiceCapture(request: request, store: self.storage(), queue: self.queue,
+          interactive: { UnsaidPrivacyCoordinator.shared.canInteract && UnsaidPrivacyCoordinator.shared.interactionEpoch == epoch },
           event: { [weak self = self] body in self?.sendEvent("onCapture", body) }, onFinished: { [weak self = self] voice in
             guard let self else { return }
             if let voice { self.completed[request.captureId] = voice }
@@ -103,10 +112,10 @@ public final class UnsaidVoiceModule: Module {
       }
     }.runOnQueue(queue)
 
-    AsyncFunction("stopCaptureAsync") { (captureId: String, commit: Bool) -> String? in
+    AsyncFunction("stopCaptureAsync") { (captureId: String, commit: Bool, epoch: Int) -> String? in
       try self.protected {
         if let capture = self.capture, capture.request.captureId == captureId {
-          return try capture.finish(commit: commit).map { try voiceJSON($0) }
+          return try capture.finish(commit: commit && UnsaidPrivacyCoordinator.shared.canInteract && UnsaidPrivacyCoordinator.shared.interactionEpoch == epoch).map { try voiceJSON($0) }
         }
         return commit ? try self.completed[captureId].map { try voiceJSON($0) } : nil
       }
@@ -156,17 +165,20 @@ public final class UnsaidVoiceModule: Module {
       }
     }.runOnQueue(queue)
 
-    AsyncFunction("playAsync") { (json: String) in
+    AsyncFunction("playAsync") { (json: String, epoch: Int) in
       try self.protected {
+        guard UnsaidPrivacyCoordinator.shared.canInteract, UnsaidPrivacyCoordinator.shared.interactionEpoch == epoch else { throw VoiceFailure.playback }
         guard self.capture == nil else { throw VoiceFailure.playback }
         self.playback?.stop(); self.playback = nil
-        self.playback = try VoicePlayback(request: voiceDecode(VoicePlaybackRequest.self, json), store: self.storage(), event: { [weak self = self] body in self?.sendEvent("onPlayback", body) })
+        self.playback = try VoicePlayback(request: voiceDecode(VoicePlaybackRequest.self, json), store: self.storage(),
+          interactive: { UnsaidPrivacyCoordinator.shared.canInteract && UnsaidPrivacyCoordinator.shared.interactionEpoch == epoch },
+          event: { [weak self = self] body in self?.sendEvent("onPlayback", body) })
       }
     }.runOnQueue(queue)
     AsyncFunction("pauseAsync") { (id: String) in if self.playback?.request.playbackId == id { self.playback?.pause() } }.runOnQueue(queue)
-    AsyncFunction("resumeAsync") { (id: String) in if self.playback?.request.playbackId == id { self.playback?.resume() } }.runOnQueue(queue)
-    AsyncFunction("seekAsync") { (id: String, milliseconds: Double) in
-      try self.protected { if self.playback?.request.playbackId == id { try self.playback?.seek(to: Int64(milliseconds)) } }
+    AsyncFunction("resumeAsync") { (id: String, epoch: Int) in if UnsaidPrivacyCoordinator.shared.canInteract, UnsaidPrivacyCoordinator.shared.interactionEpoch == epoch, self.playback?.request.playbackId == id { self.playback?.resume() } }.runOnQueue(queue)
+    AsyncFunction("seekAsync") { (id: String, milliseconds: Double, epoch: Int) in
+      try self.protected { guard UnsaidPrivacyCoordinator.shared.canInteract, UnsaidPrivacyCoordinator.shared.interactionEpoch == epoch else { throw VoiceFailure.playback }; if self.playback?.request.playbackId == id { try self.playback?.seek(to: Int64(milliseconds)) } }
     }.runOnQueue(queue)
     AsyncFunction("stopPlaybackAsync") { (id: String) in
       if self.playback?.request.playbackId == id { self.playback?.stop(); self.playback = nil }

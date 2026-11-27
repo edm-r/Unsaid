@@ -1,9 +1,10 @@
+import { ProtectedModal } from '@/features/protection/protected-modal';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { setPartnerNicknameSchema, type Bootstrap, type SetPartnerNicknameInput } from '@unsaid/contracts';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView,  Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiFailure } from '@/api/client';
 import { useApplyBootstrap, useAuth, useBootstrap } from '@/auth/provider';
@@ -54,7 +55,7 @@ export function NicknameSheet({ visible, onClose, bootstrap }: { visible: boolea
       throw error;
     }
   }, () => { if (valid()) onClose(); }); })();
-  return <Modal visible={visible} transparent animationType="slide" onRequestClose={close} statusBarTranslucent>
+  return <ProtectedModal visible={visible} transparent animationType="slide" onRequestClose={close} statusBarTranslucent>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(41,25,40,0.28)' }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Fermer le choix du surnom" onPress={close} style={{ flex: 1 }} />
       <View accessibilityViewIsModal style={{ maxHeight: '88%', backgroundColor: colors.surface, borderTopLeftRadius: 32, borderTopRightRadius: 32 }}>
@@ -71,5 +72,5 @@ export function NicknameSheet({ visible, onClose, bootstrap }: { visible: boolea
         </ScrollView>
       </View>
     </KeyboardAvoidingView>
-  </Modal>;
+  </ProtectedModal>;
 }

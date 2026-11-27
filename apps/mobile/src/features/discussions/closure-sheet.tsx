@@ -1,5 +1,6 @@
+import { ProtectedModal } from '@/features/protection/protected-modal';
 import type { ClosureState } from '@unsaid/contracts';
-import { Modal, Pressable, ScrollView, View } from 'react-native';
+import {  Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Copy, ErrorNotice, Icon } from '@/components/unsaid/ui';
 import { palette, useUnsaidTheme } from '@/theme';
@@ -29,7 +30,7 @@ export function ClosureSheet({ visible, review, busy, online, error, onConfirm, 
   const insets = useSafeAreaInsets();
   if (!visible) return null;
   const close = () => { if (!busy) onClose(); };
-  return <Modal visible transparent animationType="slide" statusBarTranslucent onRequestClose={close}>
+  return <ProtectedModal visible transparent animationType="slide" statusBarTranslucent onRequestClose={close}>
     <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: `${palette.ink}47` }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Fermer la clôture" disabled={busy} onPress={close} style={{ flex: 1 }} />
       <View accessibilityViewIsModal style={{ maxHeight: '90%', backgroundColor: colors.surface, borderTopLeftRadius: 32, borderTopRightRadius: 32 }}>
@@ -49,5 +50,5 @@ export function ClosureSheet({ visible, review, busy, online, error, onConfirm, 
         </ScrollView>
       </View>
     </View>
-  </Modal>;
+  </ProtectedModal>;
 }

@@ -76,6 +76,7 @@ function fixture() {
     nicknameAssignment: { deleteMany: jest.fn() }, noteOutbox: { deleteMany: jest.fn() }, discussionOutbox: { deleteMany: jest.fn() },
     discussionLifecycleOutbox: { deleteMany: jest.fn() }, discussionClosure: { deleteMany: jest.fn(), updateMany: jest.fn() },
     note: { deleteMany: purge }, coupleLifecycleOutbox: { upsert: jest.fn() },
+    activity: { findMany: async () => [], deleteMany: jest.fn() },
   };
   return { tx: tx as unknown as Transaction, raw: tx, config, users, invitations, rows, receipts, couple, laterMembers, code, purge, locks };
 }

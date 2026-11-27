@@ -23,19 +23,20 @@ export type CaptureEvent =
 
 type Subscription = { remove(): void };
 type NativeVoice = {
+  getInteractionEpoch(): number;
   getPermissionAsync(): Promise<VoicePermission>;
   requestPermissionAsync(): Promise<VoicePermission>;
-  startCaptureAsync(request: string): Promise<void>;
-  stopCaptureAsync(captureId: string, commit: boolean): Promise<string | null>;
+  startCaptureAsync(request: string, epoch: number): Promise<void>;
+  stopCaptureAsync(captureId: string, commit: boolean, epoch: number): Promise<string | null>;
   readRangeAsync(scope: string, token: string, offset: number, length: number): Promise<VoiceRange>;
   removeAsync(scope: string, token: string): Promise<void>;
   removeAcknowledgedAsync(scope: string, token: string): Promise<boolean>;
   purgeScopeAsync(scope: string): Promise<void>;
   listDurableAsync(scope: string): Promise<string>;
-  playAsync(request: string): Promise<void>;
+  playAsync(request: string, epoch: number): Promise<void>;
   pauseAsync(playbackId: string): Promise<void>;
-  resumeAsync(playbackId: string): Promise<void>;
-  seekAsync(playbackId: string, positionMs: number): Promise<void>;
+  resumeAsync(playbackId: string, epoch: number): Promise<void>;
+  seekAsync(playbackId: string, positionMs: number, epoch: number): Promise<void>;
   stopPlaybackAsync(playbackId: string): Promise<void>;
   addListener(name: 'onCapture', listener: (event: CaptureEvent) => void): Subscription;
   addListener(name: 'onPlayback', listener: (event: VoicePlaybackState) => void): Subscription;
@@ -105,11 +106,11 @@ export const voiceCaptureNative = {
   start: async (request: CaptureRequest): Promise<void> => {
     validateVoiceScope(request);
     if (!uuid.test(request.captureId) || !uuid.test(request.operationId)) return invalid();
-    await invoke(() => native().startCaptureAsync(JSON.stringify(request)));
+    await invoke(() => native().startCaptureAsync(JSON.stringify(request), native().getInteractionEpoch()));
   },
   stop: async (captureId: string, commit: boolean): Promise<DurableVoice | null> => {
     return invoke(async () => {
-      const result = await native().stopCaptureAsync(captureId, commit);
+      const result = await native().stopCaptureAsync(captureId, commit, native().getInteractionEpoch());
       if (result === null) return null;
       try { return validateDurableVoice(JSON.parse(result)); } catch { return invalid(); }
     });
@@ -176,14 +177,14 @@ export async function playVoiceAsync(request: VoicePlaybackRequest): Promise<voi
       !Number.isSafeInteger(request.source.byteSize) || request.source.byteSize <= 0 || request.source.byteSize > VOICE_MAX_BYTES ||
       !hash.test(request.source.sha256) || request.source.durationMs <= 0 || request.source.durationMs > VOICE_MAX_DURATION_MS) return invalid();
   }
-  await invoke(() => native().playAsync(JSON.stringify(request)), 'VOICE_PLAYBACK_UNAVAILABLE');
+  await invoke(() => native().playAsync(JSON.stringify(request), native().getInteractionEpoch()), 'VOICE_PLAYBACK_UNAVAILABLE');
 }
 
 export const pauseVoiceAsync = (id: string) => invoke(() => native().pauseAsync(id), 'VOICE_PLAYBACK_UNAVAILABLE');
-export const resumeVoiceAsync = (id: string) => invoke(() => native().resumeAsync(id), 'VOICE_PLAYBACK_UNAVAILABLE');
+export const resumeVoiceAsync = (id: string) => invoke(() => native().resumeAsync(id, native().getInteractionEpoch()), 'VOICE_PLAYBACK_UNAVAILABLE');
 export const seekVoiceAsync = (id: string, positionMs: number) => {
   if (!Number.isFinite(positionMs) || positionMs < 0 || positionMs > VOICE_MAX_DURATION_MS) return Promise.reject(new Error('VOICE_INVALID_FILE'));
-  return invoke(() => native().seekAsync(id, positionMs), 'VOICE_PLAYBACK_UNAVAILABLE');
+  return invoke(() => native().seekAsync(id, positionMs, native().getInteractionEpoch()), 'VOICE_PLAYBACK_UNAVAILABLE');
 };
 export const stopVoiceAsync = (id: string) => invoke(() => native().stopPlaybackAsync(id), 'VOICE_PLAYBACK_UNAVAILABLE');
 export const subscribeVoicePlayback = (listener: (event: VoicePlaybackState) => void) => native().addListener('onPlayback', listener);

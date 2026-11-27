@@ -26,9 +26,10 @@ const publicCodes = new Set<ApiErrorCode>([
   'NOTE_UNAVAILABLE', 'NOTE_ACTION_FORBIDDEN', 'NOTE_VERSION_CONFLICT', 'NOTE_NOT_EDITABLE',
   'NOTE_NOT_SHAREABLE', 'SCHEDULE_NOT_FUTURE', 'SCHEDULE_TIME_INVALID', 'DISCUSSION_UNAVAILABLE',
   'MESSAGE_UNAVAILABLE', 'VOICE_UPLOAD_UNAVAILABLE', 'VOICE_UPLOAD_CONFLICT', 'VOICE_UPLOAD_INCOMPLETE', 'VOICE_INVALID', 'MEDIA_RANGE_INVALID',
+  'ACTIVITY_UNAVAILABLE', 'PREFERENCE_VERSION_CONFLICT', 'PUSH_DEVICE_UNAVAILABLE',
 ]);
 
-export type RequestOptions = { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; binary?: Uint8Array; signal?: AbortSignal; token?: string; key?: string };
+export type RequestOptions = { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; binary?: Uint8Array; signal?: AbortSignal; token?: string; key?: string };
 export type Transport = <T>(path: string, options?: RequestOptions) => Promise<T>;
 
 export function createTransport(baseUrl: string, fetcher: typeof fetch = fetch): Transport {
@@ -103,6 +104,9 @@ export function errorMessage(error: unknown): string {
     case 'SCHEDULE_NOT_FUTURE': return 'Choisis une date et une heure à venir.';
     case 'SCHEDULE_TIME_INVALID': return 'Cette heure ne correspond pas au fuseau choisi. Choisis à nouveau le moment du partage.';
     case 'DISCUSSION_UNAVAILABLE': return 'Cette discussion n’est pas accessible. Retrouve tes notes dans votre espace.';
+    case 'ACTIVITY_UNAVAILABLE': return 'Cette activité n’est plus accessible. Actualise ton espace.';
+    case 'PREFERENCE_VERSION_CONFLICT': return 'Ce réglage a changé sur un autre appareil. Vérifie sa valeur avant de réessayer.';
+    case 'PUSH_DEVICE_UNAVAILABLE': return 'Les alertes ne peuvent pas être activées sur cet appareil pour le moment. Réessaie.';
     default: return 'La demande n’a pas abouti. Réessaie.';
   }
 }

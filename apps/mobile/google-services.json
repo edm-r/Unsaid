@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "112959339304",
+    "project_id": "unsaid-3ee1d",
+    "storage_bucket": "unsaid-3ee1d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:112959339304:android:b27e4b6d357b86e3f02e1d",
+        "android_client_info": {
+          "package_name": "com.merh.unsaid"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCv_UcmGxElXXCiGvty0QAsMAnD7-mtgJA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

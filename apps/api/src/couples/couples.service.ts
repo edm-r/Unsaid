@@ -11,6 +11,7 @@ import { requireCoupleSession } from './couple-session.js';
 import { ensureCurrentInvitation } from './invitation-epoch.js';
 import { userSeparationPending } from './separation-barrier.js';
 import { SeparationService } from './separation.service.js';
+import { purgeActivities, recordActivity } from '../notifications/activity-effects.js';
 
 type Actor = AuthenticatedRequest['auth'];
 
@@ -70,6 +71,9 @@ export class CouplesService {
         await tx.invitation.update({ where: { id: invitation.id }, data: { consumedAt: time, codeEnvelope: null, coupleId: couple.id } });
         await tx.invitation.updateMany({ where: { ownerId: userId, consumedAt: null, revokedAt: null }, data: { revokedAt: time, codeEnvelope: null } });
         await tx.user.updateMany({ where: { id: { in: [userId, invitation.ownerId] } }, data: { version: { increment: 1 } } });
+        await purgeActivities(tx, { recipientUserId: { in: [userId, invitation.ownerId] }, kind: 'COUPLE_ENDED' });
+        await recordActivity(tx, { recipientUserId: invitation.ownerId, kind: 'INVITATION_ACCEPTED',
+          sourceKey: `invitation:${couple.id}`, coupleId: couple.id, createdAt: await now(tx) });
         return { applied: true };
       });
       await requireCoupleSession(tx, actor);

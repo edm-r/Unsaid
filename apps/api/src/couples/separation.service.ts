@@ -55,7 +55,7 @@ export class SeparationService implements OnModuleInit, BeforeApplicationShutdow
       // NOT_ATTEMPTED cancellation. Never execute that stale snapshot entry.
       if (!pendingSeparations().includes(candidate)) continue;
       const committed = await this.recordPending(candidate);
-      await transaction(this.database.client, tx => projectSeparation(tx, committed, this.config, true));
+      await transaction(this.database.client, tx => projectSeparation(tx, committed, this.config, true, new Map(), true));
       finishSeparation(candidate.coupleId); this.revocation.notifyCoupleEnded(candidate.coupleId);
     }
   }
@@ -143,7 +143,7 @@ export class SeparationService implements OnModuleInit, BeforeApplicationShutdow
         blockSeparation(candidate); this.revocation.revokeCouple(coupleId);
         intent = await this.recordPending(candidate, true);
       }
-      await projectSeparation(tx, intent, this.config, false);
+      await projectSeparation(tx, intent, this.config, false, new Map(), true);
       await recordSeparationReceipt(tx, actor.userId, operationId, coupleId, requestDigest);
       return this.response(tx, actor, coupleId);
     });

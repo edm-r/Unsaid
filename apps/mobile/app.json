@@ -24,7 +24,8 @@
         "foregroundImage": "./assets/brand/app-icon.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.merh.unsaid"
+      "package": "com.merh.unsaid",
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "output": "server",
@@ -44,10 +45,33 @@
         }
       ],
       "expo-font",
-      ["expo-secure-store", { "configureAndroidBackup": false }],
-      ["expo-sqlite", { "useSQLCipher": true }],
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": false
+        }
+      ],
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
       "./plugins/with-outbox-backup.js",
-      "./plugins/with-unsaid-voice.js"
+      "./plugins/with-unsaid-voice.js",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Autorise Unsaid à utiliser Face ID pour déverrouiller ton espace sur cet appareil."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "activity",
+          "color": "#D91A62"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

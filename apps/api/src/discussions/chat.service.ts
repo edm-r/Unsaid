@@ -7,6 +7,7 @@ import { DatabaseService } from '../database/database.service.js';
 import { now, transaction, type Transaction } from '../database/transactions.js';
 import { requireDiscussionAccess } from './discussion-access.js';
 import { messageProjection, messageSelection } from './chat-projection.js';
+import { recordPartnerActivity } from '../notifications/activity-effects.js';
 
 type Actor = AuthenticatedRequest['auth'];
 export type AcceptedMessageInput = { kind: 'TEXT'; content: string } | { kind: 'VOICE'; mediaAssetId: string };
@@ -35,6 +36,8 @@ export class ChatService {
       operationId, sequence: discussion.lastSequence, createdAt: await now(tx), ...input } });
     await tx.messageCreationReceipt.create({ data: { authorUserId: actor.userId, operationId, requestDigest, messageId: message.id } });
     await tx.discussionOutbox.create({ data: { coupleId, discussionId } });
+    await recordPartnerActivity(tx, coupleId, actor.userId, { kind: 'MESSAGE_RECEIVED', sourceKey: `message:${message.id}`,
+      discussionId, noteId: discussion.noteId, createdAt: message.createdAt });
     return this.response(tx, actor, coupleId, discussionId, message.id);
   }
 

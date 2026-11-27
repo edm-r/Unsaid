@@ -40,3 +40,7 @@ Dans le panneau de partage sombre, les exports monochromes reçoivent une teinte
 | `icon-chat-stop.svg` | `303:2364`, arrêt de lecture | 21,8333 × 21,8333 | Bouton 48 × 48 |
 
 Exports originaux du 7 novembre 2026. Les composants Code Connect web ne sont pas des composants de ce projet React Native. Les fichiers restent inchangés ; les couleurs de rendu suivent les rôles `onPrimary`/`text` selon le contrôle. L’horloge d’attente est le même asset Lucide déjà utilisé pour les notes, sans libellé visible. La forme d’onde interactive est construite avec les barres du nœud `303:2365` ; elle n’est pas une capture d’écran utilisée comme interface.
+
+## Profil, protection et activité — V3
+
+Exports originaux du 26 novembre 2026 : `icon-protection-lock.svg` depuis `522:1015` (40,8 × 44,8, slot48), `icon-activity-bell.svg` depuis `452:2926` (26,8002 × 29,4619, slot32), `icon-profile-bell.svg` depuis `535:2070` (15,0751 × 16,5723, slot18). Les tracés, dimensions et couleurs des exports restent intacts ; les rôles du thème existant s’appliquent au rendu sombre. Le cadenas de la ligne Profil utilise l’export original `icon-profile-lock.svg` depuis `535:2061` (15,3 × 16,8, slot18), distinct du cadenas gris des textes de sécurité. Les icônes flèche et fermeture existantes sont réutilisées.

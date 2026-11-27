@@ -9,6 +9,13 @@ const mockStop = jest.fn<Promise<void>, [string]>(async (_id: string) => undefin
 const mockCleanup = jest.fn(async () => undefined);
 let mockListener: (event: VoicePlaybackState) => void;
 const mockCredential = jest.fn(async () => 'test-memory-credential');
+let mockInteractive = true;
+const mockProtectionListeners = new Set<() => void>();
+jest.mock('../src/features/protection/provider', () => {
+  const canInteract = () => mockInteractive;
+  const subscribeLocked = (listener: () => void) => { mockProtectionListeners.add(listener); return () => { mockProtectionListeners.delete(listener); }; };
+  return { useProtection: () => ({ canInteract, subscribeLocked }) };
+});
 jest.mock('../src/features/discussions/voice-native', () => ({
   playVoiceAsync: (request: VoicePlaybackRequest) => mockPlay(request),
   seekVoiceAsync: (id: string, position: number) => mockSeek(id, position),
@@ -27,8 +34,31 @@ const source = { type: 'remote' as const, messageId: 'message', byteSize: 8192, 
 const emit = (id: string, phase: VoicePlaybackState['phase']) => mockListener({ playbackId: id, phase,
   positionMs: phase === 'finished' ? 3000 : 1000, durationMs: 3000, needsAuth: false });
 beforeEach(() => {
+  mockInteractive = true; mockProtectionListeners.clear();
   mockPlay.mockClear(); mockSeek.mockClear(); mockStop.mockClear(); mockCredential.mockClear();mockCleanup.mockClear();
   jest.mocked(randomUUID).mockReset().mockReturnValueOnce('11111111-1111-4111-8111-111111111111').mockReturnValueOnce('22222222-2222-4222-8222-222222222222');
+});
+
+test('a credential resolving after lock and unlock cannot start the old player', async () => {
+  let resolve!: (value: string) => void;
+  mockCredential.mockReturnValueOnce(new Promise(value => { resolve = value; }));
+  const view = await renderHook(() => useVoicePlayer('couple', 'discussion'));
+  let operation!: Promise<void>;
+  await act(async () => { operation = view.result.current.play('message', source); await Promise.resolve(); });
+  await act(async () => { mockInteractive = false; mockProtectionListeners.forEach(listener => listener()); });
+  mockInteractive = true;
+  await act(async () => { resolve('new-memory-credential'); await operation; });
+  expect(mockPlay).not.toHaveBeenCalled(); expect(view.result.current.messageId).toBeNull();
+});
+
+test('locking stops playback and refuses seek or a new play until verification', async () => {
+  const view = await renderHook(() => useVoicePlayer('couple', 'discussion'));
+  await act(async () => { await view.result.current.play('message', source); });
+  const id = mockPlay.mock.calls[0][0].playbackId;
+  await act(async () => { mockInteractive = false; mockProtectionListeners.forEach(listener => listener()); });
+  await act(async () => { await view.result.current.seek('message', source, 500); await view.result.current.play('message', source); });
+  expect(mockStop).toHaveBeenCalledWith(id); expect(mockPlay).toHaveBeenCalledTimes(1); expect(mockSeek).not.toHaveBeenCalled();
+  expect(view.result.current.messageId).toBeNull();
 });
 
 test.each(['finished', 'stopped'] as const)('seek after terminal %s creates a new native player at the selected position', async phase => {

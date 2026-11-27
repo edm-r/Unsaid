@@ -67,7 +67,13 @@ trap rollback EXIT
 configuration_changed=1
 cp infrastructure/compose/staging.yml "$configuration/staging.yml"
 cp infrastructure/compose/Caddyfile "$configuration/Caddyfile"
-printf 'APP_REVISION=%s\nAPI_IMAGE=%s\n' "$APP_REVISION" "$API_IMAGE" > /opt/unsaid/deployment.env.tmp
+push_enabled=0
+if [[ -e /opt/unsaid/push-enabled ]]; then
+  [[ -f /opt/unsaid/push-enabled && ! -L /opt/unsaid/push-enabled ]] || { echo 'Invalid push activation file.' >&2; exit 1; }
+  push_enabled=$(cat /opt/unsaid/push-enabled)
+  [[ "$push_enabled" =~ ^[01]$ ]] || { echo 'Invalid push activation value.' >&2; exit 1; }
+fi
+printf 'APP_REVISION=%s\nAPI_IMAGE=%s\nUNSAID_PUSH_ENABLED=%s\n' "$APP_REVISION" "$API_IMAGE" "$push_enabled" > /opt/unsaid/deployment.env.tmp
 chmod 0600 /opt/unsaid/deployment.env.tmp
 mv /opt/unsaid/deployment.env.tmp /opt/unsaid/deployment.env
 compose=(docker compose --env-file /opt/unsaid/deployment.env -f "$configuration/staging.yml")

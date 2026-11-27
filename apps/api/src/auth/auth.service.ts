@@ -9,6 +9,7 @@ import { DomainError } from '../common/domain-error.js';
 import { AuthConfig } from './auth-config.js';
 import { IdempotencyService } from './idempotency.service.js';
 import { RevocationService } from './revocation.service.js';
+import { revokeSessionDevices } from '../notifications/activity-effects.js';
 
 type Failure = { ok: false; code: ApiErrorCode; status: number };
 type Issued = { ok: true; userId: string; sessionId: string; response: RefreshResponse };
@@ -141,6 +142,7 @@ export class AuthService {
           return { ok: false, code: 'REFRESH_ALREADY_ROTATED', status: 409 } as Failure;
         }
         await tx.session.update({ where: { id: session.id }, data: { revokedAt: time } });
+        await revokeSessionDevices(tx, session.id, time);
         return { ok: false, code: 'SESSION_REVOKED', status: 401 } as Failure;
       }
       const response = await this.issue(tx, session.id, session.expiresAt, time);
@@ -164,7 +166,12 @@ export class AuthService {
   }
 
   async logout(sessionId: string): Promise<void> {
-    await this.database.client.session.updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: new Date() } });
+    await transaction(this.database.client, async tx => {
+      await tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${sessionId}::uuid FOR UPDATE`;
+      const time = await now(tx);
+      await tx.session.updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: time } });
+      await revokeSessionDevices(tx, sessionId, time);
+    });
     this.revocation.revokeSession(sessionId);
   }
   async revoke(refreshToken: string): Promise<void> {

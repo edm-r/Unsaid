@@ -13,6 +13,7 @@ const icons = {
   users: { source: require('../../../assets/icons/icon-users.svg'), width: 40.8333, height: 34.1667 },
   usersSmall: { source: require('../../../assets/icons/icon-users-small.svg'), width: 18.375, height: 15.375 },
   lock: { source: require('../../../assets/icons/icon-lock.svg'), width: 15.3, height: 16.8 },
+  profileLock: { source: require('../../../assets/icons/icon-profile-lock.svg'), width: 15.3, height: 16.8 },
   protectionLock: { source: require('../../../assets/icons/icon-protection-lock.svg'), width: 40.8, height: 44.8 },
   bell: { source: require('../../../assets/icons/icon-profile-bell.svg'), width: 15.0751, height: 16.5723 },
   activityBell: { source: require('../../../assets/icons/icon-activity-bell.svg'), width: 26.8002, height: 29.4619 },
@@ -61,11 +62,12 @@ export function Header({ back, title, settings }: { back?: () => void; title?: s
     {settings ? <IconButton name="settings" label="Ouvrir le profil" onPress={() => router.push('/profile')} /> : title ? <View style={{ width: 48 }} /> : null}
   </View>;
 }
-export function Screen({ children, header, footer, top = 36, haloHeight = 360, contentStyle }: PropsWithChildren<{ header?: ReactNode; footer?: ReactNode; top?: number; haloHeight?: number; contentStyle?: StyleProp<ViewStyle> }>) {
+export function Screen({ children, header, footer, top = 36, haloHeight = 360, contentStyle, overlay, obscured = false }: PropsWithChildren<{ header?: ReactNode; footer?: ReactNode; top?: number; haloHeight?: number; contentStyle?: StyleProp<ViewStyle>; overlay?: ReactNode; obscured?: boolean }>) {
   const { colors, scheme } = useUnsaidTheme();
   return <View style={{ flex: 1, backgroundColor: colors.bg }}>
     {scheme === 'light' && <LinearGradient colors={halo.colors} locations={halo.locations} pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: haloHeight }} />}
-    <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
+    <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']} pointerEvents={obscured ? 'none' : 'auto'}
+      accessibilityElementsHidden={obscured} importantForAccessibility={obscured ? 'no-hide-descendants' : 'auto'}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         {header}
         <ScrollView style={{ flex: 1 }} contentContainerStyle={[{ flexGrow: 1, paddingHorizontal: 24, paddingTop: top, paddingBottom: 24 }, contentStyle]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
@@ -74,6 +76,7 @@ export function Screen({ children, header, footer, top = 36, haloHeight = 360, c
         {footer && <View style={styles.footer}>{footer}</View>}
       </KeyboardAvoidingView>
     </SafeAreaView>
+    {overlay}
   </View>;
 }
 export function Field({ label, labelGap = 12, error, style, ...props }: TextInputProps & { label?: string; labelGap?: 8 | 12; error?: string; style?: StyleProp<TextStyle> }) {

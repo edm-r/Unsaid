@@ -1,0 +1,19 @@
+# Added only to the disposable integration project, after ordinary internal tests.
+# No ports, staging volumes, credentials files or new cloud service are introduced.
+services:
+  tests:
+    environment:
+      ALLOW_SERVER_MEDIA_TESTS: '1'
+      MEDIA_OBJECT_PREFIX: ${MEDIA_TEST_PREFIX:?Set the unique isolated test prefix}
+      MEDIA_BUCKET: unsaid-v3-staging-media
+      AWS_REGION: eu-north-1
+      AWS_EC2_METADATA_V1_DISABLED: 'true'
+      NODE_OPTIONS: --experimental-vm-modules
+    command:
+      - >-
+        export DATABASE_URL="postgresql://unsaid:$$(cat /run/secrets/postgres_password)@postgres:5432/unsaid_test_foundation";
+        pnpm --filter @unsaid/api migrate:deploy;
+        exec pnpm --filter @unsaid/api exec jest --runInBand --selectProjects integration --runTestsByPath test/media-s3.integration.ts test/closure-s3.integration.ts test/separation-s3.integration.ts
+    networks: [test, media_test_egress]
+networks:
+  media_test_egress:

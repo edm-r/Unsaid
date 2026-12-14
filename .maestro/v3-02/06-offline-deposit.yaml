@@ -1,0 +1,21 @@
+appId: com.merh.unsaid
+name: V3 02 — Dépôt hors réseau durable après redémarrage
+---
+- tapOn: "Écrire une note"
+- tapOn: "Texte de ta note.*"
+- inputText: ${OFFLINE_BODY}
+- tapOn: "Déposer la note"
+- extendedWaitUntil:
+    visible: "Notre espace, ouvrir le profil"
+    timeout: 25000
+- assertVisible: ${OFFLINE_BODY}
+- assertVisible: "En attente de connexion"
+- assertNotVisible: "Connexion indisponible. Vérifie ton réseau et réessaie."
+- assertNotVisible: "Réessayer l’enregistrement"
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Notre espace, ouvrir le profil"
+    timeout: 30000
+- assertVisible: ${OFFLINE_BODY}
+- assertVisible: "En attente de connexion"

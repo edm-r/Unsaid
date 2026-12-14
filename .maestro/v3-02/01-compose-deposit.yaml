@@ -1,0 +1,35 @@
+appId: com.merh.unsaid
+name: V3 02 — Brouillon mémoire et dépôt privé
+---
+- assertVisible: "Notre espace, ouvrir le profil"
+- tapOn: "Écrire une note"
+- assertVisible: "Nouvelle note"
+- assertNotVisible: "Déposer la note"
+- tapOn: "Texte de ta note.*"
+- inputText: "Brouillon a abandonner"
+- tapOn:
+    text: "Retour"
+    above: "Texte de ta note.*"
+- assertVisible: 'Abandonner les modifications \?'
+- tapOn: "Continuer à écrire"
+- assertVisible: "Brouillon a abandonner"
+- tapOn:
+    text: "Retour"
+    above: "Texte de ta note.*"
+- tapOn: "Abandonner"
+- assertVisible: "Notre espace, ouvrir le profil"
+- tapOn: "Écrire une note"
+- assertNotVisible: "Brouillon a abandonner"
+- tapOn: "Texte de ta note.*"
+- inputText: ${NOTE_BODY}
+- tapOn: "Déposer la note"
+- extendedWaitUntil:
+    visible: "Notre espace, ouvrir le profil"
+    timeout: 25000
+- scrollUntilVisible:
+    element:
+      text: "Modifier ta note : ${NOTE_BODY}.*"
+    direction: UP
+    timeout: 30000
+    speed: 50
+- assertVisible: "Modifier ta note : ${NOTE_BODY}.*"

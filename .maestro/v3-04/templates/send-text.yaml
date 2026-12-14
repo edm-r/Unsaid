@@ -1,0 +1,30 @@
+appId: com.merh.unsaid
+name: V3 04 — Envoyer une seule intention texte
+# @render-journey04-parameters
+---
+- assertTrue: ${JOURNEY04_RENDERED === 'yes'}
+- assertVisible:
+    id: discussion-content
+- assertVisible:
+    id: chat-message-input
+- assertVisible:
+    id: chat-microphone
+- assertNotVisible:
+    id: chat-send
+- assertNotVisible: ${BODY}
+- tapOn:
+    id: chat-message-input
+    retryTapIfNoChange: false
+- inputText: ${BODY}
+- assertVisible:
+    id: chat-send
+    enabled: true
+- tapOn:
+    id: chat-send
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: chat-microphone
+    timeout: 30000
+- assertVisible: ${BODY}
+- takeScreenshot: j04-text-submitted

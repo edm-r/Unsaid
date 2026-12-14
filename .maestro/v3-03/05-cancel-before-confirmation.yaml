@@ -1,0 +1,39 @@
+appId: com.merh.unsaid
+name: V3 03 — Fermeture sans partage ni programmation
+---
+# A fresh PRIVATE fixture; SQL before/after must remain identical.
+- runFlow: helpers/find-note.yaml
+- tapOn:
+    id: "note-share-${NOTE_ID}"
+- assertVisible: "Partager maintenant"
+- tapOn: "Fermer"
+- assertVisible: "Notre espace, ouvrir le profil"
+- tapOn:
+    id: "note-share-${NOTE_ID}"
+- tapOn: "Programmer le partage"
+- assertVisible: "Choisir le moment"
+- scrollUntilVisible:
+    element:
+      text: "Heure, .*"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Heure, .*"
+- assertVisible: "Choisir l’heure"
+- tapOn: "Fermer"
+- assertVisible: "Choisir le moment"
+- assertNotVisible: "Choisir l’heure"
+- tapOn: "Fermer"
+- assertVisible: "Notre espace, ouvrir le profil"
+- assertVisible:
+    id: "note-share-${NOTE_ID}"
+    text: "Partager ta note"
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Notre espace, ouvrir le profil"
+    timeout: 25000
+- runFlow: helpers/find-note.yaml
+- assertVisible:
+    id: "note-share-${NOTE_ID}"
+    text: "Partager ta note"
+- takeScreenshot: canceled-share-after-restart

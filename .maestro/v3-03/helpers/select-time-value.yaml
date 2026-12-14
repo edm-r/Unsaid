@@ -1,0 +1,71 @@
+appId: com.merh.unsaid
+name: V3 03 — Sélection bornée dans une colonne horaire observée
+# TEMPLATE ONLY — coordinates must be rendered before Maestro parses commands.
+# @render-time-value-parameters
+---
+- evalScript: ${output.timeValueFound = false; output.timeValueSwipes = 0}
+- runFlow:
+    when:
+      visible:
+        id: ${TIME_PREVIEW_ID}
+        text: ${TIME_VALUE}
+    commands:
+      - evalScript: ${output.timeValueFound = true}
+- runFlow:
+    when:
+      true: ${!output.timeValueFound}
+      visible:
+        text: ${TIME_VALUE_LABEL}
+        below: 'Fais défiler, puis touche la valeur souhaitée\.'
+        above: "Choisir cette heure"
+    commands:
+      # AX can expose a clipped row. Tap inside it, then require real selection
+      # in the preview; mere visibility or a completed tap never counts as success.
+      - tapOn:
+          text: ${TIME_VALUE_LABEL}
+          below: 'Fais défiler, puis touche la valeur souhaitée\.'
+          above: "Choisir cette heure"
+          point: "50%,10%"
+          retryTapIfNoChange: false
+      - assertVisible: "Choisir l’heure"
+      - runFlow:
+          when:
+            visible:
+              id: ${TIME_PREVIEW_ID}
+              text: ${TIME_VALUE}
+          commands:
+            - evalScript: ${output.timeValueFound = true}
+- repeat:
+    while:
+      true: ${!output.timeValueFound && output.timeValueSwipes < 24}
+    commands:
+      - swipe:
+          start: "__OBSERVED_START__"
+          end: "__OBSERVED_END__"
+          duration: 500
+      - evalScript: ${output.timeValueSwipes += 1}
+      - runFlow:
+          when:
+            visible:
+              text: ${TIME_VALUE_LABEL}
+              below: 'Fais défiler, puis touche la valeur souhaitée\.'
+              above: "Choisir cette heure"
+          commands:
+            - tapOn:
+                text: ${TIME_VALUE_LABEL}
+                below: 'Fais défiler, puis touche la valeur souhaitée\.'
+                above: "Choisir cette heure"
+                point: "50%,10%"
+                retryTapIfNoChange: false
+            - assertVisible: "Choisir l’heure"
+            - runFlow:
+                when:
+                  visible:
+                    id: ${TIME_PREVIEW_ID}
+                    text: ${TIME_VALUE}
+                commands:
+                  - evalScript: ${output.timeValueFound = true}
+- assertTrue: ${output.timeValueFound}
+- assertVisible:
+    id: ${TIME_PREVIEW_ID}
+    text: ${TIME_VALUE}

@@ -1,0 +1,25 @@
+appId: com.merh.unsaid
+name: V3 03 — Réception partenaire sans redémarrage ni actualisation
+---
+# Leave the target card visible from flow00; coordinate the author separately.
+- assertVisible:
+    id: "note-card-${NOTE_ID}"
+- extendedWaitUntil:
+    visible:
+      id: "note-open-${NOTE_ID}"
+    timeout: ${REVEAL_TIMEOUT_MS}
+- tapOn:
+    id: "note-open-${NOTE_ID}"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: shared-note-content
+      text: ${NOTE_BODY}
+    timeout: 25000
+- assertVisible:
+    id: discussion-content
+- assertVisible: "Aujourd’hui"
+- assertNotVisible: "Texte de ta note.*"
+- takeScreenshot: partner-shared-discussion
+- tapOn: "Retour"
+- assertVisible: "Notre espace, ouvrir le profil"

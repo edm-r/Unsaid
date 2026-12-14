@@ -39,5 +39,14 @@ yarn-error.*
 example
 
 # generated native folders
-/ios
-/android
+/apps/mobile/ios/
+/apps/mobile/android/
+
+# Server credentials and generated verification artifacts
+.env
+.env.*
+!.env.example
+credentials.json
+coverage/
+__pycache__/
+*.pyc

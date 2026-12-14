@@ -1,0 +1,36 @@
+appId: com.merh.unsaid
+name: V3 04 — Ouvrir la discussion synthétique ciblée
+# @render-journey04-parameters
+---
+- assertTrue: ${JOURNEY04_RENDERED === 'yes'}
+- assertVisible: "Notre espace, ouvrir le profil"
+- scrollUntilVisible:
+    element:
+      id: "note-open-${NOTE_ID}"
+    direction: __SEARCH_DIRECTION__
+    timeout: 30000
+    speed: 50
+- tapOn:
+    id: "note-open-${NOTE_ID}"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: discussion-content
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: shared-note-content
+    direction: UP
+    timeout: 30000
+    speed: 50
+- assertVisible:
+    id: discussion-content
+    containsDescendants:
+      - id: shared-note-content
+- assertVisible:
+    id: shared-note-content
+- assertVisible:
+    id: chat-message-input
+- assertVisible:
+    id: chat-microphone
+- takeScreenshot: j04-open-thread

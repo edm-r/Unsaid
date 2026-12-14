@@ -1,0 +1,16 @@
+appId: com.merh.unsaid
+name: V3 03 — Partage confirmé uniquement en ligne
+---
+# Network fault and restoration are owned by the external bounded watchdog.
+# Start with the PRIVATE target card already visible, not inside the share sheet.
+- assertVisible:
+    id: "note-card-${NOTE_ID}"
+- extendedWaitUntil:
+    visible:
+      id: "note-share-${NOTE_ID}"
+      enabled: false
+    timeout: 20000
+- assertNotVisible: "Partager maintenant"
+- assertNotVisible: "Choisir le moment"
+- assertNotVisible: "En attente de connexion"
+- takeScreenshot: share-disabled-offline

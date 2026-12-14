@@ -1,0 +1,136 @@
+diff --git a/Libraries/Renderer/implementations/ReactFabric-dev.js b/Libraries/Renderer/implementations/ReactFabric-dev.js
+index 615eb91780098d8082c560978b92b9f7bb4f973f..9c6e05ff6676672324475f9443c236866a0d7764 100644
+--- a/Libraries/Renderer/implementations/ReactFabric-dev.js
++++ b/Libraries/Renderer/implementations/ReactFabric-dev.js
+@@ -1307,7 +1307,11 @@ __DEV__ &&
+           (_enableNativeEventTargetEventDispatching =
+             "function" === typeof event && event()));
+         if (_enableNativeEventTargetEventDispatching)
+-          null != eventTarget &&
++          (null != eventTarget ||
++            "topTouchStart" === topLevelType ||
++            "topTouchMove" === topLevelType ||
++            "topTouchEnd" === topLevelType ||
++            "topTouchCancel" === topLevelType) &&
+             reactPrivateInterface.dispatchNativeEvent(
+               eventTarget,
+               topLevelType,
+diff --git a/Libraries/Renderer/implementations/ReactFabric-prod.js b/Libraries/Renderer/implementations/ReactFabric-prod.js
+index bf3cacd4395cf42885e4e16b7cf2b1829c5b00ec..8360f1d158077cae66f970129de7598f3333805f 100644
+--- a/Libraries/Renderer/implementations/ReactFabric-prod.js
++++ b/Libraries/Renderer/implementations/ReactFabric-prod.js
+@@ -1338,7 +1338,11 @@ function dispatchEvent(target, topLevelType, nativeEventParam) {
+       (_enableNativeEventTargetEventDispatching =
+         "function" === typeof event && event()));
+     if (_enableNativeEventTargetEventDispatching)
+-      null != eventTarget &&
++      (null != eventTarget ||
++        "topTouchStart" === topLevelType ||
++        "topTouchMove" === topLevelType ||
++        "topTouchEnd" === topLevelType ||
++        "topTouchCancel" === topLevelType) &&
+         reactPrivateInterface.dispatchNativeEvent(
+           eventTarget,
+           topLevelType,
+diff --git a/Libraries/Renderer/implementations/ReactFabric-profiling.js b/Libraries/Renderer/implementations/ReactFabric-profiling.js
+index 1934f48a23dc8c44de0e640bdcfff5b41e5b2fdc..7fe4c0b621d3d375a3e84cf65e11ffdb5cc39943 100644
+--- a/Libraries/Renderer/implementations/ReactFabric-profiling.js
++++ b/Libraries/Renderer/implementations/ReactFabric-profiling.js
+@@ -1405,7 +1405,11 @@ function dispatchEvent(target, topLevelType, nativeEventParam) {
+       (_enableNativeEventTargetEventDispatching =
+         "function" === typeof event && event()));
+     if (_enableNativeEventTargetEventDispatching)
+-      null != eventTarget &&
++      (null != eventTarget ||
++        "topTouchStart" === topLevelType ||
++        "topTouchMove" === topLevelType ||
++        "topTouchEnd" === topLevelType ||
++        "topTouchCancel" === topLevelType) &&
+         reactPrivateInterface.dispatchNativeEvent(
+           eventTarget,
+           topLevelType,
+diff --git a/src/private/renderer/events/ReactNativeResponder.js b/src/private/renderer/events/ReactNativeResponder.js
+index 1323f08c4a0ab0474b4c7d9caffc662eb81827b4..7bb684754aa7b23f600ba24206f08ce3f739a040 100644
+--- a/src/private/renderer/events/ReactNativeResponder.js
++++ b/src/private/renderer/events/ReactNativeResponder.js
+@@ -61,12 +61,6 @@ function asEventTarget(node: ReadOnlyElement): ReadOnlyNodeWithEventTarget {
+ // The currently active responder (tracked as a public instance)
+ let responderNode: ReadOnlyElement | null = null;
+ 
+-/**
+- * Count of current touches. A textInput should become responder iff the
+- * selection changes while there is a touch on the screen.
+- */
+-let trackedTouchCount = 0;
+-
+ function isStartish(topLevelType: string): boolean {
+   return topLevelType === 'topTouchStart';
+ }
+@@ -422,7 +416,8 @@ function canTriggerTransfer(
+     target != null &&
+     ((topLevelType === 'topScroll' &&
+       nativeEvent.responderIgnoreScroll !== true) ||
+-      (trackedTouchCount > 0 && topLevelType === 'topSelectionChange') ||
++      (ResponderTouchHistoryStore.touchHistory.numberActiveTouches > 0 &&
++        topLevelType === 'topSelectionChange') ||
+       isStartish(topLevelType) ||
+       isMoveish(topLevelType))
+   );
+@@ -603,22 +598,6 @@ export function processResponderEvent(
+     return;
+   }
+ 
+-  // Track touch count
+-  if (isStartish(topLevelType)) {
+-    trackedTouchCount += 1;
+-  } else if (isEndish(topLevelType)) {
+-    if (trackedTouchCount >= 0) {
+-      trackedTouchCount -= 1;
+-    } else {
+-      if (__DEV__) {
+-        console.warn(
+-          'Ended a touch event which was not counted in `trackedTouchCount`.',
+-        );
+-      }
+-      return;
+-    }
+-  }
+-
+   if (
+     isStartish(topLevelType) ||
+     isMoveish(topLevelType) ||
+diff --git a/src/private/renderer/events/dispatchNativeEvent.js b/src/private/renderer/events/dispatchNativeEvent.js
+index f7333082cea00c2119bef8b9edc58ec1faaebef5..45a63b90cb0dc57ffac0044f177dd7f07205b429 100644
+--- a/src/private/renderer/events/dispatchNativeEvent.js
++++ b/src/private/renderer/events/dispatchNativeEvent.js
+@@ -37,14 +37,29 @@ import {
+  * enableNativeEventTargetEventDispatching is enabled.
+  */
+ export default function dispatchNativeEvent(
+-  target: EventTarget,
++  target: EventTarget | null,
+   type: string,
+   payload: {[string]: unknown},
+ ): void {
++  // A touch target may disappear before its queued events are processed.
++  // Preserve the whole touch lifecycle for responder counts and cleanup, but
++  // never dispatch DOM events without a target.
++  if (
++    target == null &&
++    type !== 'topTouchStart' &&
++    type !== 'topTouchMove' &&
++    type !== 'topTouchEnd' &&
++    type !== 'topTouchCancel'
++  ) {
++    return;
++  }
+   // Process responder events before normal event dispatch.
+   processResponderEvent(type, target, payload);
+ 
+   try {
++    if (target == null) {
++      return;
++    }
+     // Normal EventTarget dispatch
+     const bubbleConfig = customBubblingEventTypes[type];
+     const directConfig = customDirectEventTypes[type];

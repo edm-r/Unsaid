@@ -1,0 +1,31 @@
+appId: com.merh.unsaid
+name: V3 03 — Calendrier et ouverture des colonnes horaires
+---
+- runFlow: helpers/find-note.yaml
+- tapOn:
+    id: "note-share-${NOTE_ID}"
+- assertVisible: "Partager maintenant"
+- tapOn: "Programmer le partage"
+- assertVisible: "Choisir le moment"
+- runFlow:
+    when:
+      true: ${Number(MONTH_STEPS) > 0}
+    commands:
+      - repeat:
+          times: ${MONTH_STEPS}
+          commands:
+            - tapOn: "Mois suivant"
+- assertVisible: ${MONTH_LABEL}
+- tapOn:
+    text: ${DATE_LABEL}
+    below: "Mois suivant"
+- scrollUntilVisible:
+    element:
+      text: "Heure, .*"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Heure, .*"
+- assertVisible: "Choisir l’heure"
+- assertVisible: "Heures"
+- assertVisible: "Minutes"
+- takeScreenshot: schedule-time-columns-before-selection

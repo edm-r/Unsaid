@@ -1,0 +1,19 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'com.merh.unsaid.voice'
+version = '1.0.0'
+def voiceAbis = (project.findProperty('reactNativeArchitectures') ?: 'armeabi-v7a,arm64-v8a,x86,x86_64').split(',').collect { it.trim() }
+if (voiceAbis.any { !(it in ['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64']) }) throw new GradleException('VOICE_ABI_INVALID')
+android {
+  namespace 'com.merh.unsaid.voice'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    ndk { abiFilters.addAll(voiceAbis) }
+    consumerProguardFiles 'consumer-rules.pro'
+    externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_static' } }
+  }
+  externalNativeBuild { cmake { path 'CMakeLists.txt'; version project.findProperty('android.cmakeVersion') ?: '3.30.5' } }
+}

@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["UnsaidOutboxProtectionModule"] },
+  "android": { "modules": ["com.merh.unsaid.outbox.UnsaidOutboxProtectionModule"] }
+}

@@ -1,0 +1,27 @@
+appId: com.merh.unsaid
+name: V3 01 — Bienvenue et demande de code réelle
+---
+- launchApp
+- assertVisible: "Créer notre espace"
+- tapOn: "Créer notre espace"
+- assertVisible: "Adresse e-mail"
+- tapOn:
+    id: "email-input"
+- inputText: "adresse-invalide"
+- tapOn: "Recevoir mon code"
+- assertVisible: "Entre une adresse e-mail valide."
+- tapOn:
+    id: "email-input"
+- eraseText
+- inputText: ${TEST_EMAIL}
+- hideKeyboard
+- tapOn: "Recevoir mon code"
+- extendedWaitUntil:
+    visible: "Entre le code."
+    timeout: 20000
+- assertVisible:
+    id: "otp-input"
+- assertVisible:
+    text: "Continuer"
+    enabled: false
+# Stop ici. Le code secret et le clic Continuer se font hors Maestro.

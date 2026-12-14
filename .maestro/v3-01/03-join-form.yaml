@@ -1,0 +1,20 @@
+appId: com.merh.unsaid
+name: V3 01 — Formulaire de liaison, avant saisie du code du partenaire
+---
+- assertVisible: "Générer mon code"
+- tapOn: "J’ai un code"
+- assertVisible: "Code à 6 caractères"
+- tapOn: "Rejoindre l’espace"
+- assertVisible: "Saisis les six lettres ou chiffres du code."
+- tapOn:
+    id: "invitation-input"
+- inputText: "ABC"
+- hideKeyboard
+- tapOn: "Rejoindre l’espace"
+- assertVisible: "Saisis les six lettres ou chiffres du code."
+- tapOn:
+    id: "invitation-input"
+- eraseText
+- hideKeyboard
+- assertNotVisible: "Ouvrir votre espace"
+# Saisie/validation du code d’invitation hors Maestro ; aucun code réel dans YAML/env.

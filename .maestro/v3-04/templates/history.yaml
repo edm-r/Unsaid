@@ -1,0 +1,25 @@
+appId: com.merh.unsaid
+name: V3 04 — Charger la page précédente réelle
+# @render-journey04-parameters
+---
+- assertTrue: ${JOURNEY04_RENDERED === 'yes'}
+- assertVisible:
+    id: discussion-content
+- scrollUntilVisible:
+    element: "Voir les messages précédents"
+    direction: UP
+    timeout: 30000
+    speed: 50
+- tapOn:
+    text: "Voir les messages précédents"
+    retryTapIfNoChange: false
+- scrollUntilVisible:
+    element:
+      id: "message-text-${MESSAGE_ID}"
+    direction: UP
+    timeout: 30000
+    speed: 50
+- assertVisible:
+    id: "message-text-${MESSAGE_ID}"
+    text: ${BODY}
+- takeScreenshot: j04-real-history-page

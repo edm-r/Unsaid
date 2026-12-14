@@ -1,0 +1,14 @@
+appId: com.merh.unsaid
+name: V3 04 — Recevoir au premier plan sans actualisation
+# @render-journey04-parameters
+---
+- assertTrue: ${JOURNEY04_RENDERED === 'yes'}
+- assertVisible:
+    id: discussion-content
+- assertNotVisible: ${BODY}
+- extendedWaitUntil:
+    visible:
+      id: "message-text-[a-f0-9-]{36}"
+      text: ${BODY}
+    timeout: 90000
+- takeScreenshot: j04-text-received-live

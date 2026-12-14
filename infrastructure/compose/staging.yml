@@ -1,0 +1,197 @@
+name: unsaid-v3-staging
+services:
+  api:
+    image: ${API_IMAGE:?Set API_IMAGE to the verified revision image}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 45s
+    environment: &app_environment
+      NODE_ENV: production
+      APP_REVISION: ${APP_REVISION:?Set APP_REVISION to the Git commit}
+      POSTGRES_PASSWORD_FILE: /run/secrets/app_database_password
+      DB_HOST: postgres
+      DB_PORT: '5432'
+      DB_USER: unsaid_app
+      DB_NAME: unsaid_staging
+      REDIS_URL: redis://redis:6379
+      QUEUE_PREFIX: unsaid-v3
+      PORT: '3000'
+      WORKER_PORT: '3001'
+      AWS_REGION: eu-north-1
+      MEDIA_BUCKET: unsaid-v3-staging-media
+      AUTH_CODE_HMAC_KEY_FILE: /run/secrets/auth_code_hmac_key
+      AUTH_ENVELOPE_KEY_FILE: /run/secrets/auth_envelope_key
+    secrets: [app_database_password, auth_code_hmac_key, auth_envelope_key]
+    group_add: ['2000']
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    networks: [backend, edge]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 768m
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    logging:
+      options: {max-size: 10m, max-file: '3'}
+  worker:
+    image: ${API_IMAGE:?Set API_IMAGE to the verified revision image}
+    command: [node, apps/api/dist/worker.js]
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 45s
+    environment:
+      <<: *app_environment
+      GMAIL_USER: unsaid031@gmail.com
+      GMAIL_APP_PASSWORD_FILE: /run/secrets/gmail_app_password
+    secrets: [app_database_password, auth_code_hmac_key, auth_envelope_key, gmail_app_password]
+    group_add: ['2000']
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    networks: [backend, worker_egress]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3001/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    logging:
+      options: {max-size: 10m, max-file: '3'}
+  test-capture:
+    image: unsaid-api-test:${APP_REVISION:?Set APP_REVISION}
+    profiles: [operations]
+    user: node
+    group_add: ['2000']
+    command: [node, apps/api/dist/operations/capture-test-code.js]
+    environment:
+      <<: *app_environment
+      UNSAID_OPERATOR_TEST_CAPTURE: '1'
+    secrets: [app_database_password, auth_code_hmac_key, auth_envelope_key]
+    networks: [backend]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    logging:
+      driver: none
+  migrate:
+    image: unsaid-api-test:${APP_REVISION:?Set APP_REVISION}
+    profiles: [operations]
+    user: node
+    group_add: ['2000']
+    working_dir: /app/apps/api
+    command: [node, node_modules/prisma/build/index.js, migrate, deploy]
+    environment:
+      NODE_ENV: production
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      DB_HOST: postgres
+      DB_PORT: '5432'
+      DB_USER: unsaid
+      DB_NAME: unsaid_staging
+      APP_DATABASE_PASSWORD_FILE: /run/secrets/app_database_password
+      UNSAID_OPERATOR_RUNTIME_ROLE: '1'
+    secrets: [postgres_password, app_database_password]
+    networks: [backend]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+  postgres:
+    image: postgres:17-bookworm@sha256:839fbb5a4942a7758dd93e18b42ea5649807491a0545b5eeeb8f0b8bb11857a5
+    restart: unless-stopped
+    # Keep operational errors, excluding row contents, query text and parameters.
+    command: [postgres, -c, log_statement=none, -c, log_error_verbosity=terse, -c, log_min_error_statement=panic, -c, log_parameter_max_length_on_error=0]
+    environment:
+      POSTGRES_DB: unsaid_staging
+      POSTGRES_USER: unsaid
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      TZ: UTC
+    secrets: [postgres_password]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U unsaid -d unsaid_staging']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [backend]
+    mem_limit: 2g
+    logging:
+      options: {max-size: 10m, max-file: '3'}
+  redis:
+    image: redis:7.4-bookworm@sha256:b6b6e3dc0c0952737748e55d5d885272840c7e42ba41ab1d5489f693419882f5
+    restart: unless-stopped
+    command: [redis-server, --appendonly, 'yes', --maxmemory, 384mb, --maxmemory-policy, noeviction]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [backend]
+    mem_limit: 768m
+    logging:
+      options: {max-size: 10m, max-file: '3'}
+  proxy:
+    image: caddy:2.11.7-alpine@sha256:e70b164da81ef698b3ad19af799ea6086ce6d9e48ed4079eb9fe26f6fbf14ee5
+    restart: unless-stopped
+    environment:
+      STAGING_HOST: '13.62.247.76'
+      ACME_DIRECTORY: ${ACME_DIRECTORY:-https://acme-v02.api.letsencrypt.org/directory}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    networks: [edge]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:2019/config/']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      options: {max-size: 10m, max-file: '3'}
+secrets:
+  postgres_password:
+    file: /opt/unsaid/secrets/postgres_password
+  app_database_password:
+    file: /opt/unsaid/secrets/app_database_password
+  auth_code_hmac_key:
+    file: /opt/unsaid/secrets/auth_code_hmac_key
+  auth_envelope_key:
+    file: /opt/unsaid/secrets/auth_envelope_key
+  gmail_app_password:
+    file: /opt/unsaid/secrets/gmail_app_password
+volumes:
+  postgres_data:
+  redis_data:
+  caddy_data:
+  caddy_config:
+networks:
+  backend:
+    internal: true
+  edge:
+  worker_egress:

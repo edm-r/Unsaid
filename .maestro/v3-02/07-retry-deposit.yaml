@@ -1,0 +1,8 @@
+appId: com.merh.unsaid
+name: V3 02 — Envoi automatique du dépôt après réseau restauré
+---
+- extendedWaitUntil:
+    visible: "Modifier ta note : ${OFFLINE_BODY}.*"
+    timeout: 90000
+- assertVisible: "Modifier ta note : ${OFFLINE_BODY}.*"
+- assertNotVisible: "En attente de connexion"

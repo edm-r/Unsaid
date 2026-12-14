@@ -1,0 +1,19 @@
+appId: com.merh.unsaid
+name: V3 01 — Deux surnoms serveur ouvrent l’espace et le profil croisé
+---
+- extendedWaitUntil:
+    visible: "Ouvrir votre espace"
+    timeout: 20000
+- assertVisible: "Tout est prêt pour votre espace à deux."
+- assertNotVisible: "Copier le code"
+- tapOn: "Ouvrir votre espace"
+- assertVisible: "Notre espace, ouvrir le profil"
+- tapOn: "Notre espace, ouvrir le profil"
+- assertVisible: "Profil"
+- assertVisible: ${RECEIVED_NICKNAME}
+- assertVisible: "Ton partenaire t’appelle ${RECEIVED_NICKNAME}."
+- assertVisible: "Tu l’appelles ${PARTNER_NICKNAME}."
+- assertNotVisible: "Code d’invitation"
+- assertNotVisible: "Copier le code"
+- tapOn: "Retour"
+- assertVisible: "Notre espace, ouvrir le profil"

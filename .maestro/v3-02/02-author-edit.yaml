@@ -1,0 +1,19 @@
+appId: com.merh.unsaid
+name: V3 02 — Modification privée sans nouveau dépôt
+---
+- tapOn:
+    id: "note-open-${NOTE_ID}"
+- assertVisible: "Ta note"
+- assertVisible: ${NOTE_BODY}
+- tapOn:
+    text: "Texte de ta note.*"
+    point: "95%, 90%"
+- eraseText
+- assertNotVisible: "Enregistrer les modifications"
+- inputText: ${EDITED_BODY}
+- tapOn: "Enregistrer les modifications"
+- extendedWaitUntil:
+    visible: "Notre espace, ouvrir le profil"
+    timeout: 25000
+- assertVisible: "Modifier ta note : ${EDITED_BODY}.*"
+- assertNotVisible: ".*${NOTE_BODY}.*"

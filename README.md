@@ -1,67 +1,48 @@
-# Welcome to your Expo app 👋
+# Unsaid V3
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Monorepo pnpm pour le mobile Expo/React Native et l’API NestJS. La référence fonctionnelle est [la stack V3](unsaid-stack-technique-complete.md) ; les règles de livraison sont conservées dans [AGENTS.md](AGENTS.md).
 
-## Get started
+- `apps/mobile` : application Expo SDK 58, routes dans `src/app`.
+- `apps/api` : API, worker, migrations Prisma et tests backend.
+- `packages` : contrats partagés au fur et à mesure des parcours.
+- `infrastructure` : déploiement Docker Compose sur le serveur AWS.
+- `scripts` : vérification et builds de la révision GitHub intégrée.
 
-1. Install dependencies
+Les parcours V3 01 à 05 sont livrés. Le [parcours 05 — clôture à deux](docs/validation/v3-05-cloture-discussions.md) a été fusionné par la PR #19 à `987ab78f926e7d93aaa85d790fbb88748dce3a7e`, avec validations natives et deux lanceurs postmerge réussis. Le parcours 06, séparation et nouveau cycle, démarre depuis cette intégration vérifiée sur `codex/v3-06-separation-nouveau-cycle`, avec les mêmes exigences frontend, backend, revue et livraison.
 
-   ```bash
-   npm install
-   ```
+## Développement mobile et vérifications
 
-2. Start the app
+Utiliser Node.js 22 et la version pnpm épinglée dans `package.json` :
 
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Troubleshooting development startup
-
-If Metro reports `Requiring unknown module`, stop the project's running Expo server
-with Ctrl+C, then run `npm run start:clear` to restart with a fresh bundler cache.
-Restart Metro after installing or changing dependencies.
-
-If React Native DevTools reports `No space left on device`, free disk space on the
-Mac and restart Expo so the DevTools download can retry.
-
-Run `npm run lint` and `npm run typecheck` to check the project.
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```sh
+corepack enable pnpm
+pnpm install --frozen-lockfile
+pnpm start
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Les raccourcis `pnpm android`, `pnpm ios` et `pnpm web` lancent Expo depuis `apps/mobile`. `pnpm start:clear` régénère le cache Metro après un changement de dépendances. Les outils Expo et EAS se lancent dans ce répertoire :
 
-### Other setup steps
+```sh
+cd apps/mobile
+npx expo install <paquet>
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+Avant chaque commit prêt à intégrer :
 
-## Learn more
+```sh
+pnpm lint
+pnpm typecheck
+pnpm test
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+Ces commandes exécutent les contrôles statiques et les tests unitaires des workspaces ; elles ne remplacent pas les tests d’intégration backend sur AWS ni la validation native des parcours. Aucun conteneur backend ne doit tourner en local. Voir [le serveur de staging](docs/operations/v3-staging-server.md).
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Livraison mobile
 
-## Join the community
+Après chaque merge validé vers `v3/base` :
 
-Join our community of developers creating universal apps.
+```sh
+pnpm build:integration
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Le script récupère la révision GitHub dans un checkout isolé, exécute les contrôles puis produit ou réutilise les artefacts complets du même commit après vérification de leurs empreintes et métadonnées natives. Les exécuteurs locaux sont privilégiés : Android peut compiler sur EC2, iOS nécessite le Mac/Xcode ou un artefact cloud EAS approuvé. Les provenances restent distinctes ; un APK ARM64 d’essai ne remplace pas l’universel de livraison. Voir [le fonctionnement et la reprise des builds](docs/operations/v3-mobile-builds.md) et [les builds Android EC2](docs/operations/v3-android-ec2-builds.md).

@@ -1,0 +1,14 @@
+appId: com.merh.unsaid
+name: V3 01 — Une session active retrouve directement son espace
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Notre espace, ouvrir le profil"
+    timeout: 20000
+- assertNotVisible: "Ouvrir votre espace"
+- assertNotVisible: "Entre le code."
+- tapOn: "Notre espace, ouvrir le profil"
+- assertVisible: "Ton partenaire t’appelle ${RECEIVED_NICKNAME}."
+- assertVisible: "Tu l’appelles ${PARTNER_NICKNAME}."
+- tapOn: "Retour"

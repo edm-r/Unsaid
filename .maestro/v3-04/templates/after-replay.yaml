@@ -1,0 +1,16 @@
+appId: com.merh.unsaid
+name: V3 04 — Reprise automatique vers le seul message serveur
+# @render-journey04-parameters
+---
+- assertTrue: ${JOURNEY04_RENDERED === 'yes'}
+- assertVisible:
+    id: discussion-content
+# Network/API restoration is owned by the independent bounded watchdog.
+- extendedWaitUntil:
+    visible:
+      id: "message-text-${MESSAGE_ID}"
+      text: ${BODY}
+    timeout: 90000
+- assertNotVisible:
+    id: "pending-message-${OPERATION_ID}"
+- takeScreenshot: j04-replayed-once

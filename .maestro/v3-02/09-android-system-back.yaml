@@ -1,0 +1,21 @@
+appId: com.merh.unsaid
+name: V3 02 — Retour système Android et confirmation d’abandon
+---
+- assertVisible: "Notre espace, ouvrir le profil"
+- tapOn: "Écrire une note"
+- tapOn: "Texte de ta note.*"
+- inputText: "Brouillon synthetique retour systeme"
+- hideKeyboard
+- back
+- assertVisible: 'Abandonner les modifications \?'
+- tapOn: "Continuer à écrire"
+- assertVisible: "Brouillon synthetique retour systeme"
+- back
+- assertVisible: 'Abandonner les modifications \?'
+- tapOn: "Abandonner"
+- assertVisible: "Notre espace, ouvrir le profil"
+- tapOn: "Écrire une note"
+- assertNotVisible: "Brouillon synthetique retour systeme"
+- assertNotVisible: "Déposer la note"
+- tapOn: "Retour"
+- assertVisible: "Notre espace, ouvrir le profil"
